@@ -9,7 +9,8 @@
 - 引用只能单独写在 `IN ( )` 或 `NOT IN ( )` 的括号里。一个引用展开成一串取值，只有在这里意思
   不变；写在 `=`、SELECT、字符串里，或者和别的取值挤在一对括号里，都拒绝。位置按语法树认。
 - 字面量由 sqlglot 按目标库的方言生成，不手拼。`_as_sql_literals` 那种只把单引号翻倍的写法，
-  在 MySQL 上会让取值结尾的反斜杠吃掉收尾的引号，字面量就跑出去了。
+  在 MySQL 上会让取值结尾的反斜杠吃掉收尾的引号，字面量就跑出去了。方言必须给、必须认得出，
+  否则抛 `ValueError`：sqlglot 的通用方言也只翻倍单引号，退回去就是同一个坑。
 - 取值去重（保持首次出现的顺序）、去掉 NULL。数字写成数字，字符串、日期时间（ISO 格式）、UUID
   写成字符串，布尔值写成 TRUE / FALSE（SQLite 3.23 起就是 1 / 0，Postgres 对得上 boolean 列）。
 - 不全就拒，从不静默截断：句柄被截断、是空的、取值超过上限、有写不成字面量的取值，都抛
@@ -33,7 +34,7 @@ import sqlglot
 from sqlglot import exp
 from sqlglot.errors import ErrorLevel
 
-from ai_sql_agent.auth.sql_analysis import _sqlglot_dialect
+from ai_sql_agent.auth.sql_analysis import _KNOWN_DIALECTS, _sqlglot_dialect
 from ai_sql_agent.execution.objects import MCPExecutionResult
 
 HANDLE_MAX_VALUES = 1000
@@ -110,32 +111,33 @@ class HandleTable:
             raise HandleError("unknown_handle", f"没有 {handle_id} 这个句柄。现有的句柄：{existing}。")
         return handle
 
-    def find(self, database: str, sql: str, dialect: str = "") -> ResultHandle | None:
+    def find(self, database: str, sql: str, *, dialect: str) -> ResultHandle | None:
         """
         去重：这个库里跑过同一条 SQL（`normalize_sql` 后相同），返回原来的句柄，否则 None。
 
-        传展开后的 SQL。命中算不算 run_sql 的次数，由循环决定。
+        传展开后的 SQL；`dialect` 是这个库的方言，和登记时一样，认不出就抛 `ValueError`。
+        命中算不算 run_sql 的次数，由循环决定。
         """
-        return self._by_sql.get((database, normalize_sql(sql, dialect)))
+        return self._by_sql.get((database, normalize_sql(sql, dialect=dialect)))
 
     def register(
         self,
         result: MCPExecutionResult,
         *,
+        dialect: str,
         purpose: str = "",
         depends_on: Sequence[str] = (),
         turn: int = 0,
-        dialect: str = "",
     ) -> ResultHandle:
         """
-        把一次成功的执行登记成下一个 rK；库和 SQL 取自执行结果。
+        把一次成功的执行登记成下一个 rK；库和 SQL 取自执行结果，`dialect` 是这个库的方言。
 
         同一条 SQL 登记过就返回原来的句柄，不另起编号。`depends_on` 取 `Expansion.depends_on`，
-        只能指向已经登记的句柄，所以依赖不会成环。
+        只能指向已经登记的句柄，所以依赖不会成环。方言认不出、结果失败都抛 `ValueError`。
         """
         if not result.success:
             raise ValueError("只能登记成功的执行结果")
-        key = (result.database, normalize_sql(result.sql, dialect))
+        key = (result.database, normalize_sql(result.sql, dialect=dialect))
         if key in self._by_sql:
             return self._by_sql[key]
         unknown = [handle_id for handle_id in depends_on if handle_id not in self._handles]
@@ -154,12 +156,14 @@ class HandleTable:
         self._by_sql[key] = handle
         return handle
 
-    def expand(self, sql: str, *, dialect: str = "", max_values: int = HANDLE_MAX_VALUES) -> Expansion:
+    def expand(self, sql: str, *, dialect: str, max_values: int = HANDLE_MAX_VALUES) -> Expansion:
         """
         把 SQL 里的 `{{rK.列名}}` 展开成字面量。`dialect` 是这条 SQL 要在哪个库上跑的方言。
 
-        有一处不对就抛 `HandleError`，整条都不展开。
+        有一处不对就抛 `HandleError`，整条都不展开。方言认不出抛 `ValueError`（调用方或配置的错，
+        不交还模型），没有引用的 SQL 也一样查。
         """
+        read = _known_dialect(dialect)
         references = list(_REFERENCE.finditer(sql))
         well_formed = {match.start() for match in references}
         for attempt in _ATTEMPT.finditer(sql):
@@ -171,9 +175,8 @@ class HandleTable:
                 )
         if not references:
             return Expansion(sql)
-        _check_positions(sql, references, dialect)
+        _check_positions(sql, references, read)
 
-        read = _sqlglot_dialect(dialect)
         pieces: list[str] = []
         depends_on: dict[str, None] = {}
         rendered: dict[str, list[str]] = {}
@@ -229,27 +232,45 @@ class HandleTable:
         return list(delivered.values())
 
 
-def normalize_sql(sql: str, dialect: str = "") -> str:
+def normalize_sql(sql: str, *, dialect: str) -> str:
     """
-    去重用的规范文本：sqlglot 按同一方言解析再生成，空白、关键字大小写和注释不算差别；
-    解析不了就退回到压缩空白（这种 SQL 过不了执行器的授权关卡，跑不出句柄）。
+    去重用的规范文本：只会把同一条 SQL 认成一样，拿不准就当成两条（顶多多跑一次）。
 
-    只会把同一条 SQL 认成一样：标识符和字符串原样保留；生成时碰到不支持的写法就报错、走退路，
-    不会把两条不同的 SQL 生成成同一段文本。
+    - 没有注释的：sqlglot 按同一方言解析再生成，空白和关键字大小写不算差别。标识符和字符串原样保留，
+      生成时碰到不支持的写法就报错、走退路，不会把两条不同的 SQL 生成成同一段文本。
+    - 带注释的：原样比较（只去掉首尾空白），注释算差别。MySQL 会执行 `/*! … */` 里的内容，而 sqlglot
+      重新生成时会挪动注释、把 `--` 改写成 `/* */`，函数参数和 IN 列表里的注释还会直接丢掉
+      （`COUNT(/*! DISTINCT */ po_no)` 生成成 `COUNT(po_no)`），哪样都可能把两条不同的查询当成一条。
+    - 解析不了的：退回到压缩空白（这种 SQL 过不了执行器的授权关卡，跑不出句柄）。
+
+    方言认不出抛 `ValueError`。
     """
-    read = _sqlglot_dialect(dialect)
+    read = _known_dialect(dialect)
+    text = sql.strip()
     try:
+        if any(token.comments for token in sqlglot.tokenize(text, read=read)):
+            return text
         normalized = ";\n".join(
-            statement.sql(dialect=read, comments=False, unsupported_level=ErrorLevel.RAISE)
-            for statement in sqlglot.parse(sql, read=read)
+            # 走到这里的没有注释（带注释的上面已经原样返回）；comments=True 防的是以后改了上面，这一步又把注释删掉
+            statement.sql(dialect=read, comments=True, unsupported_level=ErrorLevel.RAISE)
+            for statement in sqlglot.parse(text, read=read)
             if statement is not None
         )
     except Exception:  # noqa: BLE001 - 解析器不认识的写法五花八门，一律走退路
         normalized = ""
-    return normalized or " ".join(sql.split())
+    return normalized or " ".join(text.split())
 
 
-def _check_positions(sql: str, references: list[re.Match[str]], dialect: str) -> None:
+def _known_dialect(dialect: str) -> str:
+    """目标库方言 → sqlglot 的方言名；认不出就抛 `ValueError`，不退回 sqlglot 的通用方言。"""
+    read = _sqlglot_dialect(dialect)
+    if read is None:
+        known = "、".join(sorted(_KNOWN_DIALECTS))
+        raise ValueError(f"认不出数据库方言 {dialect!r}：结果句柄要按目标库的方言生成字面量，只认 {known}")
+    return read
+
+
+def _check_positions(sql: str, references: list[re.Match[str]], read: str) -> None:
     """
     每个引用都要单独占着一个 `IN ( )` 的括号（NOT IN 也一样）。
 
@@ -266,7 +287,7 @@ def _check_positions(sql: str, references: list[re.Match[str]], dialect: str) ->
         end = match.end()
     probe.append(sql[end:])
     try:
-        statements = sqlglot.parse("".join(probe), read=_sqlglot_dialect(dialect))
+        statements = sqlglot.parse("".join(probe), read=read)
     except Exception as exc:  # noqa: BLE001 - 解析器不认识的写法：没法确认位置，就拒绝
         errors = getattr(exc, "errors", None)
         detail = errors[0].get("description") if errors else str(exc).splitlines()[0] if str(exc) else ""
@@ -340,7 +361,7 @@ def _resolve_column(handle: ResultHandle, name: str, reference: str) -> str:
     )
 
 
-def _literals(handle: ResultHandle, column: str, reference: str, read: str | None, max_values: int) -> list[str]:
+def _literals(handle: ResultHandle, column: str, reference: str, read: str, max_values: int) -> list[str]:
     """这一列去掉 NULL、去重（保持首次出现的顺序）之后的字面量。"""
     keys: dict[tuple[str, Any], None] = {}
     for row in handle.result.rows:
@@ -390,7 +411,7 @@ def _value_key(value: Any, reference: str, handle_id: str) -> tuple[str, Any]:
     return ("str", text)
 
 
-def _render(kind: str, value: Any, read: str | None) -> str:
+def _render(kind: str, value: Any, read: str) -> str:
     if kind == "bool":
         node: exp.Expression = exp.Boolean(this=value)
     elif kind == "num":
