@@ -547,6 +547,37 @@ class ToolChoiceTest(_ToolEnvironment):
         self.assertEqual(self.sent[-1]["tool_choice"], "none")
         self.assertEqual(tool_names(self.sent[-1]), ["search_schema", "run_sql", "submit"])
 
+    def test_a_turn_that_skips_the_required_call_is_an_error(self):
+        """
+        指定了工具（或 required）这一轮就得调。网关没理会、或者降级成 auto 之后模型只写了文字：
+        抛错（用量照记），不当成正常结果返回。输出到上限除外，stop_reason 已经说明了。
+        """
+        answer = "超预算的有 3 个项目。"
+        texts = {
+            WIRE_CHAT: chat_response(content=answer, finish_reason="stop"),
+            WIRE_RESPONSES: responses_response(REASONING, output_text(answer)),
+            WIRE_ANTHROPIC: anthropic_response(text_block(answer), stop_reason="end_turn"),
+        }
+        for wire, body in texts.items():
+            for choice in ({"name": "submit"}, "required"):
+                with self.subTest(wire=wire, choice=str(choice)), usage_scope():
+                    self.answer(body)
+                    with self.assertRaisesRegex(ModelResponseError, answer):
+                        self.ask(wire, tool_choice=choice)
+                    self.assertEqual(usage_summary()["calls"], 1)
+
+        self.answer(chat_response(content="超预算的有", finish_reason="length"))
+        cut = self.ask(WIRE_CHAT, tool_choice={"name": "submit"})
+        self.assertEqual((cut.stop_reason, cut.tool_calls), ("length", []))
+
+        # 网关拒了指定工具，降级重发之后模型只写了文字：错误里写明降级过
+        self.reject(400, "Invalid value for 'tool_choice': this model does not support forcing a specific function.")
+        self.answer(texts[WIRE_CHAT])
+        with self.assertRaisesRegex(ModelResponseError, "降级"):
+            self.ask(WIRE_CHAT, tool_choice={"name": "submit"})
+        self.assertNotIn("tool_choice", self.sent[-1])
+        self.assertEqual(tool_names(self.sent[-1]), ["submit"])
+
     def test_mistakes_in_the_request_fail_before_anything_is_sent(self):
         for kwargs in ({"tools": []}, {"tools": [RUN_SQL, RUN_SQL]},
                        {"tool_choice": {"name": "drop_table"}}, {"tool_choice": "any"}):
@@ -672,6 +703,20 @@ class ScriptedToolModelTest(unittest.TestCase):
         with self.assertRaisesRegex(AssertionError, "脚本用完了"):
             model.chat_tools(self.URL, QUESTION, model="m", tools=TOOLS)
         self.assertEqual(len(model.requests), 4)
+
+    def test_a_forced_turn_must_call_the_forced_tool(self):
+        """和真的 transport 一样：指定了工具、脚本里那一轮没调（也不是输出到上限），抛错，用量照记。"""
+        model = ScriptedToolModel([
+            reply(text="超预算的有 3 个项目。", usage={"prompt_tokens": 100, "completion_tokens": 20}),
+            reply(text="超预算的有", stop_reason="length"),
+        ])
+        with usage_scope():
+            with self.assertRaises(ModelResponseError):
+                model.chat_tools(self.URL, QUESTION, model="m", tools=TOOLS, tool_choice={"name": "submit"})
+            self.assertEqual(usage_summary()["calls"], 1)
+        cut = model.chat_tools(self.URL, QUESTION, model="m", tools=TOOLS, tool_choice={"name": "submit"})
+        self.assertEqual(cut.stop_reason, "length")
+        self.assertEqual(model.turns, [cut])  # 抛错的那一轮不算返回过
 
     def test_rejects_conversations_a_real_endpoint_would_reject(self):
         model = ScriptedToolModel([reply(call("run_sql", sql="SELECT 1"), call("search_schema", query="预算"))])
