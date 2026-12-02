@@ -21,6 +21,11 @@ ANSWER = {"response": "请核对草稿。", "handoff": False}
 
 @pytest.fixture
 async def pair():
+    # 上面的 pytestmark 只管这个模块自己的用例。别的模块用 `from test_cases import pair`
+    # 借这个 fixture，没设 DSN 时它们的用例会走到下面的 asyncpg.connect("")，去连默认的
+    # localhost:5432——所以在 fixture 里再判断一次，借用它的用例（含经 connected 间接借用的）一起跳过
+    if not PG:
+        pytest.skip("TEST_POSTGRES_DSN is required")
     import asyncpg
 
     from app.storage.pg import Database
