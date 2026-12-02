@@ -1109,15 +1109,21 @@ POSTGRES = SqlDialect(
 这是全项目我最喜欢的一个细节。`_serialize_step_result()`:
 
 ```python
-sections = [f"共 {len(rows)} 行,字段:{', '.join(columns)}"]
+sections = [f"共 {total} 行,字段:{', '.join(columns)}"]
 sections.append("可直接用作本步骤的字面量筛选条件:")
 sections.append("  project_code IN ('J24001', 'J24003', 'J24006')")   # ← 关键
 sections.append("完整结果(JSON):")
 sections.append(json.dumps({...}))
 ```
 
-回填有上限:最多 50 行、每列最多 50 个取值(`_MAX_BACKFILL_ROWS`、`_MAX_BACKFILL_LITERALS`),
-防止一个长结果集把下一步的 Prompt 撑爆。
+回填有上限,防止一个长结果集把下一步的 Prompt 撑爆:JSON 里最多列 50 行(`_MAX_BACKFILL_ROWS`);
+IN 列表按上一步取回的全部行去重,每列最多 50 个取值(`_MAX_BACKFILL_LITERALS`)。
+
+超过上限时如实说。行数写真实的,并写明只列了前 50 行;某列取值超过 50 个就不给这一列的 IN 列表,
+只说取值太多——截成前 50 个的列表看起来是完整的筛选条件,照抄就静默丢了其余的取值;上一步结果
+在执行时就被截断(执行器的行数或体积上限)也写明。以前只取前 50 行,行数却写成截断后的「共 50 行」:
+第一步查出 300 个单号,第二步只用了 50 个,结果照样「成功」。现在依赖前面结果的步骤拿到这样的回填,
+它的校验结论里多一条 `result_truncated`,`has_risk` 跟着为真。没有截断时回填文本和以前一字不差。
 
 注释解释了为什么不只给 JSON:
 
@@ -1347,6 +1353,9 @@ if not repaired_sql or repaired_sql.strip() == current_sql.strip():
 结论时,留一条 `self_check_not_run`。以前这种情况什么都不留,从响应上看和「核对过、没问题」
 一模一样——没核对过不能当成核对过。反过来,模型走 Mock 时自检记「不适用」:Mock 不做语义判断,
 记成「没做成」会让每条离线答案都带一条提示(提交 257104c)。
+
+流水线自己也会往校验结论里加一条:多步查询里某一步要用前面的结果,交给它的回填却不完整时,
+记 `result_truncated`(见 11.4)。它不是对结果的推测,是流水线知道的事实,所以关掉软异常校验也照记。
 
 ### 14.3 形状检查:静默错误的头号形态
 
