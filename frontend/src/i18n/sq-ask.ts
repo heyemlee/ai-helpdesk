@@ -141,6 +141,8 @@ export const SQ_ASK_EN = {
   'sq.ask.anomaly.shape_contradicts_plan.help': 'the query can only return a different number of rows than the plan called for',
   'sq.ask.anomaly.self_check_not_run': 'Answer check did not run',
   'sq.ask.anomaly.self_check_not_run.help': 'the automatic check that the query answers the question could not run (the AI model was unavailable), so this result has not been through it',
+  'sq.ask.anomaly.backfill_incomplete': 'Built on partial results',
+  'sq.ask.anomaly.backfill_incomplete.help': 'this step used an earlier step’s results, but only part of them could be passed on, so this result may be incomplete',
 
   // ── 数据日期、来源 ───────────────────────────────────────────────────────
   'sq.ask.meta.source': 'Source',
@@ -399,6 +401,8 @@ export const SQ_ASK_ZH: Record<keyof typeof SQ_ASK_EN, string> = {
   'sq.ask.anomaly.shape_contradicts_plan.help': '按这条查询的结构，只能返回与计划不同的行数',
   'sq.ask.anomaly.self_check_not_run': '答案核对未执行',
   'sq.ask.anomaly.self_check_not_run.help': '「查询是否回答了问题」这道自动核对没有做成（模型不可用），这个结果没有经过它',
+  'sq.ask.anomaly.backfill_incomplete': '用到的前一步结果不全',
+  'sq.ask.anomaly.backfill_incomplete.help': '这一步要用前一步的结果，但只交接过来一部分，所以这个结果可能不全',
 
   'sq.ask.meta.source': '数据来源',
   'sq.ask.meta.recordDates': '记录日期',
