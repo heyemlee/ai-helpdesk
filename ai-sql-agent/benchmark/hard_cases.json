@@ -1,0 +1,177 @@
+[
+  {
+    "id": "hard01",
+    "category": "hard_value_spelling",
+    "query": "客户万科那张销售订单的金额是多少？",
+    "gold_sql": "SELECT order_amt FROM erp.sales_order WHERE customer_name LIKE '%万科%'",
+    "gold_columns": ["erp_db.sales_order.customer_name", "erp_db.sales_order.order_amt"],
+    "trap_sql": "SELECT order_amt FROM erp.sales_order WHERE customer_name = '万科'",
+    "note": "库里的客户名是「万科精装1号楼」，用户只说「万科」。照原话等值过滤查出来是空的；流水线遇到空结果只记一条发现，不回头放宽写法。"
+  },
+  {
+    "id": "hard02",
+    "category": "hard_value_spelling",
+    "query": "我们向广辉下过的采购单是哪一张？给采购单号。",
+    "gold_sql": "SELECT o.po_no FROM erp.purchase_order o JOIN erp.supplier s ON o.supplier_id = s.supplier_id WHERE s.supplier_name LIKE '%广辉%'",
+    "gold_columns": ["erp_db.supplier.supplier_name", "erp_db.supplier.supplier_id", "erp_db.purchase_order.supplier_id", "erp_db.purchase_order.po_no"],
+    "trap_sql": "SELECT o.po_no FROM erp.purchase_order o JOIN erp.supplier s ON o.supplier_id = s.supplier_id WHERE s.supplier_name = '广辉'",
+    "note": "供应商全名是「广辉玻璃」。语义层的样例值里没有它（只列了华鹏板材、东顺五金、杰森石英石），不看数据猜不到全名。"
+  },
+  {
+    "id": "hard03",
+    "category": "hard_value_spelling",
+    "query": "滑轨现在的在库数量是多少？",
+    "gold_sql": "SELECT s.on_hand_qty FROM wms.stock_snapshot s JOIN wms.material m ON s.material_code = m.material_code WHERE m.material_name LIKE '%滑轨%'",
+    "gold_columns": ["wms_db.material.material_name", "wms_db.material.material_code", "wms_db.stock_snapshot.material_code", "wms_db.stock_snapshot.on_hand_qty"],
+    "trap_sql": "SELECT s.on_hand_qty FROM wms.stock_snapshot s JOIN wms.material m ON s.material_code = m.material_code WHERE m.material_name = '滑轨'",
+    "note": "物料名是「静音滑轨」，用户说的是简称；照原话等值过滤查出来是空的。"
+  },
+  {
+    "id": "hard04",
+    "category": "hard_value_spelling",
+    "query": "「深化图」那个节点延期了的项目有哪些？给项目名称。",
+    "gold_sql": "SELECT p.project_name FROM pm.project p JOIN pm.milestone m ON p.project_code = m.project_code WHERE m.milestone_name LIKE '%深化图%' AND m.ms_status = 'delayed'",
+    "gold_columns": ["pm_db.milestone.milestone_name", "pm_db.milestone.ms_status", "pm_db.milestone.project_code", "pm_db.project.project_code", "pm_db.project.project_name"],
+    "trap_sql": "SELECT p.project_name FROM pm.project p JOIN pm.milestone m ON p.project_code = m.project_code WHERE m.milestone_name = '深化图' AND m.ms_status = '延期'",
+    "note": "两处写法对不上：节点名存的是「深化图纸确认」，状态存的是英文 delayed。两处有一处照原话写，结果就是空的。"
+  },
+  {
+    "id": "hard05",
+    "category": "hard_value_spelling",
+    "query": "张师傅一共报了多少工时？",
+    "gold_sql": "SELECT SUM(hours) FROM mes.labor_hour WHERE worker_name LIKE '张%'",
+    "gold_columns": ["mes_db.labor_hour.worker_name", "mes_db.labor_hour.hours"],
+    "trap_sql": "SELECT SUM(hours) FROM mes.labor_hour WHERE worker_name = '张师傅'",
+    "note": "库里存的是全名「张建国」，报工人里只有他姓张。照原话过滤，SUM 回来的是一行 NULL 而不是空结果，空结果校验都不一定会提示。"
+  },
+  {
+    "id": "hard06",
+    "category": "hard_join_fanout",
+    "query": "有变更单的项目，合同金额合计是多少？",
+    "gold_sql": "SELECT SUM(contract_amt) FROM pm.project WHERE project_code IN (SELECT project_code FROM pm.change_order)",
+    "gold_columns": ["pm_db.project.contract_amt", "pm_db.project.project_code", "pm_db.change_order.project_code"],
+    "trap_sql": "SELECT SUM(p.contract_amt) FROM pm.project p JOIN pm.change_order c ON p.project_code = c.project_code",
+    "note": "J24001、J24003 各有两张变更单。直接 join 再求和，这两个项目的合同额各算两遍（6,798,000，应为 3,448,000）。基数校验最多提示一句，不会改写。"
+  },
+  {
+    "id": "hard07",
+    "category": "hard_join_fanout",
+    "query": "下过采购单的工程，销售订单金额合计是多少？",
+    "gold_sql": "SELECT SUM(order_amt) FROM erp.sales_order WHERE job_no IN (SELECT job_no FROM erp.purchase_order)",
+    "gold_columns": ["erp_db.sales_order.order_amt", "erp_db.sales_order.job_no", "erp_db.purchase_order.job_no"],
+    "trap_sql": "SELECT SUM(s.order_amt) FROM erp.sales_order s JOIN erp.purchase_order o ON s.job_no = o.job_no",
+    "note": "一个工程有好几张采购单（J24001、J24003 各 3 张），join 之后销售额按采购单张数重复计入（12,746,400，应为 4,746,000）。"
+  },
+  {
+    "id": "hard08",
+    "category": "hard_join_fanout",
+    "query": "有报工记录的工单，按车间汇总计划数量。",
+    "gold_sql": "SELECT workshop, SUM(plan_qty) FROM mes.work_order WHERE work_order_id IN (SELECT work_order_id FROM mes.labor_hour) GROUP BY workshop",
+    "gold_columns": ["mes_db.work_order.workshop", "mes_db.work_order.plan_qty", "mes_db.work_order.work_order_id", "mes_db.labor_hour.work_order_id"],
+    "trap_sql": "SELECT w.workshop, SUM(w.plan_qty) FROM mes.work_order w JOIN mes.labor_hour l ON w.work_order_id = l.work_order_id GROUP BY w.workshop",
+    "note": "一张工单有多条报工（WO-3001 三条，WO-3003、WO-3004 各两条），join 后计划数量按报工条数重复计入（一车间 775、二车间 290，应为 335、275）。"
+  },
+  {
+    "id": "hard09",
+    "category": "hard_join_fanout",
+    "query": "2024 年 4 月下过采购单的那些供应商，平均准时率是多少？",
+    "gold_sql": "SELECT AVG(on_time_rate) FROM erp.supplier WHERE supplier_id IN (SELECT supplier_id FROM erp.purchase_order WHERE po_date >= '2024-04-01' AND po_date < '2024-05-01')",
+    "gold_columns": ["erp_db.supplier.on_time_rate", "erp_db.supplier.supplier_id", "erp_db.purchase_order.supplier_id", "erp_db.purchase_order.po_date"],
+    "trap_sql": "SELECT AVG(s.on_time_rate) FROM erp.supplier s JOIN erp.purchase_order o ON s.supplier_id = o.supplier_id WHERE o.po_date >= '2024-04-01' AND o.po_date < '2024-05-01'",
+    "note": "4 月里华鹏板材、东顺五金各下了两张单，join 之后它们的准时率按两次算进平均（0.862，应为三家各算一次的 0.826667）。行数没变、数也像样，是最容易静默答错的一种。"
+  },
+  {
+    "id": "hard10",
+    "category": "hard_join_fanout",
+    "query": "2024 年 2 月入过库的板材和门板，一共涉及几种物料？",
+    "gold_sql": "SELECT COUNT(DISTINCT m.material_code) FROM wms.material m JOIN wms.batch b ON m.material_code = b.material_code WHERE m.category IN ('板材', '门板') AND b.in_date >= '2024-02-01' AND b.in_date < '2024-03-01'",
+    "gold_columns": ["wms_db.material.material_code", "wms_db.material.category", "wms_db.batch.material_code", "wms_db.batch.in_date"],
+    "trap_sql": "SELECT COUNT(*) FROM wms.material m JOIN wms.batch b ON m.material_code = b.material_code WHERE m.category IN ('板材', '门板') AND b.in_date >= '2024-02-01' AND b.in_date < '2024-03-01'",
+    "note": "颗粒板（MAT-001）2 月入了两批，按批次 join 后数行会数成 3 种，应为 2 种。"
+  },
+  {
+    "id": "hard11",
+    "category": "hard_three_db_chain",
+    "query": "已经完工的项目在哪些供应商那里下过采购单？这些供应商 2024 年 3 月 1 日起往仓库送过哪些批次？给批次号。",
+    "gold_sql": "SELECT batch_no FROM wms.batch WHERE in_date >= '2024-03-01' AND supplier_id IN (SELECT supplier_id FROM erp.purchase_order WHERE job_no IN (SELECT project_code FROM pm.project WHERE project_status = 'completed'))",
+    "gold_columns": ["pm_db.project.project_status", "pm_db.project.project_code", "erp_db.purchase_order.job_no", "erp_db.purchase_order.supplier_id", "wms_db.batch.supplier_id", "wms_db.batch.in_date", "wms_db.batch.batch_no"],
+    "note": "PM → ERP → WMS 三跳：完工项目 → 采购单上的供应商 → 这些供应商的入库批次。流水线的规划一次定死，后一步要的取值靠正则从前一步的结果里抄。"
+  },
+  {
+    "id": "hard12",
+    "category": "hard_three_db_chain",
+    "query": "质检合格率低于 95% 的工单所属的工程，给这些工程供过货的供应商往仓库送过哪些物料？给物料名称。",
+    "gold_sql": "SELECT DISTINCT m.material_name FROM wms.material m JOIN wms.batch b ON m.material_code = b.material_code WHERE b.supplier_id IN (SELECT supplier_id FROM erp.purchase_order WHERE job_no IN (SELECT w.job_no FROM mes.work_order w JOIN mes.quality_check q ON w.work_order_id = q.work_order_id WHERE q.yield_rate < 0.95))",
+    "gold_columns": ["mes_db.quality_check.yield_rate", "mes_db.quality_check.work_order_id", "mes_db.work_order.work_order_id", "mes_db.work_order.job_no", "erp_db.purchase_order.job_no", "erp_db.purchase_order.supplier_id", "wms_db.batch.supplier_id", "wms_db.batch.material_code", "wms_db.material.material_code", "wms_db.material.material_name"],
+    "note": "MES → ERP → WMS 三跳：低合格率工单 → 这些工程的采购供应商 → 这些供应商入过库的物料。同一物料入过多批，要去重。"
+  },
+  {
+    "id": "hard13",
+    "category": "hard_three_db_chain",
+    "query": "有里程碑延期、而且工单现在卡在排孔工序的工程，销售订单金额是多少？",
+    "gold_sql": "SELECT order_amt FROM erp.sales_order WHERE job_no IN (SELECT job_no FROM mes.work_order WHERE current_process = '排孔' AND job_no IN (SELECT project_code FROM pm.milestone WHERE ms_status = 'delayed'))",
+    "gold_columns": ["pm_db.milestone.ms_status", "pm_db.milestone.project_code", "mes_db.work_order.current_process", "mes_db.work_order.job_no", "erp_db.sales_order.job_no", "erp_db.sales_order.order_amt"],
+    "note": "PM → MES → ERP 三跳：两个条件分在两个库，第一步的结果（有延期节点的工程）要带进第二步筛工单，第二步的结果再带进第三步查金额。"
+  },
+  {
+    "id": "hard14",
+    "category": "hard_three_db_chain",
+    "query": "在华鹏板材下过采购单、而且实际成本超了预算的项目，它们的工单现在各在哪道工序？给工单号和当前工序。",
+    "gold_sql": "SELECT work_order_id, current_process FROM mes.work_order WHERE job_no IN (SELECT project_code FROM pm.project WHERE actual_cost > budget_amt AND project_code IN (SELECT o.job_no FROM erp.purchase_order o JOIN erp.supplier s ON o.supplier_id = s.supplier_id WHERE s.supplier_name = '华鹏板材'))",
+    "gold_columns": ["erp_db.supplier.supplier_name", "erp_db.supplier.supplier_id", "erp_db.purchase_order.supplier_id", "erp_db.purchase_order.job_no", "pm_db.project.project_code", "pm_db.project.actual_cost", "pm_db.project.budget_amt", "mes_db.work_order.job_no", "mes_db.work_order.work_order_id", "mes_db.work_order.current_process"],
+    "note": "ERP → PM → MES 三跳：第一跳查出 6 个工程，第二跳按成本筛到 2 个，第三跳每个工程又各有两张工单。"
+  },
+  {
+    "id": "hard15",
+    "category": "hard_three_db_chain",
+    "query": "质检合格率是 100% 的工单所属的工程里，项目已经完工的，当初下过哪些采购单？给采购单号。",
+    "gold_sql": "SELECT po_no FROM erp.purchase_order WHERE job_no IN (SELECT project_code FROM pm.project WHERE project_status = 'completed' AND project_code IN (SELECT w.job_no FROM mes.work_order w JOIN mes.quality_check q ON w.work_order_id = q.work_order_id WHERE q.yield_rate = 1.0))",
+    "gold_columns": ["mes_db.quality_check.yield_rate", "mes_db.quality_check.work_order_id", "mes_db.work_order.work_order_id", "mes_db.work_order.job_no", "pm_db.project.project_code", "pm_db.project.project_status", "erp_db.purchase_order.job_no", "erp_db.purchase_order.po_no"],
+    "note": "MES → PM → ERP 三跳：合格率 100% 的工单对应 3 个工程（J24002、J24004、J24005），其中已完工的 2 个，再查它们的采购单。"
+  },
+  {
+    "id": "hard16",
+    "category": "hard_look_first",
+    "query": "板材最近一批是哪天入库的、入了多少？",
+    "gold_sql": "SELECT b.in_date, b.in_qty FROM wms.batch b JOIN wms.material m ON b.material_code = m.material_code WHERE m.category = '板材' ORDER BY b.in_date DESC LIMIT 1",
+    "gold_columns": ["wms_db.material.category", "wms_db.material.material_code", "wms_db.batch.material_code", "wms_db.batch.in_date", "wms_db.batch.in_qty"],
+    "trap_sql": "SELECT b.in_date, b.in_qty FROM wms.batch b JOIN wms.material m ON b.material_code = m.material_code WHERE m.material_name LIKE '%板%' ORDER BY b.in_date DESC LIMIT 1",
+    "note": "「板材」是物料品类；门板的名字里也带「板」，按名字模糊匹配，最近一批会变成 4 月 5 日那批双饰面门板。数据只到 2024 年，「最近」也只能按库里的日期算。"
+  },
+  {
+    "id": "hard17",
+    "category": "hard_look_first",
+    "query": "最近一期产能统计里，实际产量不到计划 90% 的是哪个车间？",
+    "gold_sql": "SELECT workshop FROM mes.capacity_stat WHERE stat_date = (SELECT MAX(stat_date) FROM mes.capacity_stat) AND actual_qty < planned_qty * 0.9",
+    "gold_columns": ["mes_db.capacity_stat.workshop", "mes_db.capacity_stat.stat_date", "mes_db.capacity_stat.planned_qty", "mes_db.capacity_stat.actual_qty"],
+    "trap_sql": "SELECT workshop FROM mes.capacity_stat WHERE stat_date >= date('now', 'start of month', '-1 month') AND actual_qty < planned_qty * 0.9",
+    "note": "统计按月末出数，数据只到 2024-04-30。按今天的日期去算「最近一期」查出来是空的，要先看库里最新是哪一期；不加期次条件又会多出二车间（3 月那期不到 90%）。"
+  },
+  {
+    "id": "hard18",
+    "category": "hard_look_first",
+    "query": "以库里最新的签单日期为准，上一个自然月签了哪些销售订单？给订单号。",
+    "gold_sql": "SELECT order_no FROM erp.sales_order WHERE sign_date >= date((SELECT MAX(sign_date) FROM erp.sales_order), 'start of month', '-1 month') AND sign_date < date((SELECT MAX(sign_date) FROM erp.sales_order), 'start of month')",
+    "gold_columns": ["erp_db.sales_order.order_no", "erp_db.sales_order.sign_date"],
+    "trap_sql": "SELECT order_no FROM erp.sales_order WHERE sign_date >= date('now', 'start of month', '-1 month') AND sign_date < date('now', 'start of month')",
+    "note": "最新签单是 2024-04-20，上一个自然月是 2024 年 3 月（3 张单）。按今天的日期算上个月查出来是空的。"
+  },
+  {
+    "id": "hard19",
+    "category": "hard_look_first",
+    "query": "最近一笔付款是付给哪家供应商的？",
+    "gold_sql": "SELECT s.supplier_name FROM erp.payment p JOIN erp.purchase_order o ON p.po_no = o.po_no JOIN erp.supplier s ON o.supplier_id = s.supplier_id ORDER BY p.paid_date DESC LIMIT 1",
+    "gold_columns": ["erp_db.payment.paid_date", "erp_db.payment.po_no", "erp_db.purchase_order.po_no", "erp_db.purchase_order.supplier_id", "erp_db.supplier.supplier_id", "erp_db.supplier.supplier_name"],
+    "trap_sql": "SELECT s.supplier_name FROM erp.payment p JOIN erp.purchase_order o ON p.po_no = o.po_no JOIN erp.supplier s ON o.supplier_id = s.supplier_id ORDER BY p.payment_id DESC LIMIT 1",
+    "note": "付款编号不按时间排：编号最大的 PAY-0010 是 4 月 20 日付的，最近一笔是 4 月 25 日的 PAY-0007（东顺五金）。按编号取「最近」会答成华鹏板材。最新那天只有一笔，没有并列。"
+  },
+  {
+    "id": "hard20",
+    "category": "hard_look_first",
+    "query": "一车间最近两期的实际产量合计是多少？",
+    "gold_sql": "SELECT SUM(actual_qty) FROM mes.capacity_stat WHERE workshop = '一车间' AND stat_date IN (SELECT DISTINCT stat_date FROM mes.capacity_stat ORDER BY stat_date DESC LIMIT 2)",
+    "gold_columns": ["mes_db.capacity_stat.workshop", "mes_db.capacity_stat.stat_date", "mes_db.capacity_stat.actual_qty"],
+    "trap_sql": "SELECT SUM(actual_qty) FROM mes.capacity_stat WHERE workshop = '一车间' AND stat_date >= date('now', '-2 month')",
+    "note": "期次是月末的统计日期，数据只到 2024-04-30，最近两期是 3 月末和 4 月末（301 + 289）。按今天往回推两个月是一行 NULL；不加期次条件会把 2 月那期也加进去（858）。"
+  }
+]

@@ -1,18 +1,29 @@
 from __future__ import annotations
 
 import argparse
-import json
 import sys
-from pathlib import Path
 
 from ai_sql_agent.core import get_settings
+from benchmark.cost import describe_costs, summarize_costs
+from benchmark.report import (
+    build_run_report,
+    describe_pass_k,
+    pass_hat_k,
+    relative_dataset,
+    utc_now,
+    write_report,
+)
+from benchmark.hard import HARD_CASE_FILES, case_file_summary
 from benchmark.runner import (
     ABORT_MODEL_ACCESS,
     ABORT_MODEL_UNAVAILABLE,
     ABORT_SUMMARY,
     EXIT_INCOMPLETE,
+    HARD_CATEGORIES,
     MISMATCH_LABELS,
+    MODES,
     BenchmarkRunner,
+    check_mode,
     describe_degraded,
     save_incomplete,
 )
@@ -23,7 +34,7 @@ SMOKE_IDS = ["q003", "q010", "q046", "q101"]
 """离线冒烟子集：Mock 模型能正确处理的样例，覆盖单表 / 多表 join / 跨库三类。"""
 
 
-def _report_incomplete(report, *, output, completed_rounds=None, rounds_planned=1) -> int:
+def _report_incomplete(report, *, output, completed_rounds=None, rounds_planned=1, mode="pipeline") -> int:
     """
     评测中途停下（模型凭证不可用，或者某一题的模型调用失败）：把已完成的部分存下来，
     说明没有结论，返回非零。
@@ -32,6 +43,7 @@ def _report_incomplete(report, *, output, completed_rounds=None, rounds_planned=
     """
     summary = ABORT_SUMMARY.get(report.abort_reason, ABORT_SUMMARY[ABORT_MODEL_ACCESS])
     payload = {
+        "mode": mode,
         "abort_reason": report.abort_reason,
         "abort_detail": report.abort_detail,
         "rounds_planned": rounds_planned,
@@ -63,12 +75,44 @@ def _report_incomplete(report, *, output, completed_rounds=None, rounds_planned=
     return EXIT_INCOMPLETE
 
 
-def _run_repeated(runner, args) -> int:
-    """跑 N 轮，报告均值与区间，让波动显式可见。"""
+def _write_run_report(args, suite, reports, started_at) -> None:
+    """每次跑完都写一份运行报告（格式见 benchmark/report.py），打印写到了哪里。"""
+    if suite == "hard":
+        # 两份题集一起跑：都写上，每题来自哪份看题目里的 case_file
+        dataset = " + ".join(relative_dataset(path) for path in HARD_CASE_FILES)
+    else:
+        dataset = relative_dataset(args.dataset) if args.dataset else _default_dataset(suite)
+    payload = build_run_report(
+        suite=suite,
+        mode=args.mode,
+        rounds=reports,
+        rounds_planned=args.repeat,
+        started_at=started_at,
+        dataset=dataset,
+        smoke=args.smoke,
+        options={
+            "repair": not args.no_repair,
+            "categories": args.category or [],
+            "limit": args.limit,
+        },
+    )
+    target = write_report(
+        payload, args.output, suite=suite, mode=args.mode, variant="smoke" if args.smoke else ""
+    )
+    print(f"\n报告已写入 {target}")
+
+
+def _default_dataset(suite: str) -> str:
+    return "benchmark/customer_cases.json" if suite == "customer" else "benchmark/dataset.json"
+
+
+def _run_repeated(runner, args, suite="benchmark") -> int:
+    """跑 N 轮，报告均值与区间，让波动显式可见；另报 pass^N（N 轮都答对的题占比）。"""
     from statistics import mean
 
+    started_at = utc_now()
     accuracies, recalls, silent, false_alarm, grouped = [], [], [], [], {}
-    completed_rounds = []
+    completed_rounds, reports = [], []
     for trial in range(1, args.repeat + 1):
         report = runner.run(
             categories=args.category,
@@ -81,7 +125,10 @@ def _run_repeated(runner, args) -> int:
                 output=args.output,
                 completed_rounds=completed_rounds,
                 rounds_planned=args.repeat,
+                mode=args.mode,
             )
+        reports.append(report)
+        round_payload = report.to_dict()
         completed_rounds.append(
             {
                 "round": trial,
@@ -90,6 +137,8 @@ def _run_repeated(runner, args) -> int:
                 "silent_error_rate": report.silent_error_rate,
                 "false_alarm_rate": report.false_alarm_rate,
                 "grouped_accuracy": report.grouped_accuracy(),
+                "cost": round_payload["cost"],
+                "items": round_payload["items"],
             }
         )
         accuracies.append(report.accuracy)
@@ -113,8 +162,10 @@ def _run_repeated(runner, args) -> int:
         )
 
     print("=" * 60)
-    print(f"{args.repeat} 轮汇总")
+    print(f"{args.repeat} 轮汇总（--mode {args.mode}）")
     summarize("执行准确率", accuracies)
+    # pass^k 和均值放在一起：均值是问一次答对的概率，pass^k 是问 k 次都答对的概率
+    print(f"  {describe_pass_k(pass_hat_k(reports))}")
     summarize("字段召回率", recalls)
     for group, values in sorted(grouped.items()):
         summarize(group, values)
@@ -122,6 +173,13 @@ def _run_repeated(runner, args) -> int:
     summarize("风险提示误报率", false_alarm)
     print("\n注：区间跨度反映模型输出的不确定性，不是代码变更造成的。")
     print("对比两次改动的效果时，跨度小于该区间的差异不能认定为有效。")
+    print()
+    for line in describe_costs(
+        summarize_costs(item.cost for report in reports for item in report.items),
+        credentials=get_settings().has_model_credentials,
+    ):
+        print(line)
+    _write_run_report(args, suite, reports, started_at)
     return 0
 
 
@@ -135,7 +193,10 @@ def main() -> int:
     parser.add_argument(
         "--category",
         action="append",
-        help="只评测指定类别（single_table / multi_join / aggregation / having / cross_db / time_range）",
+        help=(
+            "只评测指定类别（single_table / multi_join / aggregation / having / cross_db / time_range；"
+            "加 --hard 时是难例集的类别，见 README）"
+        ),
     )
     parser.add_argument("--limit", type=int, help="限制评测条数")
     parser.add_argument(
@@ -143,7 +204,7 @@ def main() -> int:
         type=int,
         default=1,
         help=(
-            "重复跑 N 轮并报告均值与区间。"
+            "重复跑 N 轮并报告均值与区间，以及 pass^N（N 轮都答对的题占比）。"
             "模型输出并非完全确定，单次跑分不可靠——实测同一份代码、同一批 25 条"
             "跨库题，准确率在 16%%～36%% 之间波动。要引用的数字建议至少跑 3 轮。"
         ),
@@ -153,7 +214,22 @@ def main() -> int:
         action="store_true",
         help="关闭回溯回路。与默认跑一次对比即得「回溯增益」",
     )
-    parser.add_argument("--output", help="报告 JSON 输出路径")
+    parser.add_argument(
+        "--mode",
+        choices=MODES,
+        default="pipeline",
+        help=(
+            "查询模式，记进报告。pipeline 是现在的流水线；loop 是工具循环模式，"
+            "还没接上（设计稿 PR4），现在会被拒绝。"
+        ),
+    )
+    parser.add_argument(
+        "--output",
+        help=(
+            "运行报告写到哪里。每次运行都会写：不指定就写到 runtime_data/benchmark/"
+            "<UTC 时间>-<套件>-<模式>.json。没跑完时写的是标注 incomplete 的那一份。"
+        ),
+    )
     parser.add_argument(
         "--dataset",
         help=(
@@ -169,9 +245,26 @@ def main() -> int:
             "每题顺带记下生产入口的路由。报告里单独一行，不进门禁。"
         ),
     )
+    parser.add_argument(
+        "--hard",
+        action="store_true",
+        help=(
+            "跑难例集：按失败类型写的题。benchmark/hard_cases.json 在内置演示库上跑，"
+            "benchmark/hard_cases_bizdb.json（跨库大中间结果）在现建的精简业务库上跑，"
+            "两份合成一份报告、每题记下来自哪份。只比最后一步，单独一组（hard），不进门禁。"
+        ),
+    )
     args = parser.parse_args()
+    try:
+        check_mode(args.mode)
+    except ValueError as exc:
+        parser.error(str(exc))
+    if args.repeat < 1:
+        parser.error("--repeat 至少是 1")
     if args.customer and (args.smoke or args.dataset or args.category):
         parser.error("--customer 自带题集和业务库，不能和 --smoke / --dataset / --category 一起用")
+    if args.hard and (args.customer or args.smoke or args.dataset):
+        parser.error("--hard 自带题集，不能和 --customer / --smoke / --dataset 一起用")
 
     # 用 Settings 判断而不是 os.getenv：凭证可能配在 .env 里，
     # os.getenv 读不到会误报「未检测到 Key」并让门禁悄悄降级成冒烟模式。
@@ -185,35 +278,50 @@ def main() -> int:
     if args.customer:
         from benchmark.customer import customer_runner
 
-        with customer_runner(enable_repair=not args.no_repair) as runner:
-            return _run(runner, args)
+        with customer_runner(enable_repair=not args.no_repair, mode=args.mode) as runner:
+            return _run(runner, args, "customer")
 
-    runner = BenchmarkRunner(enable_repair=not args.no_repair, dataset_path=args.dataset)
-    return _run(runner, args)
+    if args.hard:
+        from benchmark.hard import hard_runner
+
+        with hard_runner(enable_repair=not args.no_repair, mode=args.mode) as runner:
+            return _run(runner, args, "hard")
+
+    runner = BenchmarkRunner(
+        enable_repair=not args.no_repair,
+        dataset_path=args.dataset,
+        mode=args.mode,
+    )
+    return _run(runner, args, "benchmark")
 
 
-def _run(runner, args) -> int:
+def _run(runner, args, suite="benchmark") -> int:
     from benchmark.customer import customer_summary
 
     if args.repeat > 1:
-        return _run_repeated(runner, args)
+        return _run_repeated(runner, args, suite)
 
+    started_at = utc_now()
     report = runner.run(
         categories=args.category,
         ids=SMOKE_IDS if args.smoke else None,
         limit=args.limit,
     )
     if report.incomplete:
-        return _report_incomplete(report, output=args.output)
+        return _report_incomplete(report, output=args.output, mode=args.mode)
 
     print("=" * 60)
-    print(f"模式：{'关闭回溯' if args.no_repair else '开启回溯'}")
+    print(f"模式：{'关闭回溯' if args.no_repair else '开启回溯'}  --mode {args.mode}")
     print(f"总计：{report.correct}/{report.total}  执行准确率={report.accuracy:.2%}")
-    print(
-        f"字段召回率：{report.column_recall:.2%}"
-        f"（平均进图 {report.avg_retrieved_columns:.1f}/{report.total_columns} "
-        f"= {report.avg_column_ratio:.1%}）"
-    )
+    if report.total_columns:
+        columns = (
+            f"平均进图 {report.avg_retrieved_columns:.1f}/{report.total_columns} "
+            f"= {report.avg_column_ratio:.1%}"
+        )
+    else:
+        # 几份题集各用各的库（--hard），全库字段数不一样，算不出一个占比
+        columns = f"平均进图 {report.avg_retrieved_columns:.1f} 个字段，几套库字段数不同，不算占比"
+    print(f"字段召回率：{report.column_recall:.2%}（{columns}）")
     # 静默错误率单列：执行失败、空结果告警、降级答复用户都看得见，
     # 只有「跑通了、有结果、没提示、但是错的」这一类需要单独盯。
     silent_items = [item for item in report.items if item.silent_error]
@@ -225,12 +333,15 @@ def _run(runner, args) -> int:
     for group, accuracy in report.grouped_accuracy().items():
         print(f"  {group}: {accuracy:.2%}")
     for category in sorted(report.category_totals):
+        label = HARD_CATEGORIES.get(category)
         print(
-            f"    {category}: "
+            f"    {category}{f'（{label}）' if label else ''}: "
             f"{report.category_correct.get(category, 0)}"
             f"/{report.category_totals[category]} "
             f"({report.category_accuracy(category):.2%})"
         )
+    for line in case_file_summary(report):
+        print(line)
     for line in customer_summary(report):
         print(line)
 
@@ -250,15 +361,13 @@ def _run(runner, args) -> int:
             if item.mismatch:
                 print(f"      结果：{MISMATCH_LABELS[item.mismatch]}")
 
-    if args.output:
-        output_path = Path(args.output)
-        output_path.parent.mkdir(parents=True, exist_ok=True)
-        output_path.write_text(
-            json.dumps(report.to_dict(), ensure_ascii=False, indent=2),
-            encoding="utf-8",
-        )
-        print(f"\n报告已写入 {output_path}")
-
+    print()
+    for line in describe_costs(
+        summarize_costs(item.cost for item in report.items),
+        credentials=get_settings().has_model_credentials,
+    ):
+        print(line)
+    _write_run_report(args, suite, [report], started_at)
     return 0
 
 
