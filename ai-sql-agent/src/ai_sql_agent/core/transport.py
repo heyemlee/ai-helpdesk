@@ -962,8 +962,11 @@ class ModelTransport:
         completion_tokens = int(
             usage.get("completion_tokens") or usage.get("output_tokens") or 0
         )
-        cache_read_tokens = int((usage.get("input_tokens_details") or {}).get("cached_tokens") or 0)
-        reasoning_tokens = int((usage.get("output_tokens_details") or {}).get("reasoning_tokens") or 0)
+        cache_read_tokens = _cached_tokens(usage)
+        reasoning_tokens = int(
+            _details(usage, "output_tokens_details", "completion_tokens_details").get("reasoning_tokens")
+            or 0
+        )
         record_usage(
             component=self.component,
             model=model,
@@ -982,6 +985,30 @@ class ModelTransport:
             "cache_read_tokens": cache_read_tokens,
             "reasoning_tokens": reasoning_tokens,
         }
+
+
+def _details(usage: Dict[str, Any], *keys: str) -> Dict[str, Any]:
+    """usage 里第一个是对象的明细字段（各家名字不同，有的中转站给 null）。"""
+    for key in keys:
+        value = usage.get(key)
+        if isinstance(value, dict):
+            return value
+    return {}
+
+
+def _cached_tokens(usage: Dict[str, Any]) -> int:
+    """
+    输入里命中缓存的 token 数。三种返回体各放各的地方：
+
+    - Responses：`input_tokens_details.cached_tokens`
+    - Chat Completions：`prompt_tokens_details.cached_tokens`（以前漏了，chat 模式恒为 0）
+    - Anthropic Messages：`cache_read_input_tokens`（以前也漏了）
+
+    口径差一点：OpenAI 的输入 token 含缓存命中的部分，Anthropic 的 `input_tokens` 不含。
+    这里只补读缓存命中，不改输入 token 的口径。
+    """
+    cached = _details(usage, "input_tokens_details", "prompt_tokens_details").get("cached_tokens")
+    return int(cached or usage.get("cache_read_input_tokens") or 0)
 
 
 def _iter_sse_content(lines: Iterator[str]) -> Iterator[str]:
