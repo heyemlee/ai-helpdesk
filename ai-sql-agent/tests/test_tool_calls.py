@@ -26,6 +26,8 @@ from ai_sql_agent.core import (
 from ai_sql_agent.core.run_context import RunCancelled, RunContext, use_run
 from ai_sql_agent.core.tool_calls import (
     AGENT_LOOP_COMPONENT,
+    EMPTY_ERROR_TEXT,
+    ERROR_PREFIX,
     WIRE_ANTHROPIC,
     WIRE_CHAT,
     WIRE_RESPONSES,
@@ -440,6 +442,20 @@ class RoundTripTest(_ToolEnvironment):
                     sent = body["input"][3]["arguments"]
                 self.assertIsInstance(sent, str)
                 self.assertEqual(json.loads(sent), ARGS)
+
+    def test_an_error_result_without_text_is_never_sent_empty(self):
+        """`str(TimeoutError())` 是空串：出错的结果没有文字时用占位说明，Anthropic 不收内容为空的出错结果。"""
+        fake = ScriptedToolModel([reply(call("run_sql", database="pm_db", sql="SELECT 1"))])
+        turn = fake.chat_tools(URLS[WIRE_CHAT], QUESTION, model="m", tools=TOOLS)
+        failed = tool_result_message("call_1", str(TimeoutError()), is_error=True)
+        for wire in WIRES:
+            self.answer(only_calls(wire, ("call_2", "submit", {"handles": []})))
+            self.ask(wire, QUESTION + [turn.assistant_message, failed])
+        chat, responses, anthropic = self.sent
+        self.assertEqual(chat["messages"][-1]["content"], ERROR_PREFIX + EMPTY_ERROR_TEXT)
+        self.assertEqual(responses["input"][-1]["output"], ERROR_PREFIX + EMPTY_ERROR_TEXT)
+        self.assertEqual(anthropic["messages"][-1]["content"], [
+            {"type": "tool_result", "tool_use_id": "call_1", "content": EMPTY_ERROR_TEXT, "is_error": True}])
 
     def test_turns_from_the_fake_or_another_wire_are_rebuilt_from_neutral_fields(self):
         fake = ScriptedToolModel([reply(call("run_sql", database="pm_db", sql="SELECT 1"), text="先查")])

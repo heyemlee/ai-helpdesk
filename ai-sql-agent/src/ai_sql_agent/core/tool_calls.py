@@ -53,6 +53,12 @@ ToolChoice = Union[str, Mapping[str, Any]]
 ERROR_PREFIX = "错误："
 """OpenAI 两种形态的工具结果没有 is_error 字段，出错的结果在内容前加这几个字。"""
 
+EMPTY_ERROR_TEXT = "工具出错了，没有给出错误信息。"
+"""
+出错的结果没有文字时用的内容（比如 `str(TimeoutError())` 是空串）。Anthropic 不收 is_error 为真、
+内容为空的结果，会回 400，参数降级也救不回来。
+"""
+
 _RAW_EXCERPT = 1000
 
 
@@ -250,11 +256,14 @@ def _json_text(arguments: Mapping[str, Any]) -> str:
 
 
 def _result_text(message: Mapping[str, Any]) -> str:
+    """OpenAI 两种形态的工具结果文字：出错的前面加「错误：」，没有文字时用 `EMPTY_ERROR_TEXT`。"""
     content = message.get("content")
     text = content if isinstance(content, str) else ("" if content is None else str(content))
-    if message.get("is_error") and not text.startswith(ERROR_PREFIX):
-        return ERROR_PREFIX + text
-    return text
+    if not message.get("is_error"):
+        return text
+    if not text.strip():
+        text = EMPTY_ERROR_TEXT
+    return text if text.startswith(ERROR_PREFIX) else ERROR_PREFIX + text
 
 
 def _chat_messages(messages: Sequence[Mapping[str, Any]]) -> List[Dict[str, Any]]:
@@ -358,10 +367,14 @@ def _anthropic_messages(messages: Sequence[Mapping[str, Any]]) -> List[Dict[str,
             if blocks:
                 converted.append({"role": "assistant", "content": blocks})
         elif role == "tool":
+            content = message.get("content") or ""
+            if message.get("is_error") and isinstance(content, str) and not content.strip():
+                # is_error 为真、内容为空的结果 Anthropic 会回 400
+                content = EMPTY_ERROR_TEXT
             block: Dict[str, Any] = {
                 "type": "tool_result",
                 "tool_use_id": message.get("tool_call_id", ""),
-                "content": message.get("content") or "",
+                "content": content,
             }
             if message.get("is_error"):
                 block["is_error"] = True
