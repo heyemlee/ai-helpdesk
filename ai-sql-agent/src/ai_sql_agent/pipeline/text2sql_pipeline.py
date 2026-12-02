@@ -207,14 +207,6 @@ class _Backfill:
         return tuple(lost)
 
 
-def _plan_text(cot_step) -> str:
-    """规划里这一步的文字：处理对象、操作说明、输出目标。"""
-    return " ".join(
-        str(getattr(cot_step, name, "") or "")
-        for name in ("processing_objects", "operation_instruction", "output_target")
-    )
-
-
 def build_rerank_client() -> AliyunRerankClient:
     """
     字段层重排用的托管 Rerank 客户端。
@@ -670,9 +662,9 @@ class Text2SQLPipeline:
 
         **用到了回填里丢掉的取值时记风险。** 回填有上限（`_serialize_step_result`）：上一步
         结果在执行时就被截断，或者某列取值太多、没给 IN 列表，下一步要用的取值就可能不全，
-        查出来的结果照样「成功」。这一步依赖的正是回填来自的那一步、最终 SQL 或规划又用到了
-        丢掉的那部分时，它的校验结论里加一条 `backfill_incomplete`（`_incomplete_backfill`，
-        在 `_run_step` 里执行成功后判断）。
+        查出来的结果照样「成功」。这一步依赖的正是回填来自的那一步、最终 SQL 又用到了丢掉的
+        取值时，它的校验结论里加一条 `backfill_incomplete`（`_incomplete_backfill`，在
+        `_run_step` 里执行成功后判断）。
         """
         retrieval_result = prepared.retrieval_result
         schema_stores = {
@@ -726,7 +718,10 @@ class Text2SQLPipeline:
         列表」「前一步」。认「上一步 / 前一步」（指紧挨着的那一步）和「步骤 N / 第 N 步」；
         都没提到就是不依赖前面的步骤。
         """
-        text = _plan_text(cot_step)
+        text = " ".join(
+            str(getattr(cot_step, name, "") or "")
+            for name in ("processing_objects", "operation_instruction", "output_target")
+        )
         steps = {
             int(a or b)
             for a, b in re.findall(r"步骤\s*(\d+)|第\s*(\d+)\s*步", text)
@@ -747,7 +742,7 @@ class Text2SQLPipeline:
         self, cot_step, *, step_index: int, backfill: _Backfill, sql: str, dialect: str = ""
     ) -> str:
         """
-        这一步用到了回填里丢掉的那部分时，给它记的那条 `backfill_incomplete` 的说明；否则空串。
+        这一步用到了回填里丢掉的取值时，给它记的那条 `backfill_incomplete` 的说明；否则空串。
         `_run_step` 在执行成功后调，看的是最终 SQL（修复过的就是修复后的那一条）。
 
         三个条件都满足才记：
@@ -758,19 +753,19 @@ class Text2SQLPipeline:
         2. **回填来自这一步依赖的那一步**：`backfill.step` 在 `_step_dependencies` 里（宽口径，和
            「依赖的步骤没交出取值就不执行」同一套）。回填只带紧挨着的上一次执行：第 3 步依赖
            第 1 步、回填却来自第 2 步时，第 2 步丢了什么和第 3 步无关。
-        3. **这一步用到了丢掉的那部分**（`backfill_use.columns_used`：SQL 的 IN 列表或等值比较里
-           有那一列的取值，或者规划文字、SQL 提到了那一列的列名）：
-           - 有列没给 IN 列表：用到的是**这几列**才记。上一步顺带带出来的金额、日期、备注，
-             下一步没用到，就不记；
-           - 上一步结果不全：每一列的 IN 列表都可能缺值，用到**任何一列**都记。
+        3. **这一步的 SQL 用到了丢掉的取值**（`backfill_use.columns_used`：IN 列表或等值比较里
+           有那一列的取值）。只按取值认、不按列名认：几个库里 `job_no`、`status`、`created_at`
+           这类同名列很常见，下一步把同名列当输出带出来、规划里提到它，都不等于用了回填。
+           - 有列没给 IN 列表：用到的是**这几列**的取值才记。上一步顺带带出来的金额、日期、
+             备注，下一步没用到，就不记；
+           - 上一步结果不全：每一列的 IN 列表都可能缺值，用到**任何一列**的取值都记。
 
         这么窄是因为误认的代价大：客服的可信校验看到 has_risk 就整份不用这个结果，跨库最常见
         的「上一步行很多、要传的键只有几十个」答对了也会被丢掉。漏认的代价是静默地只算了一部分。
 
-        **盲区**：要用的那一列取值被丢了，这一步的 SQL 却一个取值都没写、规划和 SQL 也没提这一列
-        （比如干脆没加筛选），这里认不出来，要靠别的校验（基数、语义自检）。反过来也会多记：
-        等值比较里碰巧相同的数字（`status = 1` 撞上 id 列里的 1）、id、name 这类别的表里也有的
-        通用列名，都会被当成用到。
+        **盲区**：要用的那一列取值被丢了，而这一步的 SQL 里一个这一列的取值都没写（比如干脆
+        没加筛选），这条不会触发，要靠别的校验（基数、语义自检）。反过来也会多记：等值比较里
+        碰巧相同的数字（`status = 1` 撞上 id 列里的 1）会被当成用到。
         """
         if not (backfill.dropped or backfill.partial_source):
             return ""
@@ -780,7 +775,6 @@ class Text2SQLPipeline:
             columns=backfill.columns,
             values=backfill.values,
             listed=backfill.listed,
-            plan_text=_plan_text(cot_step),
             sql=sql,
             dialect=dialect,
         )

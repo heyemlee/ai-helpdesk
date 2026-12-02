@@ -8,10 +8,10 @@
 现在：行数写真实的、写明只列了前 50 行；某列取值超过 50 个就不给这一列的 IN 列表；上一步
 结果在执行时被截断也写明。没有截断时提示词一字不差。
 
-后两种是取值真的丢了。这一步依赖的正是回填来自的那一步、最终 SQL 或规划又用到了丢掉的那
-部分时，校验结论里多一条 `backfill_incomplete`，A2A 结果的 has_risk 跟着为真。只是 JSON 没
-列全、IN 列表都给全了的不记，丢的是下一步没用到的列的也不记——客服看到 has_risk 就整份不用
-这个结果。
+后两种是取值真的丢了。这一步依赖的正是回填来自的那一步、最终 SQL 又用到了丢掉的取值时，
+校验结论里多一条 `backfill_incomplete`，A2A 结果的 has_risk 跟着为真。只按取值认，列名不算。
+只是 JSON 没列全、IN 列表都给全了的不记，丢的是下一步没用到的列的也不记——客服看到 has_risk
+就整份不用这个结果。
 """
 import datetime
 import json
@@ -24,7 +24,7 @@ from ai_sql_agent.core import reload_settings
 from ai_sql_agent.execution.objects import MCPExecutionResult
 from ai_sql_agent.generation.coder_client import CoderModelClient
 from ai_sql_agent.pipeline import PipelineConfig, Text2SQLPipeline
-from ai_sql_agent.pipeline.backfill_use import analyze_sql, columns_used, literal_key, mentioned_in
+from ai_sql_agent.pipeline.backfill_use import columns_used, literal_key, sql_literals
 from ai_sql_agent.pipeline.text2sql_pipeline import _as_sql_literals
 from ai_sql_agent.planning.objects import CotPlanningResult, CotPlanningStep
 from ai_sql_agent.validation import AnomalyType
@@ -192,11 +192,11 @@ class BackfillTextTest(unittest.TestCase):
 
 
 class BackfillUseTest(unittest.TestCase):
-    """认这一步的最终 SQL 和规划用到了回填里的哪几列（`backfill_use`）。"""
+    """认这一步的最终 SQL 用到了回填里哪几列的取值（`backfill_use`）。"""
 
     def test_literals_come_from_in_lists_and_equalities_only(self):
         """IN（含 NOT IN）和 `=` 两边的字面量算；LIMIT、范围比较、BETWEEN 里的数字不算。"""
-        literals, columns = analyze_sql(
+        literals = sql_literals(
             "SELECT job_no FROM work_order w WHERE w.job_no IN ('J1', 'O''Brien') AND 3 = plan_qty "
             "AND seq NOT IN (-1, 2.50) AND flag = TRUE AND plan_qty > 5 AND seq BETWEEN 7 AND 9 "
             "AND k IN (SELECT a FROM t WHERE b = 'inner') LIMIT 10",
@@ -206,21 +206,33 @@ class BackfillUseTest(unittest.TestCase):
             literals,
             {("s", "J1"), ("s", "O'Brien"), ("n", "3"), ("n", "-1"), ("n", "2.5"), ("n", "1"), ("s", "inner")},
         )
-        self.assertEqual(columns, {"job_no", "plan_qty", "seq", "flag", "k", "a", "b"})
 
     def test_backfill_and_sql_literals_compare_by_value(self):
         """回填写出来的字面量和 SQL 里的按值比：1000.0 和 1000 相同，'5' 和 5 不同。"""
         self.assertEqual(literal_key("'O''Brien'"), ("s", "O'Brien"))
         self.assertEqual(literal_key("1000.0"), ("n", "1000"))
-        self.assertIn(literal_key("1000.0"), analyze_sql("SELECT 1 FROM t WHERE a = 1000")[0])
+        self.assertIn(literal_key("1000.0"), sql_literals("SELECT 1 FROM t WHERE a = 1000"))
         self.assertNotEqual(literal_key("'5'"), literal_key("5"))
-        self.assertIsNone(analyze_sql("SELEC broken FROM"))
+        self.assertIsNone(sql_literals("SELEC broken FROM"))
 
-    def test_column_names_match_whole_words(self):
-        self.assertTrue(mentioned_in("order_no", "sales_order.order_no，sales_order.job_no"))
-        self.assertTrue(mentioned_in("job_no", "先读取上一步结果中的JOB_NO列表"))
-        self.assertFalse(mentioned_in("order", "sales_order.order_no"))
-        self.assertFalse(mentioned_in("ref", "按 reference 筛选"))
+    def test_column_names_alone_do_not_count(self):
+        """
+        审查举的形状：上一步 job_no 8 个取值、created_at 80 个（没给 IN 列表）。下一步把同名的
+        created_at 当输出带出来，按全部 8 个工程号筛选：只用到了 job_no 的取值。
+        """
+        job_nos = [f"J2400{index}" for index in range(1, 9)]
+        values = {
+            "job_no": {("s", job_no) for job_no in job_nos},
+            "created_at": {("s", f"2024-{1 + index // 28:02d}-{1 + index % 28:02d}") for index in range(80)},
+        }
+        sql = (
+            "SELECT job_no, created_at, workshop FROM work_order WHERE job_no IN ("
+            + ", ".join(f"'{job_no}'" for job_no in job_nos) + ")"
+        )
+        self.assertEqual(
+            columns_used(columns=["job_no", "created_at"], values=values, listed=["job_no"], sql=sql),
+            ["job_no"],
+        )
 
     def test_values_shared_with_a_listed_column_count_for_that_column(self):
         """
@@ -233,21 +245,19 @@ class BackfillUseTest(unittest.TestCase):
         }
         used = columns_used(
             columns=["job_no", "parent_job_no"], values=values, listed=["job_no"],
-            plan_text="筛选这些工程的工单", sql="SELECT workshop FROM work_order WHERE job_no IN ('J1', 'J2')",
+            sql="SELECT workshop FROM work_order WHERE job_no IN ('J1', 'J2')",
         )
         self.assertEqual(used, ["job_no"])
-        # 抄的是只在 parent_job_no 里的取值，就算用到了它
+        # 抄的是只在 parent_job_no 里的取值，就算用到了它（写在哪一列上不管）
         used = columns_used(
             columns=["job_no", "parent_job_no"], values=values, listed=["job_no"],
-            plan_text="筛选这些工程的工单", sql="SELECT workshop FROM work_order WHERE job_no = 'J42'",
+            sql="SELECT workshop FROM work_order WHERE job_no = 'J42'",
         )
-        self.assertEqual(used, ["job_no", "parent_job_no"])
+        self.assertEqual(used, ["parent_job_no"])
 
     def test_unparseable_sql_counts_every_column_as_used(self):
         """认不出来不能当没用到。"""
-        used = columns_used(
-            columns=["job_no", "ref"], values={}, listed=["job_no"], plan_text="", sql="SELEC broken FROM",
-        )
+        used = columns_used(columns=["job_no", "ref"], values={}, listed=["job_no"], sql="SELEC broken FROM")
         self.assertEqual(used, ["job_no", "ref"])
 
 
@@ -285,6 +295,10 @@ class IncompleteBackfillRiskTest(_OfflinePipeline, unittest.TestCase):
     NAMES_REF = ("mes_db", "work_order.job_no，work_order.workshop",
                  "先读取上一步结果中的ref列表；再筛选这些ref对应的工单；最后输出workshop",
                  "work_order.workshop")
+    # 和 USES_IT 一样按工程号筛选，同时把同名的 schedule_date 当输出带出来
+    CARRIES_SAME_NAME = ("mes_db", "work_order.job_no，work_order.schedule_date，work_order.workshop",
+                         "先读取上一步结果中的job_no列表；再筛选这些job_no的工单；最后输出schedule_date和workshop",
+                         "work_order.schedule_date，work_order.workshop")
     USES_NOTHING = ("mes_db", "work_order.workshop，work_order.work_status",
                     "参考上一步的结果，统计已完成工单所在的车间", "work_order.workshop")
     USES_STEP_1 = ("mes_db", "work_order.job_no，work_order.workshop",
@@ -302,6 +316,11 @@ class IncompleteBackfillRiskTest(_OfflinePipeline, unittest.TestCase):
         "SELECT o.job_no, (o.rowid - 1) * 10 + p.rowid AS seq "
         "FROM sales_order o, payment p ORDER BY o.job_no, p.payment_id;"
     )
+    # 同样 80 行，第二列是 80 个不同的日期，列名和 work_order.schedule_date 相同
+    DATED_ROWS = (
+        "SELECT o.job_no, date('2024-01-01', '+' || ((o.rowid - 1) * 10 + p.rowid) || ' days') "
+        "AS schedule_date FROM sales_order o, payment p ORDER BY o.job_no, p.payment_id;"
+    )
     EIGHT_ROWS = "SELECT job_no FROM sales_order ORDER BY job_no;"
     # 12 张采购单 × 10 条付款 = 120 行；工程号 7 个、付款状态 2 个，前 50 行里只有 J24001、J24002
     PO_PAYMENTS = ("erp_db", "purchase_order.job_no，payment.pay_status",
@@ -311,6 +330,10 @@ class IncompleteBackfillRiskTest(_OfflinePipeline, unittest.TestCase):
         "FROM purchase_order po, payment p ORDER BY po.job_no, p.payment_id;"
     )
     SECOND = "SELECT job_no, workshop FROM work_order WHERE job_no IN ('J24001', 'J24002');"
+    ALL_EIGHT = (
+        "SELECT job_no, schedule_date, workshop FROM work_order WHERE job_no IN "
+        "('J24001', 'J24002', 'J24003', 'J24004', 'J24005', 'J24006', 'J24007', 'J24008');"
+    )
     # 照着 JSON 抄了两个 ref 的取值（抄到了不相干的列上，但用到的是被丢掉的那一列）
     COPIES_REF = (
         "SELECT job_no, workshop FROM work_order WHERE job_no IN ('J24001', 'J24002') "
@@ -410,13 +433,32 @@ class IncompleteBackfillRiskTest(_OfflinePipeline, unittest.TestCase):
         self.assertEqual(summary.execution_status, "success")
         self.assertTrue(summary.data_part()["has_risk"])
 
-    def test_plan_naming_the_dropped_column_is_flagged(self):
-        """规划说要用上一步的 ref，ref 却没给 IN 列表：SQL 里一个 ref 取值都没写，也要记。"""
+    def test_same_named_column_carried_as_output_is_not_flagged(self):
+        """
+        审查举的形状：上一步带出 job_no（8 个取值）和一个 80 个取值、没给 IN 列表的日期列。下一步
+        按全部 8 个工程号筛选，把同名的日期列当输出带了出来，规划里也提到了它。用到的只是给全了的
+        job_no：不记。审查用的是 created_at，演示库没有这一列，换成 work_order 也有的 schedule_date。
+        """
+        prompts, result = self._run([self.FIRST, self.CARRIES_SAME_NAME], [self.DATED_ROWS, self.ALL_EIGHT])
+        first, second = result.step_logs
+        self.assertEqual(first.execution_result["row_count"], 80)
+        self.assertIn("  schedule_date：去重后 80 个取值", prompts[1])
+        self.assertTrue(second.execution_result["success"])
+
+        self.assertEqual([self._anomalies(log) for log in result.step_logs], [[], []])
+        summary = self._summary(result)
+        self.assertFalse(summary.has_risk)
+        self.assertFalse(summary.data_part()["has_risk"])
+
+    def test_plan_naming_the_dropped_column_is_not_flagged(self):
+        """
+        规划提到了被丢掉的 ref，SQL 却只按 job_no 筛选、一个 ref 的取值都没写：只看取值，不记。
+        真该用 ref 却没用的，是 `_incomplete_backfill` 文档串里写的盲区，要靠别的校验。
+        """
         _, result = self._run([self.FIRST, self.NAMES_REF], [self.EIGHTY_ROWS, self.SECOND])
-        second = result.step_logs[1]
-        self.assertEqual(self._anomalies(second), [AnomalyType.BACKFILL_INCOMPLETE.value])
-        self.assertEqual(second.validation["findings"][0]["detail"], self.REF_DETAIL)
-        self.assertTrue(self._summary(result).has_risk)
+        self.assertTrue(result.step_logs[1].execution_result["success"])
+        self.assertEqual([self._anomalies(log) for log in result.step_logs], [[], []])
+        self.assertFalse(self._summary(result).has_risk)
 
     def test_rows_not_all_listed_but_no_value_lost_adds_no_finding(self):
         """
@@ -499,7 +541,7 @@ class IncompleteBackfillRiskTest(_OfflinePipeline, unittest.TestCase):
         self.assertTrue(self._summary(result).has_risk)
 
     def test_previous_step_cut_but_not_used_is_not_flagged(self):
-        """上一步同样被截断，下一步的 SQL 和规划都没碰回填里的列和取值：不记。"""
+        """上一步同样被截断，下一步的 SQL 没用回填里的任何取值：不记。"""
         prompts, result = self._run(
             [self.FIRST, self.USES_NOTHING],
             [self.EIGHT_ROWS, "SELECT workshop FROM work_order WHERE work_status = 'finished';"],
