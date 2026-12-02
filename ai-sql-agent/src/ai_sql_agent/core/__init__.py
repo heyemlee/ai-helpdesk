@@ -30,6 +30,7 @@ from .settings import (
     reload_model_settings,
     reload_settings,
 )
+from .tool_calls import AGENT_LOOP_COMPONENT, ToolCall, ToolSpec, ToolTurn, tool_result_message
 from .trace import (
     get_trace_id,
     new_trace_id,
@@ -48,6 +49,7 @@ from .transport import (
 )
 
 __all__ = [
+    "AGENT_LOOP_COMPONENT",
     "SqlAgentError",
     "CIRCUIT_REGISTRY",
     "CircuitState",
@@ -82,6 +84,10 @@ __all__ = [
     "reload_model_settings",
     "reload_settings",
     "stage",
+    "ToolCall",
+    "ToolSpec",
+    "ToolTurn",
+    "tool_result_message",
     "usage_scope",
     "usage_summary",
     "use_trace_id",
