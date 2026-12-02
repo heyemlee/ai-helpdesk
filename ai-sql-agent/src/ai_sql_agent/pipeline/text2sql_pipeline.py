@@ -155,16 +155,18 @@ class _Backfill:
     """
     交给下一步 SQL 生成的上一步结果（`_serialize_step_result` 的产物）。
 
-    `gaps` 记这份回填缺了什么：上一步结果在执行时被截断、只列了前几行、哪几列取值太多没给
-    IN 列表。空元组表示完整。依赖前面结果的步骤拿到有缺口的回填时，要给它记一条
-    `result_truncated`（见 `Text2SQLPipeline._incomplete_backfill`）。
+    分两种不完整：**只是没列全**（JSON 只列了前 50 行，每列的 IN 列表都给全了），文本里写明
+    就够了；**取值丢了**（上一步结果在执行时被截断，或者有列取值太多、没给 IN 列表），记在
+    `lost` 里。依赖前面结果的步骤拿到 `lost` 非空的回填时，要给它记一条 `result_truncated`
+    （见 `Text2SQLPipeline._incomplete_backfill`）。
     """
 
     text: str = ""
     step: int = 0
     """回填来自第几步；没有回填时为 0。"""
 
-    gaps: Tuple[str, ...] = ()
+    lost: Tuple[str, ...] = ()
+    """取值丢在了哪里，每条一句话；空元组表示下一步要用的取值都在。"""
 
 
 def build_rerank_client() -> AliyunRerankClient:
@@ -620,9 +622,10 @@ class Text2SQLPipeline:
 
         后两种让整次查询成为 partial_success：只有成功的那几步能当依据。
 
-        **用到的回填不完整时记风险。** 回填有上限（`_serialize_step_result`），上一步结果
-        超过上限时下一步只拿到一部分，查出来的结果照样「成功」。依赖前面结果的步骤拿到
-        这样的回填，它的校验结论里加一条 `result_truncated`（`_incomplete_backfill`）。
+        **用到的回填丢了取值时记风险。** 回填有上限（`_serialize_step_result`）：上一步结果在
+        执行时就被截断，或者某列取值太多、没给 IN 列表，下一步要用的取值就不全，查出来的结果
+        照样「成功」。依赖前面结果的步骤拿到这样的回填，它的校验结论里加一条
+        `result_truncated`（`_incomplete_backfill`）。
         """
         retrieval_result = prepared.retrieval_result
         schema_stores = {
@@ -700,15 +703,19 @@ class Text2SQLPipeline:
 
     def _incomplete_backfill(self, cot_step, *, step_index: int, backfill: _Backfill) -> str:
         """
-        这一步要用前面的结果、拿到的回填又不完整时，给它记的那条 `result_truncated` 的说明；
+        这一步要用前面的结果、拿到的回填又丢了取值时，给它记的那条 `result_truncated` 的说明；
         否则空串。
+
+        只看取值有没有丢（`_Backfill.lost`）。JSON 没列全、IN 列表都给全了的不记：客服的可信
+        校验看到 has_risk 就整份不用这个结果，跨库最常见的「上一步行很多、要传的键只有几十个」
+        答对了也会被丢掉。
 
         「要用」按 `_step_dependencies` 认，和「依赖的步骤没交出取值就不执行」同一个宽口径：
         回填是前面的结果进到这一步的唯一途径，依赖前面结果的步骤用的就是这一份。漏认的代价
-        是静默地只算了一部分，误认的代价只是多一条风险提示。规划里看不出依赖前面结果的步骤
+        是静默地只算了一部分；误认会让客服整份不用这个结果。规划里看不出依赖前面结果的步骤
         不记：回填虽然也在它的提示词里，它不该用。
         """
-        if not backfill.gaps or not self._step_dependencies(cot_step, step_index=step_index):
+        if not backfill.lost or not self._step_dependencies(cot_step, step_index=step_index):
             return ""
         log_event(
             _logger,
@@ -716,10 +723,10 @@ class Text2SQLPipeline:
             "pipeline.backfill_incomplete",
             step=step_index,
             source_step=backfill.step,
-            gaps=list(backfill.gaps),
+            lost=list(backfill.lost),
         )
         return (
-            f"这一步要用第 {backfill.step} 步的结果，但交给它的不完整：{'；'.join(backfill.gaps)}。"
+            f"这一步要用第 {backfill.step} 步的结果，但交给它的不完整：{'；'.join(backfill.lost)}。"
             "这一步的结果可能不全或不准，不能当成完整的答案。"
         )
 
@@ -1910,8 +1917,12 @@ class Text2SQLPipeline:
         IN 列表按取回的全部行去重，某列取值超过 `_MAX_BACKFILL_LITERALS` 个就不给这一列的
         IN 列表，只说取值太多；上一步结果在执行时就被截断（执行器的行数或体积上限）也写明。
         以前只取前 50 行、行数写成截断后的「共 50 行」：第一步查出 300 个单号，第二步只用了
-        其中 50 个，结果照样「成功」。缺了什么记在 `gaps` 里，用到它的步骤据此记风险
-        （`_incomplete_backfill`）。没有缺口时文本和以前一字不差。
+        其中 50 个，结果照样「成功」。没有截断时文本和以前一字不差。
+
+        **取值丢了的地方记在 `lost` 里**，用到这份回填的步骤据此记风险（`_incomplete_backfill`）：
+        上一步结果在执行时被截断（取回的不是全部，IN 列表可能缺值），或者有列取值太多、没给
+        IN 列表。JSON 只列了前 50 行、但每列的 IN 列表都按全部行给全了，**不算**——文本照样写明，
+        下一步要的取值却都在。跨库最常见的正是这种：上一步行很多，要传的键只有几十个。
 
         没有行时返回空回填。规划里认得出依赖这一步的步骤不会执行（见 `_run_steps`）；
         认不出的照常生成，拿到的是空回填，不是更早那一步的取值。
@@ -1939,13 +1950,14 @@ class Text2SQLPipeline:
             elif literals:
                 literal_lines.append(f"  {column} IN ({', '.join(literals)})")
 
-        gaps: List[str] = []
+        # 只记取值真的丢了的地方；JSON 没列全不在这里（见上面的文档串）
+        lost: List[str] = []
         if cut_at_execution:
-            gaps.append(f"查询结果在执行时被截断，只取回了 {len(fetched)} 行")
-        if len(rows) < total:
-            gaps.append(f"只列出了前 {len(rows)} 行（{row_total}）")
+            lost.append(f"查询结果在执行时被截断，只取回了 {len(fetched)} 行")
+        elif len(fetched) < total:
+            lost.append(f"只取回了 {len(fetched)} 行（共 {total} 行）")
         if too_many:
-            gaps.append(
+            lost.append(
                 f"{'、'.join(column for column, _ in too_many)} 取值超过 "
                 f"{_MAX_BACKFILL_LITERALS} 个，没有给字面量"
             )
@@ -1967,9 +1979,10 @@ class Text2SQLPipeline:
         payload: Dict[str, Any] = {"columns": columns, "rows": rows, "row_count": total}
         if cut_at_execution:
             payload["truncated"] = True
-        sections.append("部分结果（JSON）：" if gaps else "完整结果（JSON）：")
+        complete = len(rows) == total and not cut_at_execution
+        sections.append("完整结果（JSON）：" if complete else "部分结果（JSON）：")
         sections.append(json.dumps(payload, ensure_ascii=False, default=str))
-        return _Backfill(text="\n".join(sections), step=step, gaps=tuple(gaps))
+        return _Backfill(text="\n".join(sections), step=step, lost=tuple(lost))
 
     @property
     def embedding_status(self) -> Dict[str, object]:

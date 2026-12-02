@@ -1,13 +1,14 @@
 """
-多步查询的回填被截断时如实说，用到它的步骤记风险。
+多步查询的回填被截断时如实说，取值丢了时用到它的步骤记风险。
 
 跨库时上一步的结果经回填（`Text2SQLPipeline._serialize_step_result`）写进下一步的 SQL 生成
 提示词。以前它只取前 50 行、每列最多 50 个字面量，行数却写截断后的「共 50 行」：第一步查出
 300 个单号，第二步只用了其中 50 个，结果照样「成功」，没有任何标记。
 
 现在：行数写真实的、写明只列了前 50 行；某列取值超过 50 个就不给这一列的 IN 列表；上一步
-结果在执行时被截断也写明。依赖前面结果的步骤拿到这样的回填，校验结论里多一条
-`result_truncated`，A2A 结果的 has_risk 跟着为真。没有截断时提示词一字不差。
+结果在执行时被截断也写明。后两种是取值真的丢了：依赖前面结果的步骤拿到这样的回填，校验
+结论里多一条 `result_truncated`，A2A 结果的 has_risk 跟着为真。只是 JSON 没列全、IN 列表
+都给全了的不记——客服看到 has_risk 就整份不用这个结果。没有截断时提示词一字不差。
 """
 import datetime
 import json
@@ -106,27 +107,45 @@ class BackfillTextTest(unittest.TestCase):
             with self.subTest(name):
                 backfill = self.serialize(result, step=1)
                 self.assertEqual(backfill.text, _serialized_before(result))
-                self.assertEqual(backfill.gaps, ())
+                self.assertEqual(backfill.lost, ())
 
     def test_empty_or_failed_result_gives_no_backfill(self):
         for result in (_result(["order_no"], []), _result(["order_no"], [{"order_no": "a"}], success=False)):
             backfill = self.serialize(result, step=1)
-            self.assertEqual((backfill.text, backfill.gaps), ("", ()))
+            self.assertEqual((backfill.text, backfill.lost), ("", ()))
 
     def test_long_result_states_the_real_row_count_and_how_many_are_listed(self):
+        """
+        只是 JSON 没列全：文本照实写，但 IN 列表按全部 120 行给全了，取值一个没丢，
+        `lost` 为空，用到它的步骤不记风险。
+        """
         rows = [{"job_no": f"J{index % 5}"} for index in range(120)]
         backfill = self.serialize(_result(["job_no"], rows), step=1)
 
         lines = backfill.text.split("\n")
         self.assertEqual(lines[0], "共 120 行，字段：job_no")
         self.assertEqual(lines[1], "下面只列出了前 50 行。")
+        self.assertEqual(lines[2], "可直接用作本步骤的字面量筛选条件：")
+        self.assertEqual(lines[3], "  job_no IN ('J0', 'J1', 'J2', 'J3', 'J4')")
         self.assertNotIn("共 50 行", backfill.text)
         payload = json.loads(lines[-1])
         self.assertEqual(payload["row_count"], 120)
         self.assertEqual(len(payload["rows"]), 50)
         self.assertEqual(lines[-2], "部分结果（JSON）：")
-        self.assertEqual(backfill.gaps, ("只列出了前 50 行（共 120 行）",))
+        self.assertEqual(backfill.lost, ())
         self.assertEqual(backfill.step, 1)
+
+    def test_fewer_rows_fetched_than_counted_loses_values(self):
+        """执行器报的行数比取回的多（没标 truncated）：没取回的行里的取值丢了。"""
+        rows = [{"job_no": f"J{index}"} for index in range(10)]
+        backfill = self.serialize(_result(["job_no"], rows, row_count=20), step=1)
+
+        lines = backfill.text.split("\n")
+        self.assertEqual(lines[0], "共 20 行，字段：job_no")
+        self.assertEqual(lines[1], "下面只列出了前 10 行。")
+        self.assertEqual(lines[2], "可直接用作本步骤的字面量筛选条件（取值只来自取回的 10 行，可能不全）：")
+        self.assertEqual(lines[-2], "部分结果（JSON）：")
+        self.assertEqual(backfill.lost, ("只取回了 10 行（共 20 行）",))
 
     def test_column_with_too_many_values_gets_no_literal_line(self):
         """
@@ -142,10 +161,8 @@ class BackfillTextTest(unittest.TestCase):
         self.assertNotIn("order_no IN (", backfill.text)
         self.assertIn("以下字段取值太多（超过 50 个），不能用字面量回填：\n  order_no：去重后 80 个取值", backfill.text)
         self.assertIn("  job_no IN ('J0', 'J1', 'J2', 'J3', 'J4')", backfill.text)
-        self.assertEqual(
-            backfill.gaps,
-            ("只列出了前 50 行（共 80 行）", "order_no 取值超过 50 个，没有给字面量"),
-        )
+        # 只记丢了取值的那一列；JSON 只列了前 50 行不算
+        self.assertEqual(backfill.lost, ("order_no 取值超过 50 个，没有给字面量",))
         # 字面量本身不再静默截到 50 个：给不给由回填决定
         self.assertEqual(len(_as_sql_literals(row["order_no"] for row in rows)), 80)
 
@@ -159,7 +176,7 @@ class BackfillTextTest(unittest.TestCase):
         self.assertEqual(lines[1], "可直接用作本步骤的字面量筛选条件（取值只来自取回的 5 行，可能不全）：")
         payload = json.loads(lines[-1])
         self.assertEqual((payload["row_count"], payload["truncated"]), (5, True))
-        self.assertEqual(backfill.gaps, ("查询结果在执行时被截断，只取回了 5 行",))
+        self.assertEqual(backfill.lost, ("查询结果在执行时被截断，只取回了 5 行",))
 
 
 class _OfflinePipeline:
@@ -201,6 +218,13 @@ class IncompleteBackfillRiskTest(_OfflinePipeline, unittest.TestCase):
         "FROM sales_order o, payment p ORDER BY o.job_no, p.payment_id;"
     )
     EIGHT_ROWS = "SELECT job_no FROM sales_order ORDER BY job_no;"
+    # 12 张采购单 × 10 条付款 = 120 行；工程号 7 个、付款状态 2 个，前 50 行里只有 J24001、J24002
+    PO_PAYMENTS = ("erp_db", "purchase_order.job_no，payment.pay_status",
+                   "列出采购单和付款记录的组合，输出job_no", "purchase_order.job_no")
+    HUNDRED_TWENTY_ROWS = (
+        "SELECT po.job_no, p.pay_status "
+        "FROM purchase_order po, payment p ORDER BY po.job_no, p.payment_id;"
+    )
     SECOND = "SELECT job_no, workshop FROM work_order WHERE job_no IN ('J24001', 'J24002');"
 
     def _run(self, plan, replies, config=None):
@@ -270,14 +294,41 @@ class IncompleteBackfillRiskTest(_OfflinePipeline, unittest.TestCase):
         self.assertEqual(finding["severity"], "warn")
         self.assertEqual(
             finding["detail"],
-            "这一步要用第 1 步的结果，但交给它的不完整：只列出了前 50 行（共 80 行）；"
-            "ref 取值超过 50 个，没有给字面量。这一步的结果可能不全或不准，不能当成完整的答案。",
+            "这一步要用第 1 步的结果，但交给它的不完整：ref 取值超过 50 个，没有给字面量。"
+            "这一步的结果可能不全或不准，不能当成完整的答案。",
         )
         summary = self._summary(result)
         self.assertTrue(summary.has_risk)
         self.assertEqual(summary.step_logs[1].risk_findings, [finding])
         self.assertEqual(summary.execution_status, "success")
         self.assertTrue(summary.data_part()["has_risk"])
+
+    def test_rows_not_all_listed_but_no_value_lost_adds_no_finding(self):
+        """
+        上一步 120 行、每列取值都不超过 50 个：JSON 只列了前 50 行，回填照实写，但 IN 列表按
+        全部 120 行给全了，下一步要用的取值一个没丢，不记风险。跨库最常见的就是这种——上一步
+        行很多、要传的键只有几十个；记了风险，客服就整份不用这个答对了的结果。
+        """
+        prompts, result = self._run([self.PO_PAYMENTS, self.USES_IT], [self.HUNDRED_TWENTY_ROWS, self.SECOND])
+        first, second = result.step_logs
+        self.assertEqual(first.execution_result["row_count"], 120)
+        self.assertTrue(second.execution_result["success"])
+
+        backfill = prompts[1]
+        self.assertIn("共 120 行，字段：job_no, pay_status\n下面只列出了前 50 行。", backfill)
+        # 列出来的 50 行里只有 J24001、J24002，IN 列表里 7 个工程号都在
+        self.assertIn(
+            "  job_no IN ('J24001', 'J24002', 'J24003', 'J24004', 'J24005', 'J24006', 'J24008')",
+            backfill,
+        )
+        self.assertIn("  pay_status IN ('paid', 'partial')", backfill)
+        self.assertIn("部分结果（JSON）：", backfill)
+        self.assertNotIn("不能用字面量回填", backfill)
+
+        self.assertEqual([self._anomalies(log) for log in result.step_logs], [[], []])
+        summary = self._summary(result)
+        self.assertFalse(summary.has_risk)
+        self.assertFalse(summary.data_part()["has_risk"])
 
     def test_complete_backfill_adds_no_finding(self):
         """对照：同一个计划，第 1 步 8 行，没有截断，也就没有风险。"""
