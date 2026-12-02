@@ -4,9 +4,9 @@ import json
 import logging
 import re
 import threading
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
+from typing import Any, Callable, Dict, FrozenSet, List, Mapping, Optional, Sequence, Tuple
 
 from ai_sql_agent.auth import (
     ViewCatalog,
@@ -43,7 +43,7 @@ from ai_sql_agent.execution import MCPRouter, PostgresMCPExecutor, SQLiteMCPExec
 from ai_sql_agent.execution.objects import MCPExecutionResult
 from ai_sql_agent.execution.dialects import get_dialect
 
-from . import provenance
+from . import backfill_use, provenance
 from ai_sql_agent.retrieval.access import ALLOW_ALL, SchemaAccessFilter
 from ai_sql_agent.retrieval.hierarchical_service import (
     DatabaseSource,
@@ -65,7 +65,13 @@ from ai_sql_agent.generation import (
 )
 from ai_sql_agent.normalization import FiscalConfig, QueryNormalizer
 from ai_sql_agent.generation.projection import RawProjectionError
-from ai_sql_agent.validation import ResultValidator, SemanticSelfChecker
+from ai_sql_agent.validation import (
+    AnomalyType,
+    ResultValidator,
+    SemanticSelfChecker,
+    ValidationFinding,
+    ValidationOutcome,
+)
 from ai_sql_agent.repair import SqlRepairService
 
 from ai_sql_agent.semantic import SemanticLayer, resolve_semantic_layer
@@ -86,7 +92,8 @@ from .short_path import decide_short_path
 from .schema_budget import fit_graphs_to_budget
 from .token_budget import PromptBudgetManager, columns_in_prompt
 
-# 回填给下一步 SQL 生成 Prompt 的上一步结果行数上限
+# 回填给下一步 SQL 生成 Prompt 的上一步结果行数上限（JSON 里最多列这么多行；
+# 超过时写明真实行数、只列了前几行，见 `_serialize_step_result`）
 _MAX_BACKFILL_ROWS = 50
 
 # 规划里「排除前面那些记录」的说法（见 `_dependent_step_outcome`）。前面 0 行时，
@@ -113,7 +120,12 @@ _INCLUSION_WORDS = re.compile(
 )
 
 _MAX_BACKFILL_LITERALS = 50
-"""单列最多拼进 IN 条件的取值数，防止 Prompt 被长结果集撑爆。"""
+"""
+单列最多拼进 IN 条件的取值数，防止 Prompt 被长结果集撑爆。
+
+超过时这一列**不给** IN 列表，只说明取值太多（见 `_serialize_step_result`）。截成前 50 个的
+列表看上去是一份完整的筛选条件，下一步照抄，其余的取值就静默丢了。
+"""
 
 
 def _as_sql_literals(values) -> List[str]:
@@ -121,6 +133,7 @@ def _as_sql_literals(values) -> List[str]:
     把一列取值转成 SQL 字面量，去重并保持首次出现的顺序。
 
     数字不加引号，其余按字符串处理并转义单引号；None 跳过（IN 里放 NULL 无意义）。
+    不截断：取值超过 `_MAX_BACKFILL_LITERALS` 个时，由调用方决定不给这一列的 IN 列表。
     """
     literals: List[str] = []
     seen = set()
@@ -134,9 +147,64 @@ def _as_sql_literals(values) -> List[str]:
             literals.append(str(value))
         else:
             literals.append("'" + str(value).replace("'", "''") + "'")
-        if len(literals) >= _MAX_BACKFILL_LITERALS:
-            break
     return literals
+
+
+@dataclass(frozen=True)
+class _Backfill:
+    """
+    交给下一步 SQL 生成的上一步结果（`_serialize_step_result` 的产物）。
+
+    分两种不完整：**只是没列全**（JSON 只列了前 50 行，每列的 IN 列表都给全了），文本里写明
+    就够了；**取值丢了**：有列取值太多、没给 IN 列表（`dropped`），或者上一步结果在执行时被
+    截断、取回的比报的行数少（`partial_source`）。取值丢了、下一步又用到了丢掉的那部分时，
+    给它记一条 `backfill_incomplete`（见 `Text2SQLPipeline._incomplete_backfill`）。
+
+    `text` 之外的字段都是判断用的，不进提示词。
+    """
+
+    text: str = ""
+    step: int = 0
+    """回填来自第几步；没有回填时为 0。"""
+
+    columns: Tuple[str, ...] = ()
+    values: Mapping[str, FrozenSet[backfill_use.LiteralKey]] = field(default_factory=dict, repr=False)
+    """每列按取回的全部行去重后的取值（`backfill_use.literal_key` 的键），用来认下一步用没用到。"""
+
+    listed: Tuple[str, ...] = ()
+    """给了 IN 列表的列。"""
+
+    dropped: Tuple[Tuple[str, int], ...] = ()
+    """取值超过 `_MAX_BACKFILL_LITERALS` 个、没给 IN 列表的列，和它去重后的取值数。"""
+
+    fetched: int = 0
+    """取回了几行。"""
+
+    total: int = 0
+    """真实行数（执行器报的 `row_count`）。"""
+
+    cut_at_execution: bool = False
+    """上一步结果在执行时就被截断了（执行器的行数或体积上限）。"""
+
+    @property
+    def partial_source(self) -> bool:
+        """IN 列表只能来自取回的行；取回的不是全部时，每一列的列表都可能缺值。"""
+        return self.cut_at_execution or self.fetched < self.total
+
+    @property
+    def lost(self) -> Tuple[str, ...]:
+        """取值丢在了哪里，每条一句话；空元组表示每列的取值都给全了。"""
+        lost: List[str] = []
+        if self.cut_at_execution:
+            lost.append(f"查询结果在执行时被截断，只取回了 {self.fetched} 行")
+        elif self.fetched < self.total:
+            lost.append(f"只取回了 {self.fetched} 行（共 {self.total} 行）")
+        if self.dropped:
+            lost.append(
+                f"{'、'.join(column for column, _ in self.dropped)} 取值超过 "
+                f"{_MAX_BACKFILL_LITERALS} 个，没有给字面量"
+            )
+        return tuple(lost)
 
 
 def build_rerank_client() -> AliyunRerankClient:
@@ -591,6 +659,12 @@ class Text2SQLPipeline:
         - 依赖的步骤没查成：取值未知，记成没执行。
 
         后两种让整次查询成为 partial_success：只有成功的那几步能当依据。
+
+        **用到了回填里丢掉的取值时记风险。** 回填有上限（`_serialize_step_result`）：上一步
+        结果在执行时就被截断，或者某列取值太多、没给 IN 列表，下一步要用的取值就可能不全，
+        查出来的结果照样「成功」。这一步依赖的正是回填来自的那一步、又确认不了它是用给全了的
+        列筛的时，它的校验结论里加一条 `backfill_incomplete`（`_incomplete_backfill`，在
+        `_run_step` 里执行成功后判断）。
         """
         retrieval_result = prepared.retrieval_result
         schema_stores = {
@@ -599,7 +673,7 @@ class Text2SQLPipeline:
         }
 
         step_logs: List[StepExecutionLog] = []
-        previous_results = ""
+        backfill = _Backfill()
         # 每一步交出了什么：rows / empty / failed，供后面依赖它的步骤判断
         outcomes: Dict[int, str] = {}
 
@@ -610,7 +684,7 @@ class Text2SQLPipeline:
                 step_logs.append(held)
                 # 回填清空：这一步本该交出的取值没有，后面的步骤不能拿到更早那一步的
                 # 取值、当成「上一步结果」抄进 IN 列表（依赖说法没认出来时就会这样）
-                previous_results = ""
+                backfill = _Backfill()
             else:
                 step_log, execution_result = self._run_step(
                     query,
@@ -619,13 +693,14 @@ class Text2SQLPipeline:
                     cot_result,
                     step_index=step_index,
                     schema_stores=schema_stores,
-                    previous_results=previous_results,
+                    previous_results=backfill.text,
+                    backfill=backfill,
                     access=access,
                     user_id=user_id,
                 )
                 step_logs.append(step_log)
                 if execution_result is not None:
-                    previous_results = self._serialize_step_result(execution_result)
+                    backfill = self._serialize_step_result(execution_result, step=step_index)
             execution = step_logs[-1].execution_result or {}
             outcomes[step_index] = (
                 "failed" if not execution.get("success")
@@ -662,6 +737,88 @@ class Text2SQLPipeline:
         ):
             steps.add(step_index - 1)
         return steps
+
+    def _incomplete_backfill(
+        self, cot_step, *, step_index: int, backfill: _Backfill, sql: str, dialect: str = ""
+    ) -> str:
+        """
+        这一步依赖的回填丢了取值、又确认不了这一步没受影响时，给它记的那条 `backfill_incomplete`
+        的说明；否则空串。`_run_step` 在执行成功后调，看的是最终 SQL（修复过的就是修复后的那一条）。
+
+        先要两条都满足：
+
+        1. **回填真丢了取值**：有列没给 IN 列表（`_Backfill.dropped`），或者上一步结果在执行时
+           被截断、取回的比报的行数少（`partial_source`）。只是 JSON 没列全、IN 列表都给全了的
+           不算。
+        2. **回填来自这一步依赖的那一步**：`backfill.step` 在 `_step_dependencies` 里（宽口径，和
+           「依赖的步骤没交出取值就不执行」同一套）。回填只带紧挨着的上一次执行：第 3 步依赖
+           第 1 步、回填却来自第 2 步时，第 2 步丢了什么和第 3 步无关。
+
+        然后**只有能确认这一步是用给全了的列筛的，才不记**。「用到」只按取值认
+        （`backfill_use.columns_used`：最终 SQL 的 IN 列表或等值比较里有那一列的取值），列名不算：
+        几个库里 `job_no`、`status`、`created_at` 这类同名列很常见，把同名列当输出带出来、规划里
+        提到它，都不等于用了回填。
+
+        - 用到了被丢那几列的取值：记；
+        - 只用到了给全了列表的那几列的取值（比如 `job_no IN (...全部 8 个...)`）：不记。跨库最常见
+          的「上一步行很多、要传的键只有几十个」就是这种，记了，客服的可信校验看到 has_risk 就
+          整份不用这个答对了的结果；
+        - 回填里任何一列的取值都没用到：记。这一步依赖上一步，SQL 里却一个回填的取值都没写，最
+          可能是没拿到列表、把筛选丢了，结果偏宽；
+        - 上一步结果不全：没有哪一列的列表算给全了，一律记；
+        - SQL 解析不了：按全部列都用到了算，记。
+
+        **盲区**：这一步本该用被丢的那一列，却改用给全了的另一列去筛（比如本该按 `order_no`，却
+        按 `job_no`），结果偏宽也不会被标出来，要靠别的校验（基数、语义自检）。反过来也会多记：
+        等值比较里碰巧相同的数字（`status = 1` 撞上 id 列里的 1）会被当成用到；宽口径认出来的依赖
+        其实不成立时（规划里的「这些」「对应的」指的不是上一步），一个回填取值都没写的步骤也会被记。
+        """
+        if not (backfill.dropped or backfill.partial_source):
+            return ""
+        if backfill.step not in self._step_dependencies(cot_step, step_index=step_index):
+            return ""
+        used = backfill_use.columns_used(
+            columns=backfill.columns,
+            values=backfill.values,
+            listed=backfill.listed,
+            sql=sql,
+            dialect=dialect,
+        )
+        dropped = [column for column, _ in backfill.dropped]
+        dropped_used = [column for column in dropped if column in used]
+        if used and not dropped_used and not backfill.partial_source:
+            # 只用了给全了列表的那几列：「行多、键少」，要放过的正是这种
+            return ""
+
+        reasons: List[str] = []
+        if backfill.partial_source:
+            fetched = (
+                f"查询结果在执行时被截断，只取回了 {backfill.fetched} 行"
+                if backfill.cut_at_execution
+                else f"只取回了 {backfill.fetched} 行（共 {backfill.total} 行）"
+            )
+            reasons.append(f"{fetched}，用到的 {'、'.join(used)} 可能缺值" if used else fetched)
+        if dropped_used:
+            reasons.append(
+                f"用到的 {'、'.join(dropped_used)} 取值超过 {_MAX_BACKFILL_LITERALS} 个，没有给字面量"
+            )
+        elif dropped and not used:
+            reasons.append(f"{'、'.join(dropped)} 取值超过 {_MAX_BACKFILL_LITERALS} 个，没有给字面量")
+        if not used:
+            reasons.append("这一步的 SQL 里没有回填的任何取值，可能没按它筛选")
+        log_event(
+            _logger,
+            logging.INFO,
+            "pipeline.backfill_incomplete",
+            step=step_index,
+            source_step=backfill.step,
+            used=used,
+            lost=list(backfill.lost),
+        )
+        return (
+            f"这一步要用第 {backfill.step} 步的结果，但交给它的不完整：{'；'.join(reasons)}。"
+            "这一步的结果可能不全或不准，不能当成完整的答案。"
+        )
 
     def _dependent_step_outcome(
         self, cot_step, *, step_index: int, outcomes: Dict[int, str]
@@ -758,12 +915,17 @@ class Text2SQLPipeline:
         previous_results: str,
         access: SchemaAccessFilter,
         user_id: str,
+        backfill: Optional[_Backfill] = None,
     ):
         """
         一步：生成 → 跨库检查 → 执行 → 修复 → 校验。
 
         返回 `(步骤日志, 执行结果)`；Schema 不足、没有走到执行的步骤，执行结果为 None，
         下一步的回填保持不变。模型在生成或修复时不可用就抛 `_ModelUnavailable`。
+
+        `backfill` 是 `previous_results` 那段文本的来历（`_serialize_step_result`）。执行成功后，
+        这一步的最终 SQL 用到了里面丢掉的取值时（`_incomplete_backfill`），校验结论里加一条
+        `backfill_incomplete`。
         """
         sql_cot_step = CotStep(
             database=cot_step.database,
@@ -959,6 +1121,27 @@ class Text2SQLPipeline:
 
         # 软异常校验：SQL 跑通了，但结果未必对
         validation_payload: dict = {}
+        # 用到了回填里丢掉的取值，结果可能只算了一部分。要看最终 SQL，所以放在执行（和修复）
+        # 之后。和其它发现走同一条路（校验结论 → risk_findings → has_risk），A2A 结果和门禁
+        # 才都看得见
+        incomplete_backfill = (
+            self._incomplete_backfill(
+                cot_step,
+                step_index=step_index,
+                backfill=backfill,
+                sql=final_sql,
+                dialect=step_dialect,
+            )
+            if backfill is not None and execution_result.success and not denied
+            else ""
+        )
+        backfill_finding = (
+            ValidationFinding(
+                anomaly=AnomalyType.BACKFILL_INCOMPLETE, detail=incomplete_backfill, severity="warn"
+            )
+            if incomplete_backfill
+            else None
+        )
         if execution_result.success and self.config.enable_validation and not denied:
             with stage(
                 "validation",
@@ -988,6 +1171,8 @@ class Text2SQLPipeline:
                         self.semantic, database=sql_cot_step.database, sql=final_sql,
                         dialect=step_dialect, columns=list(execution_result.columns or [])),
                 )
+                if backfill_finding is not None:
+                    outcome.findings.append(backfill_finding)
                 validation_payload = outcome.to_dict()
                 for finding in outcome.findings:
                     RESULT_ANOMALIES.inc(
@@ -998,6 +1183,11 @@ class Text2SQLPipeline:
                     passed=outcome.passed,
                     findings=[f.anomaly.value for f in outcome.findings],
                 )
+        elif backfill_finding is not None:
+            # 软异常校验关着（消融时）也要记：这一条不是对结果的推测，是流水线自己知道的事实——
+            # 交给这一步的取值不全。跟着校验一起关掉，就又回到了静默
+            validation_payload = ValidationOutcome(passed=True, findings=[backfill_finding]).to_dict()
+            RESULT_ANOMALIES.inc(anomaly=backfill_finding.anomaly.value, severity=backfill_finding.severity)
 
         step_log = StepExecutionLog(
             database=sql_cot_step.database,
@@ -1816,7 +2006,7 @@ class Text2SQLPipeline:
         return self.mcp_router.execute({"database": database, "sql": sql})
 
     @staticmethod
-    def _serialize_step_result(execution_result) -> str:
+    def _serialize_step_result(execution_result, step: int = 0) -> _Backfill:
         """
         序列化当前步骤执行结果，供下一步 SQL 生成回填。
 
@@ -1826,38 +2016,83 @@ class Text2SQLPipeline:
         比多写几句「请改写为字面量」的指令有效得多——模型跟随格式示例
         远强于跟随文字指令。
 
-        没有行时返回空串。规划里认得出依赖这一步的步骤不会执行（见 `_run_steps`）；
+        **回填不完整时如实说。** JSON 只列前 `_MAX_BACKFILL_ROWS` 行，行数照写真实的；
+        IN 列表按取回的全部行去重，某列取值超过 `_MAX_BACKFILL_LITERALS` 个就不给这一列的
+        IN 列表，只说取值太多；上一步结果在执行时就被截断（执行器的行数或体积上限）也写明。
+        以前只取前 50 行、行数写成截断后的「共 50 行」：第一步查出 300 个单号，第二步只用了
+        其中 50 个，结果照样「成功」。没有截断时文本和以前一字不差。
+
+        **取值丢了的地方另外记下来**，下一步据此判断要不要记风险（`_incomplete_backfill`）：
+        有列取值太多、没给 IN 列表（`dropped`），或者上一步结果在执行时被截断、取回的比报的行数
+        少（`partial_source`，IN 列表可能缺值）。JSON 只列了前 50 行、但每列的 IN 列表都按全部行
+        给全了，**不算**——文本照样写明，下一步要的取值却都在。跨库最常见的正是这种：上一步行
+        很多，要传的键只有几十个。每列去重后的取值也带上（`values`，没给 IN 列表的列也是全的），
+        用来认下一步的 SQL 用没用到这一列；这些只用来判断，不进提示词。
+
+        没有行时返回空回填。规划里认得出依赖这一步的步骤不会执行（见 `_run_steps`）；
         认不出的照常生成，拿到的是空回填，不是更早那一步的取值。
         """
         if not execution_result.success or not execution_result.rows:
-            return ""
+            return _Backfill()
 
-        rows = execution_result.rows[:_MAX_BACKFILL_ROWS]
+        fetched = list(execution_result.rows)
+        rows = fetched[:_MAX_BACKFILL_ROWS]
         columns = list(execution_result.columns or [])
+        # 真实行数：执行器给的 row_count 就是它取回的行数；没给（测试替身、旧格式）时按手里的行算
+        total = max(int(getattr(execution_result, "row_count", 0) or 0), len(fetched))
+        # 执行器在行数 / 体积上限处截断了：取回的只是开头，实际不止这些行
+        cut_at_execution = bool(getattr(execution_result, "truncated", False))
+        # IN 列表只能来自取回的行。取回的不是全部时，列表也可能缺值
+        partial_source = cut_at_execution or len(fetched) < total
+        row_total = f"至少 {total} 行" if cut_at_execution else f"共 {total} 行"
 
-        literal_lines = []
+        literal_lines: List[str] = []
+        listed: List[str] = []
+        too_many: List[Tuple[str, int]] = []
+        values: Dict[str, FrozenSet[backfill_use.LiteralKey]] = {}
         for column in columns:
-            literals = _as_sql_literals(row.get(column) for row in rows)
-            if literals:
+            literals = _as_sql_literals(row.get(column) for row in fetched)
+            # 判断下一步用没用到这一列时比对（`_incomplete_backfill`）；不进提示词
+            values[column] = frozenset(
+                key for key in map(backfill_use.literal_key, literals) if key is not None
+            )
+            if len(literals) > _MAX_BACKFILL_LITERALS:
+                too_many.append((column, len(literals)))
+            elif literals:
+                listed.append(column)
                 literal_lines.append(f"  {column} IN ({', '.join(literals)})")
 
-        sections = [f"共 {len(rows)} 行，字段：{', '.join(columns) or '(无)'}"]
+        field_list = ", ".join(columns) or "(无)"
+        if cut_at_execution:
+            sections = [f"{row_total}（查询结果在执行时被截断，只取回了这些），字段：{field_list}"]
+        else:
+            sections = [f"{row_total}，字段：{field_list}"]
+        if len(rows) < total:
+            sections.append(f"下面只列出了前 {len(rows)} 行。")
         if literal_lines:
-            sections.append("可直接用作本步骤的字面量筛选条件：")
+            source_note = f"（取值只来自取回的 {len(fetched)} 行，可能不全）" if partial_source else ""
+            sections.append(f"可直接用作本步骤的字面量筛选条件{source_note}：")
             sections.extend(literal_lines)
-        sections.append("完整结果（JSON）：")
-        sections.append(
-            json.dumps(
-                {
-                    "columns": columns,
-                    "rows": rows,
-                    "row_count": len(rows),
-                },
-                ensure_ascii=False,
-                default=str,
-            )
+        if too_many:
+            sections.append(f"以下字段取值太多（超过 {_MAX_BACKFILL_LITERALS} 个），不能用字面量回填：")
+            sections.extend(f"  {column}：去重后 {count} 个取值" for column, count in too_many)
+        payload: Dict[str, Any] = {"columns": columns, "rows": rows, "row_count": total}
+        if cut_at_execution:
+            payload["truncated"] = True
+        complete = len(rows) == total and not cut_at_execution
+        sections.append("完整结果（JSON）：" if complete else "部分结果（JSON）：")
+        sections.append(json.dumps(payload, ensure_ascii=False, default=str))
+        return _Backfill(
+            text="\n".join(sections),
+            step=step,
+            columns=tuple(columns),
+            values=values,
+            listed=tuple(listed),
+            dropped=tuple(too_many),
+            fetched=len(fetched),
+            total=total,
+            cut_at_execution=cut_at_execution,
         )
-        return "\n".join(sections)
 
     @property
     def embedding_status(self) -> Dict[str, object]:
