@@ -7,13 +7,24 @@ from pathlib import Path
 from statistics import mean
 
 from ai_sql_agent.core import get_settings
+from benchmark.cost import describe_costs
+from benchmark.report import (
+    build_run_report,
+    describe_pass_k,
+    relative_dataset,
+    summarize_rounds,
+    utc_now,
+    write_report,
+)
 from benchmark.run_benchmark import SMOKE_IDS
 from benchmark.runner import (
     ABORT_MODEL_ACCESS,
     ABORT_SUMMARY,
     EXIT_INCOMPLETE,
+    MODES,
     BenchmarkIncomplete,
     BenchmarkRunner,
+    check_mode,
     describe_degraded,
     run_holdout_recall,
     save_incomplete,
@@ -35,6 +46,10 @@ from benchmark.runner import (
 用法：
     python -m benchmark.gate            # 有 API Key：跑完整 150 条 + 留出集，用 full 阈值
     python -m benchmark.gate --smoke    # 离线：跑冒烟子集，用 smoke 阈值
+
+每次跑完（通过或未达标）都写一份运行报告（`benchmark/report.py`）：逐题 × 逐轮的结果和成本，
+外加 `gate`（阈值、测得值、逐项判定）和 `holdout`（每轮留出集的逐题结果）。报告里的 pass^k、
+成本只是记下来，不参与判定。
 """
 
 
@@ -52,7 +67,7 @@ def _format_rule(rule: dict) -> str:
     return f"<= {rule['max']:.2%}"
 
 
-def _abort_incomplete(*, output, rounds, samples, report=None, holdout=None) -> int:
+def _abort_incomplete(*, output, rounds, samples, report=None, holdout=None, mode="pipeline") -> int:
     """
     门禁中途停下（模型凭证不可用，或者某一题的模型调用失败）。**不判定**：既不是通过，
     也不是未达标。
@@ -67,6 +82,7 @@ def _abort_incomplete(*, output, rounds, samples, report=None, holdout=None) -> 
         report.abort_reason if report is not None else ""
     ) or ABORT_MODEL_ACCESS
     payload = {
+        "mode": mode,
         "abort_reason": reason,
         "abort_detail": blocks,
         "rounds_planned": rounds,
@@ -128,7 +144,27 @@ def main() -> int:
             "不指定则写到 runtime_data/gate_incomplete_<时间>.json。"
         ),
     )
+    parser.add_argument(
+        "--mode",
+        choices=MODES,
+        default="pipeline",
+        help=(
+            "查询模式，记进报告。pipeline 是现在的流水线；loop 是工具循环模式，"
+            "还没接上（设计稿 PR4），现在会被拒绝。"
+        ),
+    )
+    parser.add_argument(
+        "--output",
+        help=(
+            "跑完时的运行报告写到哪里（通过、未达标都写）。不指定则写到 runtime_data/benchmark/"
+            "<UTC 时间>-gate-<模式>.json。没跑完时写的是 --partial-output 那一份。"
+        ),
+    )
     args = parser.parse_args()
+    try:
+        check_mode(args.mode)
+    except ValueError as exc:
+        parser.error(str(exc))
 
     # 必须用 Settings，否则配在 .env 里的凭证会被漏掉，
     # 门禁只跑 4 条冒烟就放行，给出虚假信心。
@@ -153,15 +189,18 @@ def main() -> int:
     )
     thresholds = thresholds_config["smoke" if smoke else "full"]
 
-    runner = BenchmarkRunner()
+    runner = BenchmarkRunner(mode=args.mode)
     rounds = max(1, args.repeat)
     samples: dict = {}
+    started_at = utc_now()
+    reports, holdout_rounds = [], []
 
     for trial in range(rounds):
         report = runner.run(ids=SMOKE_IDS if smoke else None)
         if report.incomplete:
             return _abort_incomplete(
-                output=args.partial_output, rounds=rounds, samples=samples, report=report
+                output=args.partial_output, rounds=rounds, samples=samples, report=report,
+                mode=args.mode,
             )
         values = dict(report.grouped_accuracy())
         values["column_recall"] = report.column_recall
@@ -171,9 +210,10 @@ def main() -> int:
         values["recall_gap"] = report.recall_gap
         # 留出集只测检索，单独跑（40 条口语问法，不参与任何调参）
         if "holdout_recall" in thresholds:
+            holdout_rows: list = []
             try:
                 values["holdout_recall"] = run_holdout_recall(
-                    runner.pipeline, access_check=runner.access_check
+                    runner.pipeline, access_check=runner.access_check, rows_out=holdout_rows
                 )
             except BenchmarkIncomplete as exc:
                 return _abort_incomplete(
@@ -182,7 +222,12 @@ def main() -> int:
                     samples=samples,
                     report=report,
                     holdout=exc,
+                    mode=args.mode,
                 )
+            holdout_rounds.append(
+                {"round": trial + 1, "recall": values["holdout_recall"], "items": holdout_rows}
+            )
+        reports.append(report)
         for key, value in values.items():
             samples.setdefault(key, []).append(value)
         if rounds > 1:
@@ -190,7 +235,7 @@ def main() -> int:
 
     measured = {key: mean(values) for key, values in samples.items()}
 
-    print(f"[gate] 模式：{'smoke' if smoke else 'full'}  轮次：{rounds}")
+    print(f"[gate] 模式：{'smoke' if smoke else 'full'}  轮次：{rounds}  查询模式：{args.mode}")
     if rounds == 1 and not smoke:
         print(
             "[gate] ⚠️ 单轮判定。模型输出不确定，单次跑分不足以判断达标与否，"
@@ -198,6 +243,7 @@ def main() -> int:
             file=sys.stderr,
         )
     passed = True
+    checks = []
     for group, rule in thresholds.items():
         value = measured.get(group)
         if value is None:
@@ -206,9 +252,13 @@ def main() -> int:
             print(f"[gate] {rule.get('label', group)}: 未测得", file=sys.stderr)
             if not args.allow_degrade:
                 passed = False
+            checks.append({"metric": group, "rule": rule, "value": None, "status": "missing"})
             continue
         ok = _passes(value, rule)
         passed = passed and ok
+        checks.append(
+            {"metric": group, "rule": rule, "value": value, "status": "pass" if ok else "fail"}
+        )
         spread = ""
         series = samples.get(group, [])
         if len(series) > 1:
@@ -219,12 +269,47 @@ def main() -> int:
             f"{value:.2%} ({_format_rule(rule)}) {'PASS' if ok else 'FAIL'}{spread}"
         )
 
+    # 下面这些只是记下来：pass^k 和成本不进阈值，不改变判定
+    summary = summarize_rounds(reports)
+    if rounds > 1:
+        print(f"[gate] {describe_pass_k(summary['pass_k'])}——只报告，不进门禁")
+    for line in describe_costs(summary["cost"], credentials=has_credentials):
+        print(f"[gate] {line}")
+    exit_code = 0 if passed else 1
+    payload = build_run_report(
+        suite="gate",
+        mode=args.mode,
+        rounds=reports,
+        rounds_planned=rounds,
+        started_at=started_at,
+        dataset="benchmark/dataset.json",
+        smoke=smoke,
+        options={"allow_degrade": args.allow_degrade},
+        extra={
+            "gate": {
+                "profile": "smoke" if smoke else "full",
+                "thresholds_file": relative_dataset(args.thresholds),
+                "thresholds": thresholds,
+                "measured": measured,
+                "series": samples,
+                "checks": checks,
+                "passed": passed,
+                "exit_code": exit_code,
+            },
+            "holdout": holdout_rounds,
+        },
+    )
+    target = write_report(
+        payload, args.output, suite="gate", mode=args.mode, variant="smoke" if smoke else ""
+    )
+    print(f"[gate] 报告已写入 {target}")
+
     if not passed:
         print("[gate] 未达企业落地合理线，阻断发布", file=sys.stderr)
-        return 1
+        return exit_code
 
     print("[gate] 通过发布门禁")
-    return 0
+    return exit_code
 
 
 if __name__ == "__main__":

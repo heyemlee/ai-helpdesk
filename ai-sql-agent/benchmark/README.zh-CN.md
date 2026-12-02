@@ -326,7 +326,16 @@ python -m benchmark.run_benchmark --smoke
 
 # 发布门禁：任一指标未达合理线时退出码非 0，可挂 CI
 python -m benchmark.gate
+
+# 难例集：按失败类型写的题，不进门禁
+python -m benchmark.run_benchmark --hard --repeat 3
+
+# 两次运行逐题配对比较：不一致的配对、成本差和 bootstrap 区间
+python -m benchmark.compare BASE.json CANDIDATE.json
 ```
+
+每次运行都会写一份报告到 `runtime_data/benchmark/`（或 `--output` 指定的路径），见下面的
+「运行报告、成本和 pass^k」。
 
 ### 跑到一半模型不可用
 
@@ -392,6 +401,9 @@ python -m benchmark.run_benchmark --customer --output runtime_data/customer_repo
 能单独出一行，分数没有意义。题集本身（单号都在库里、gold SQL 只读一个库且结果非空、
 gold 只输出问到的事实）和离线跑通由 `tests/test_customer_cases.py` 锁住。
 
+客服问法走的是同一个 `BenchmarkRunner`，所以下面说的成本、进度间隔和运行报告照样记。
+路由那一次判定的成本单独记在 `route_cost`，不混进 `cost`：两种查询模式的路由一样。
+
 2026-11-06 已按上述多步骤可用性与矛盾检查规则完成一轮真实模型重跑：24/24 完成，
 当前判分通过 15/24，实际 219 次请求尝试（GPT-6.1 Sol 185、Embedding 34）。
 这是单轮 SQL 客户问法结果，不代替完整 Helpdesk 链路或正式发布验收。
@@ -409,6 +421,103 @@ gold 只输出问到的事实）和离线跑通由 `tests/test_customer_cases.py
 完成新一轮完整真实回归，**24/24 通过**。新增的判分修订 3 接受同一问题的描述与状态；
 上轮原输出按此口径为 22/24。本轮新输出再按旧修订 2 核对仍是 24/24，通过结果不依赖放宽参考。
 完整一轮 184 次请求，本次所有重点、独立情形和完整回归合计 306 次；离线测试 1,268 项通过、零跳过。
+
+## 运行报告、成本和 pass^k
+
+每次运行都写报告：`run_benchmark`（含 `--customer`、`--hard`）和门禁，门禁通过、未达标都写。
+以前门禁通过时不写任何文件，`run_benchmark` 也只在给了 `--output` 时才写，事后想逐题比两次运行，
+没有东西可比。
+
+**写在哪。** 给了 `--output` 就写那里；不给就写到当前目录的
+`runtime_data/benchmark/<UTC 时间>-<套件>[-smoke]-<模式>.json`（套件是 `benchmark`、`customer`、
+`hard` 或 `gate`）。`runtime_data/` 被 git 忽略：**跑出来的报告不入库**。`benchmark/baseline/<日期>/`
+只放人工挑过的基线。中途停下的运行照旧写上面说的 `incomplete` 那一份（门禁写 `--partial-output`）。
+
+**写什么。** `kind: "ai-sql-agent/benchmark-run"`、`version: 1`，然后：
+
+- 这次运行：套件、模式、题集、选项、提交号（和工作区有没有没提交的改动）、模型设置（协议、
+  接口形态、两个模型名、配置来自哪里），**不含 Key 和地址**。A/B 要求两组是同一套模型设置，
+  报告里不记，事后就没法确认；
+- `summary`：准确率均值和各轮值、pass^k、分组准确率、静默错误率、误报率，以及成本汇总
+  （模型调用、耗时、进度最大间隔的中位数 / p95 / 均值 / 最大值，token 的均值和合计）；
+- `rounds[]`：每轮一份 `BenchmarkReport`，每题带结果、步骤、`cost` 和 `loop_trace`；
+- 门禁另有 `gate`（阈值、测得值、每一项的 pass / fail / missing、判定和退出码）和 `holdout`
+  （每轮留出集的逐题结果，带成本）。
+
+**每题的成本**（`benchmark/cost.py`）量的是一次 `pipeline.run()`：不含判分用的 gold SQL，也不含路由。
+
+| 字段 | 含义 |
+|---|---|
+| `model_calls` | 返回了 usage 的模型调用次数。HTTP 层失败的重试不算次数，时间算在 `duration_s` 里 |
+| `prompt_tokens` / `completion_tokens` / `total_tokens` | 输入 / 输出 / 合计 |
+| `cache_read_tokens` | 输入里命中服务商提示缓存的部分。OpenAI 的输入含这一部分，Anthropic 的不含 |
+| `reasoning_tokens` | 输出里的推理部分 |
+| `duration_s` | 墙钟耗时 |
+| `max_progress_gap_s` | A2A 客户端最长多久收不到一条进度。时间点是开头、每个会发到 A2A 的 stage 的进入时刻（以 `a2a/server.py` 的 `_STAGE_MAP` 为准，引用、不另抄）、结束，所以开头到第一条、最后一条到结束都算。`max_progress_gap_after` 记这一段从哪里开始，`progress` 是时间线 |
+
+客服走 A2A 流式委派时 20 秒收不到消息就放弃，所有委派还受客服外层超时管（`SQL_AGENT_TIMEOUT_S`，
+默认 45 秒），所以进度最大间隔和 p95 耗时就是拿来核对这两道余量的。间隔只量 `pipeline.run()`；
+生产上路由在它前面。没有模型凭证时 Mock 模型不经过 transport，离线跑调用数和 token 都是 0。
+
+`loop_trace` 是工具循环的轨迹，每次工具调用一条。流水线模式下是 `null`，循环模式接上之后由它来填。
+
+**pass^k。** 加 `--repeat k` 时，两个入口都把 pass^k 和均值放在一起打印：k 轮都答对的题占比。
+均值是「问一次答对的概率」，pass^k 是「问 k 次都答对的概率」；均值高、pass^k 低，说明答对的那些
+不稳。它只报告：不进 `thresholds.json`，不改变门禁的判定和退出码。
+
+**`--mode pipeline|loop`**（两个入口都有）记下跑的是哪种查询模式。现在只能跑 `pipeline`；
+工具循环接上之前，`loop` 按用法错误拒绝（退出码 2），免得跑出一份标着 loop、实际是流水线的报告。
+
+### 两次运行逐题比较（compare.py）
+
+```bash
+python -m benchmark.compare BASE CANDIDATE --output runtime_data/benchmark/compare.json
+```
+
+BASE、CANDIDATE 可以是运行报告、旧格式的单轮报告（`BenchmarkReport.to_dict()`），或放着
+`round1.json`、`round2.json`……的目录（`baseline/<日期>/` 的存法）。按用例 id **和**轮次配对，
+只比两边都有的配对，剩下的列出来。输出：
+
+- 两边在配对上的准确率、pass^k、静默错误率；
+- 不一致的配对（只有一边答对）按方向分：变好、变差、净多答对、每轮平均多答对几题；
+  总的、按组、按类别，并列出每个 `id#轮次`；
+- 成本差（candidate − base）：逐对相减取均值，给 bootstrap 95% 区间。按题整题重抽（一题的
+  几轮一起抽），默认 2000 次、种子固定为 `20261202`（`--resamples`、`--seed`），同样两份报告每次
+  算出来的区间一样；另列两边每题调用数的中位数、耗时和进度间隔的 p95。
+
+没跑完的报告拒绝比较（退出码 2）。套件、题集、提交号、模型设置不一致只告警、不拒绝：和旧基线
+比是正当用法。结论按「阈值 + 方向」下；区间说明差有多稳，不是显著性检验。
+
+### 难例集（hard_cases.json）
+
+流水线在门禁上已经 95% 左右，门禁最多能证明换一种模式「没变差」。`hard_cases.json` 按
+**失败类型**写，不照哪个模型跑出来的错写；在门禁同一套内置演示库上跑，打分口径相同（只比最后
+一步、`result_matches`），汇总里自成一组 `hard`：不并进 `single_db` / `cross_db`，不进任何阈值。
+
+```bash
+python -m benchmark.run_benchmark --hard --repeat 3
+python -m benchmark.run_benchmark --hard --category hard_join_fanout
+```
+
+| 类别 | 条数 | 流水线为什么吃亏 |
+|---|---:|---|
+| `hard_large_intermediate` 跨库大中间结果 | **0** | 回填只用前 50 个取值 |
+| `hard_value_spelling` 取值写法陷阱 | 5 | 空结果只记一条发现，不换写法重查 |
+| `hard_join_fanout` JOIN 扇出 | 5 | 基数校验只能提示 |
+| `hard_three_db_chain` 三个库的链 | 5 | 规划一次定死，后一步的取值靠正则从前一步抄 |
+| `hard_look_first` 先看数据再定写法 | 5 | 规划前看不到数据（日期只到 2024 年，编号不按时间排） |
+
+每题都有 `note` 说明陷阱在哪；其中 15 道还带 `trap_sql`，就是那种失败写出来的 SQL。
+`tests/test_hard_cases.py` 锁住：每条 gold SQL 在演示库上离线跑得通、结果非空且不重复（设计成
+空结果的题要标 `expect_empty: true`，现在一道都没有）；每条 `trap_sql` 都和标准答案**对不上**；
+gold_columns 都在演示语义层里；题号不和别的题集撞。
+
+**缺的一类：`hard_large_intermediate`。** 演示库每张表最多 12 行，跨库一步最多带出 8 个取值，
+到不了这一类要测的 50 个回填上限。演示库就是门禁的评测库，所以这一类空着，不为它加数据。
+两种补法，由负责的人定：(a) 在客服问法用的精简业务库上写（`erp.orders` 1200 行、`erp.order_item`
+9064 行、`prod.work_order` 1083 行、`svc.delivery` 936 行），需要让 `--hard` 像 `--customer` 那样
+现建这套库，并另放一个题集文件（两套库结构不同）；(b) 扩充演示数据，这会改动门禁的评测库，
+门禁要重新定基线。其余四类各 5 条，题集仍是 20 条，A/B 的「多答对至少 5 条」就是按这个规模定的。
 
 ## 重新生成数据集
 
