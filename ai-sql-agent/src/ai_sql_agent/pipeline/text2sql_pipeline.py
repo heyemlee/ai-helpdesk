@@ -662,8 +662,8 @@ class Text2SQLPipeline:
 
         **用到了回填里丢掉的取值时记风险。** 回填有上限（`_serialize_step_result`）：上一步
         结果在执行时就被截断，或者某列取值太多、没给 IN 列表，下一步要用的取值就可能不全，
-        查出来的结果照样「成功」。这一步依赖的正是回填来自的那一步、最终 SQL 又用到了丢掉的
-        取值时，它的校验结论里加一条 `backfill_incomplete`（`_incomplete_backfill`，在
+        查出来的结果照样「成功」。这一步依赖的正是回填来自的那一步、又确认不了它是用给全了的
+        列筛的时，它的校验结论里加一条 `backfill_incomplete`（`_incomplete_backfill`，在
         `_run_step` 里执行成功后判断）。
         """
         retrieval_result = prepared.retrieval_result
@@ -742,10 +742,10 @@ class Text2SQLPipeline:
         self, cot_step, *, step_index: int, backfill: _Backfill, sql: str, dialect: str = ""
     ) -> str:
         """
-        这一步用到了回填里丢掉的取值时，给它记的那条 `backfill_incomplete` 的说明；否则空串。
-        `_run_step` 在执行成功后调，看的是最终 SQL（修复过的就是修复后的那一条）。
+        这一步依赖的回填丢了取值、又确认不了这一步没受影响时，给它记的那条 `backfill_incomplete`
+        的说明；否则空串。`_run_step` 在执行成功后调，看的是最终 SQL（修复过的就是修复后的那一条）。
 
-        三个条件都满足才记：
+        先要两条都满足：
 
         1. **回填真丢了取值**：有列没给 IN 列表（`_Backfill.dropped`），或者上一步结果在执行时
            被截断、取回的比报的行数少（`partial_source`）。只是 JSON 没列全、IN 列表都给全了的
@@ -753,19 +753,25 @@ class Text2SQLPipeline:
         2. **回填来自这一步依赖的那一步**：`backfill.step` 在 `_step_dependencies` 里（宽口径，和
            「依赖的步骤没交出取值就不执行」同一套）。回填只带紧挨着的上一次执行：第 3 步依赖
            第 1 步、回填却来自第 2 步时，第 2 步丢了什么和第 3 步无关。
-        3. **这一步的 SQL 用到了丢掉的取值**（`backfill_use.columns_used`：IN 列表或等值比较里
-           有那一列的取值）。只按取值认、不按列名认：几个库里 `job_no`、`status`、`created_at`
-           这类同名列很常见，下一步把同名列当输出带出来、规划里提到它，都不等于用了回填。
-           - 有列没给 IN 列表：用到的是**这几列**的取值才记。上一步顺带带出来的金额、日期、
-             备注，下一步没用到，就不记；
-           - 上一步结果不全：每一列的 IN 列表都可能缺值，用到**任何一列**的取值都记。
 
-        这么窄是因为误认的代价大：客服的可信校验看到 has_risk 就整份不用这个结果，跨库最常见
-        的「上一步行很多、要传的键只有几十个」答对了也会被丢掉。漏认的代价是静默地只算了一部分。
+        然后**只有能确认这一步是用给全了的列筛的，才不记**。「用到」只按取值认
+        （`backfill_use.columns_used`：最终 SQL 的 IN 列表或等值比较里有那一列的取值），列名不算：
+        几个库里 `job_no`、`status`、`created_at` 这类同名列很常见，把同名列当输出带出来、规划里
+        提到它，都不等于用了回填。
 
-        **盲区**：要用的那一列取值被丢了，而这一步的 SQL 里一个这一列的取值都没写（比如干脆
-        没加筛选），这条不会触发，要靠别的校验（基数、语义自检）。反过来也会多记：等值比较里
-        碰巧相同的数字（`status = 1` 撞上 id 列里的 1）会被当成用到。
+        - 用到了被丢那几列的取值：记；
+        - 只用到了给全了列表的那几列的取值（比如 `job_no IN (...全部 8 个...)`）：不记。跨库最常见
+          的「上一步行很多、要传的键只有几十个」就是这种，记了，客服的可信校验看到 has_risk 就
+          整份不用这个答对了的结果；
+        - 回填里任何一列的取值都没用到：记。这一步依赖上一步，SQL 里却一个回填的取值都没写，最
+          可能是没拿到列表、把筛选丢了，结果偏宽；
+        - 上一步结果不全：没有哪一列的列表算给全了，一律记；
+        - SQL 解析不了：按全部列都用到了算，记。
+
+        **盲区**：这一步本该用被丢的那一列，却改用给全了的另一列去筛（比如本该按 `order_no`，却
+        按 `job_no`），结果偏宽也不会被标出来，要靠别的校验（基数、语义自检）。反过来也会多记：
+        等值比较里碰巧相同的数字（`status = 1` 撞上 id 列里的 1）会被当成用到；宽口径认出来的依赖
+        其实不成立时（规划里的「这些」「对应的」指的不是上一步），一个回填取值都没写的步骤也会被记。
         """
         if not (backfill.dropped or backfill.partial_source):
             return ""
@@ -778,21 +784,28 @@ class Text2SQLPipeline:
             sql=sql,
             dialect=dialect,
         )
+        dropped = [column for column, _ in backfill.dropped]
+        dropped_used = [column for column in dropped if column in used]
+        if used and not dropped_used and not backfill.partial_source:
+            # 只用了给全了列表的那几列：「行多、键少」，要放过的正是这种
+            return ""
+
         reasons: List[str] = []
-        if backfill.partial_source and used:
+        if backfill.partial_source:
             fetched = (
                 f"查询结果在执行时被截断，只取回了 {backfill.fetched} 行"
                 if backfill.cut_at_execution
                 else f"只取回了 {backfill.fetched} 行（共 {backfill.total} 行）"
             )
-            reasons.append(f"{fetched}，用到的 {'、'.join(used)} 可能缺值")
-        dropped_used = [column for column, _ in backfill.dropped if column in used]
+            reasons.append(f"{fetched}，用到的 {'、'.join(used)} 可能缺值" if used else fetched)
         if dropped_used:
             reasons.append(
                 f"用到的 {'、'.join(dropped_used)} 取值超过 {_MAX_BACKFILL_LITERALS} 个，没有给字面量"
             )
-        if not reasons:
-            return ""
+        elif dropped and not used:
+            reasons.append(f"{'、'.join(dropped)} 取值超过 {_MAX_BACKFILL_LITERALS} 个，没有给字面量")
+        if not used:
+            reasons.append("这一步的 SQL 里没有回填的任何取值，可能没按它筛选")
         log_event(
             _logger,
             logging.INFO,

@@ -8,16 +8,17 @@
 现在：行数写真实的、写明只列了前 50 行；某列取值超过 50 个就不给这一列的 IN 列表；上一步
 结果在执行时被截断也写明。没有截断时提示词一字不差。
 
-后两种是取值真的丢了。这一步依赖的正是回填来自的那一步、最终 SQL 又用到了丢掉的取值时，
-校验结论里多一条 `backfill_incomplete`，A2A 结果的 has_risk 跟着为真。只按取值认，列名不算。
-只是 JSON 没列全、IN 列表都给全了的不记，丢的是下一步没用到的列的也不记——客服看到 has_risk
-就整份不用这个结果。
+后两种是取值真的丢了。这一步依赖的正是回填来自的那一步时，只有能确认它是用给全了的列筛的
+（最终 SQL 里只有给全了列表的那几列的取值），才不记；否则校验结论里多一条 `backfill_incomplete`，
+A2A 结果的 has_risk 跟着为真。只按取值认，列名不算。只是 JSON 没列全、IN 列表都给全了的也不记
+——客服看到 has_risk 就整份不用这个结果。
 """
 import datetime
 import json
 import os
 import tempfile
 import unittest
+from decimal import Decimal
 from unittest import mock
 
 from ai_sql_agent.core import reload_settings
@@ -208,11 +209,25 @@ class BackfillUseTest(unittest.TestCase):
         )
 
     def test_backfill_and_sql_literals_compare_by_value(self):
-        """回填写出来的字面量和 SQL 里的按值比：1000.0 和 1000 相同，'5' 和 5 不同。"""
+        """
+        回填写出来的字面量和 SQL 里的按值比：1000.0 和 1000 相同。长得像数字的字符串也按数字比，
+        '1001' 和 1001 相同（Postgres 的 numeric 取回来是 Decimal，回填写成带引号的字符串）；
+        其余字符串按原文比。
+        """
         self.assertEqual(literal_key("'O''Brien'"), ("s", "O'Brien"))
         self.assertEqual(literal_key("1000.0"), ("n", "1000"))
         self.assertIn(literal_key("1000.0"), sql_literals("SELECT 1 FROM t WHERE a = 1000"))
-        self.assertNotEqual(literal_key("'5'"), literal_key("5"))
+        for rendered in ("'1001'", "1001", "1001.0", "'1001.00'"):
+            self.assertEqual(literal_key(rendered), ("n", "1001"), rendered)
+        # 提示词不改：Decimal 照旧写成带引号的字符串
+        self.assertEqual(_as_sql_literals([Decimal("1001")]), ["'1001'"])
+        self.assertEqual(
+            sql_literals("SELECT 1 FROM t WHERE a IN ('1001', 1002.0, '2024-01-01', 'J24001')"),
+            {("n", "1001"), ("n", "1002"), ("s", "2024-01-01"), ("s", "J24001")},
+        )
+        # 指数大到规范化不了的不当数字，也不抛异常
+        self.assertIsNone(literal_key("1e9999999"))
+        self.assertEqual(sql_literals("SELECT 1 FROM t WHERE a = 1e9999999"), frozenset())
         self.assertIsNone(sql_literals("SELEC broken FROM"))
 
     def test_column_names_alone_do_not_count(self):
@@ -452,13 +467,58 @@ class IncompleteBackfillRiskTest(_OfflinePipeline, unittest.TestCase):
 
     def test_plan_naming_the_dropped_column_is_not_flagged(self):
         """
-        规划提到了被丢掉的 ref，SQL 却只按 job_no 筛选、一个 ref 的取值都没写：只看取值，不记。
-        真该用 ref 却没用的，是 `_incomplete_backfill` 文档串里写的盲区，要靠别的校验。
+        规划提到了被丢掉的 ref，SQL 却只按给全了的 job_no 筛选：列名不算，只用了给全了的列，不记。
+        本该按 ref 筛、却改用 job_no 的，正是 `_incomplete_backfill` 文档串里剩下的盲区。
         """
         _, result = self._run([self.FIRST, self.NAMES_REF], [self.EIGHTY_ROWS, self.SECOND])
         self.assertTrue(result.step_logs[1].execution_result["success"])
         self.assertEqual([self._anomalies(log) for log in result.step_logs], [[], []])
         self.assertFalse(self._summary(result).has_risk)
+
+    def test_next_step_writing_no_backfilled_value_is_flagged(self):
+        """
+        审查举的形状：上一步 job_no 8 个取值、ref 80 个没给 IN 列表（审查用的是 order_no）。下一步
+        依赖它，SQL 里却一个回填的取值都没写：最可能是没拿到列表、把筛选丢了，结果偏宽。确认不了
+        它是用给全了的列筛的，就记。
+        """
+        _, result = self._run([self.FIRST, self.USES_IT], [self.EIGHTY_ROWS, "SELECT workshop FROM work_order;"])
+        second = result.step_logs[1]
+        self.assertTrue(second.execution_result["success"])
+        self.assertEqual(self._anomalies(second), [AnomalyType.BACKFILL_INCOMPLETE.value])
+        self.assertEqual(
+            second.validation["findings"][0]["detail"],
+            "这一步要用第 1 步的结果，但交给它的不完整：ref 取值超过 50 个，没有给字面量；"
+            "这一步的 SQL 里没有回填的任何取值，可能没按它筛选。这一步的结果可能不全或不准，不能当成完整的答案。",
+        )
+        summary = self._summary(result)
+        self.assertTrue(summary.has_risk)
+        self.assertTrue(summary.data_part()["has_risk"])
+
+    def test_decimal_values_match_numbers_with_or_without_quotes(self):
+        """
+        Postgres 的 numeric 列取回来是 Decimal，回填把它写成带引号的 '1001'（提示词不改）。上一步
+        job_no 8 个取值、po_amt 80 个 Decimal 取值（没给 IN 列表）。下一步按两个工程号、再抄了金额：
+        `IN (1001, 1002)` 不带引号、`IN ('1001')` 带引号，都算用到了被丢的 po_amt，要记。
+        """
+        rows = [{"job_no": f"J2400{1 + index % 8}", "po_amt": Decimal(1001 + index)} for index in range(80)]
+        backfill = Text2SQLPipeline._serialize_step_result(_result(["job_no", "po_amt"], rows), step=1)
+        self.assertIn("  po_amt：去重后 80 个取值", backfill.text)
+        self.assertIn('"po_amt": "1001"', backfill.text)
+
+        step = CotPlanningStep(
+            step_no=2, database="erp_db", processing_objects="purchase_order.job_no，purchase_order.po_amt",
+            operation_instruction="先读取上一步结果中的job_no和po_amt；再筛选这些采购单；最后输出po_no",
+            output_target="purchase_order.po_no", expected_cardinality="",
+        )
+        pipeline = Text2SQLPipeline(None)
+        for amounts in ("1001, 1002", "'1001'"):
+            sql = f"SELECT po_no FROM purchase_order WHERE job_no IN ('J24001', 'J24002') AND po_amt IN ({amounts})"
+            with self.subTest(amounts):
+                self.assertEqual(
+                    pipeline._incomplete_backfill(step, step_index=2, backfill=backfill, sql=sql, dialect="postgres"),
+                    "这一步要用第 1 步的结果，但交给它的不完整：用到的 po_amt 取值超过 50 个，没有给字面量。"
+                    "这一步的结果可能不全或不准，不能当成完整的答案。",
+                )
 
     def test_rows_not_all_listed_but_no_value_lost_adds_no_finding(self):
         """
@@ -540,8 +600,8 @@ class IncompleteBackfillRiskTest(_OfflinePipeline, unittest.TestCase):
         )
         self.assertTrue(self._summary(result).has_risk)
 
-    def test_previous_step_cut_but_not_used_is_not_flagged(self):
-        """上一步同样被截断，下一步的 SQL 没用回填里的任何取值：不记。"""
+    def test_previous_step_cut_flags_a_step_without_backfilled_values(self):
+        """上一步被截断时没有哪一列算给全了：下一步依赖它，SQL 里一个回填的取值都没用，也记。"""
         prompts, result = self._run(
             [self.FIRST, self.USES_NOTHING],
             [self.EIGHT_ROWS, "SELECT workshop FROM work_order WHERE work_status = 'finished';"],
@@ -551,8 +611,13 @@ class IncompleteBackfillRiskTest(_OfflinePipeline, unittest.TestCase):
         self.assertTrue(first.execution_result["truncated"])
         self.assertIn("至少 5 行（查询结果在执行时被截断，只取回了这些）", prompts[1])
         self.assertTrue(second.execution_result["success"])
-        self.assertEqual([self._anomalies(log) for log in result.step_logs], [[], []])
-        self.assertFalse(self._summary(result).has_risk)
+        self.assertEqual(self._anomalies(second), [AnomalyType.BACKFILL_INCOMPLETE.value])
+        self.assertEqual(
+            second.validation["findings"][0]["detail"],
+            "这一步要用第 1 步的结果，但交给它的不完整：查询结果在执行时被截断，只取回了 5 行；"
+            "这一步的 SQL 里没有回填的任何取值，可能没按它筛选。这一步的结果可能不全或不准，不能当成完整的答案。",
+        )
+        self.assertTrue(self._summary(result).has_risk)
 
     def test_numbers_in_limit_and_ranges_do_not_count(self):
         """
