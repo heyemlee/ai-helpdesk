@@ -40,13 +40,16 @@ class AnomalyType(str, Enum):
     从响应上看和「自检做了、没发现问题」一模一样。没核对过不能当成核对过。
     """
 
-    RESULT_TRUNCATED = "result_truncated"
+    BACKFILL_INCOMPLETE = "backfill_incomplete"
     """这一步要用前面步骤的取值，交给它的却缺了一些。
 
     跨库时前一步的取值经回填抄进这一步的 SQL。回填每列最多给 50 个取值，超过就不给这一列的
     IN 列表；前一步结果在执行时也可能已经被截断。这两种情况下，第一步查出 300 个单号、第二步
     只用上 50 个，结果照样「成功」——不标出来就是静默错误。只是 JSON 没列全、IN 列表都给全了
     的不记。记在用到这份回填的步骤上（见 `Text2SQLPipeline._incomplete_backfill`）。
+
+    不叫 result_truncated：A2A 结果顶层已有同名字段，说的是某一步**自己的**结果被执行器截断；
+    这里说的是这一步的**输入**（回填）丢了取值，它自己的结果可能一行没少。
     """
 
 
