@@ -54,6 +54,7 @@ from .tool_calls import (
     ToolChoice,
     ToolSpec,
     ToolTurn,
+    check_required_call,
     check_tool_request,
     forced_wire_tool,
     keep_only_forced_tool,
@@ -473,6 +474,8 @@ class ModelTransport:
         - 指定工具（`tool_choice={"name": …}`）被网关 400 拒绝时，降级成 auto、工具只留被指定的那一个，
           并按模型记住，做法同 `response_format` 的降级。
         - 返回不能用（拒绝回答、被内容过滤、Responses 没有完成）抛 `ModelResponseError`，用量照记。
+          要求必须调工具（指定了工具或 required）而这一轮没调，也一样：降级之后模型可能只写文字，
+          网关也可能没理会 tool_choice，这种回合不能当成正常结果返回。
           输出到上限不算错：`stop_reason` 是 length，由调用方决定怎么办。
         - 参数解析不了、工具名不认识，调用都照样返回，由调用方回一条出错的结果。
         """
@@ -496,7 +499,11 @@ class ModelTransport:
         parsed: Dict[str, ToolTurn] = {}
 
         def parse(result: Dict[str, Any]) -> None:
-            parsed["turn"] = parse_turn(wire, result, component=self.component, model=model)
+            turn = parse_turn(wire, result, component=self.component, model=model)
+            # 指定工具降级过的话，tool_choice 已经从这次请求里去掉了
+            check_required_call(turn, tool_choice, component=self.component, model=model,
+                                downgraded="tool_choice" not in payload)
+            parsed["turn"] = turn
 
         for _ in range(_MAX_PARAMETER_ADJUSTMENTS + 1):
             adapt_known_parameters(payload, url, model, adjustable)
@@ -1221,7 +1228,8 @@ def _apply_adjustment(payload: Dict[str, Any], name: str, replacement: str) -> N
     if replacement:
         payload[replacement] = value
     elif name == "tool_choice":
-        # 降级成 auto 之后只给被指定的那个工具：循环的收尾轮因此仍然只能交付
+        # 降级成 auto 之后只给被指定的那个工具。模型仍可能只写文字、不调它：
+        # 这种回合 chat_tools 当错误抛出（check_required_call），不当成正常结果
         keep_only_forced_tool(payload, value)
 
 
