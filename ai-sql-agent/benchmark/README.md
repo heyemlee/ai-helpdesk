@@ -554,7 +554,7 @@ only for baselines someone picked by hand. A run that stops early writes the
   and false-alarm rates, and the cost summary (median / p95 / mean / max of model calls,
   duration and longest progress gap; token mean and sum);
 - `rounds[]`: one `BenchmarkReport` per round. Every item has its result, steps, `cost`
-  and `loop_trace`;
+  and `loop_trace`, and under `--hard` also `case_file`, the case file it came from;
 - the gate adds `gate` (thresholds, measured values, every check as pass / fail /
   missing, the verdict and exit code) and `holdout` (each round's holdout items, with
   cost).
@@ -615,44 +615,52 @@ setups are warned about, not refused: comparing with an old baseline is legitima
 Conclusions go by threshold and direction; the interval tells how stable a difference
 is, not whether it is significant.
 
-### Hard cases (hard_cases.json)
+### Hard cases (hard_cases.json, hard_cases_bizdb.json)
 
 The pipeline is around 95% on the gate, so the gate can at most show that another mode
-is "not worse". `hard_cases.json` is written by **failure type**, not from errors any
-model made. It runs on the gate's built-in demo databases, is scored the same way (last
-step, `result_matches`), and forms its own group, `hard`: never part of `single_db` /
-`cross_db`, never in a threshold.
+is "not worse". The hard cases are written by **failure type**, not from errors any model
+made. They are scored the same way as the gate (last step, `result_matches`) and form
+their own group, `hard`: never part of `single_db` / `cross_db`, never in a threshold.
 
 ```bash
 python -m benchmark.run_benchmark --hard --repeat 3
-python -m benchmark.run_benchmark --hard --category hard_join_fanout
+python -m benchmark.run_benchmark --hard --category hard_large_intermediate
 ```
 
-| category | cases | why the pipeline loses |
-|---|---:|---|
-| `hard_large_intermediate` — large cross-database intermediate result | **0** | backfill uses the first 50 values only |
-| `hard_value_spelling` — the user's wording isn't the stored value | 5 | an empty result is recorded, never retried with another spelling |
-| `hard_join_fanout` — totals over a header table joined to its lines | 5 | the cardinality check can only warn |
-| `hard_three_db_chain` — three databases in a chain | 5 | the plan is fixed up front; values are passed on by regex |
-| `hard_look_first` — the right SQL depends on what's in the data | 5 | the planner can't see the data (dates end in 2024; ids aren't chronological) |
+| category | cases | file | why the pipeline loses |
+|---|---:|---|---|
+| `hard_large_intermediate` — large cross-database intermediate result | 5 | `hard_cases_bizdb.json` | backfill passes on the first 50 values only |
+| `hard_value_spelling` — the user's wording isn't the stored value | 5 | `hard_cases.json` | an empty result is recorded, never retried with another spelling |
+| `hard_join_fanout` — totals over a header table joined to its lines | 5 | `hard_cases.json` | the cardinality check can only warn |
+| `hard_three_db_chain` — three databases in a chain | 5 | `hard_cases.json` | the plan is fixed up front; values are passed on by regex |
+| `hard_look_first` — the right SQL depends on what's in the data | 5 | `hard_cases.json` | the planner can't see the data (dates end in 2024; ids aren't chronological) |
 
-Every case has a `note` naming its trap; 15 also carry `trap_sql`, the SQL that failure
-produces. `tests/test_hard_cases.py` locks that every gold SQL runs offline on the demo
-databases and returns distinct, non-empty rows (a case meant to be empty must say
-`expect_empty: true`; none does), that no `trap_sql` matches its gold result, that gold
-columns exist in the demo semantic layer, and that ids don't collide with other case
-files.
+**Two case files, two sets of databases.** `hard_cases.json` runs on the gate's built-in
+demo databases. Large intermediate results can't be written there: the demo tables have at
+most 12 rows, so no cross-database step yields more than 8 values. Those cases live in
+`hard_cases_bizdb.json` and run on the simplified business databases the customer cases
+use (`erp.orders` 1,200 rows, `prod.work_order` 1,083, `svc.delivery` 936): the first step
+yields 108 to 490 values, and the second step looks them up in another database. `--hard`
+builds those databases from the fixed seed in a temp directory, the same way `--customer`
+does, runs both files in one go and writes one report. Each item carries `case_file`, and
+the summary prints a line per file. Neither the demo databases nor the gate data changed.
+The run indexes schemas in memory and never touches pgvector. `--limit` counts across both
+files in order, and a `--category` that matches nothing in one file skips that file.
 
-**Missing: `hard_large_intermediate`.** The demo tables have at most 12 rows, so no
-cross-database step yields more than 8 values, never past the 50-value backfill limit this
-category is about. It is left empty rather than adding data, because the demo databases
-are the gate's evaluation databases. Two ways to fill it: (a) write these cases on the
-simplified business databases the customer cases use (`erp.orders` 1,200 rows,
-`erp.order_item` 9,064, `prod.work_order` 1,083, `svc.delivery` 936), which needs `--hard`
-to build those databases the way `--customer` does and a separate case file, since the
-schemas differ; (b) enlarge the demo data, which changes the gate's databases and means
-re-baselining the gate. The other four categories have 5 cases each, so the set keeps the
-20 cases the A/B criterion "at least 5 more right" was sized for.
+Every case has a `note` naming its trap; 20 also carry `trap_sql`, the SQL that failure
+produces (for large intermediate results: the gold SQL with its first step cut to 50
+values). `tests/test_hard_cases.py` locks that:
+
+- every gold SQL runs offline on its own databases and returns distinct, non-empty rows (a
+  case meant to be empty must say `expect_empty: true`; none does);
+- no `trap_sql` matches its gold result;
+- each large-intermediate case's `first_step_sql` reads one database and yields at least
+  100 values, and its gold SQL reads at least two;
+- a second build of the business databases gives the same results for every gold, first
+  step and trap SQL. The generator is seeded (`tools/sim_erp/build.py`, fixed `SEED` and
+  `TODAY`), so the gold answers cannot drift;
+- gold columns exist in each file's semantic layer, and ids collide neither across the two
+  files nor with other case files.
 
 ## Regenerating the dataset
 

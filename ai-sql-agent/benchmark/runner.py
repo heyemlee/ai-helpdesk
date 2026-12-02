@@ -46,7 +46,15 @@ CUSTOMER_CATEGORY = "customer"
 """
 
 HARD_CASES = Path(__file__).parent / "hard_cases.json"
-"""难例集（`run_benchmark --hard`），在内置演示库上跑，见 README 的「难例集」一节。"""
+"""难例集在内置演示库（门禁同一套库）上的那一份，见 README 的「难例集」一节。"""
+
+HARD_CASES_BIZDB = Path(__file__).parent / "hard_cases_bizdb.json"
+"""
+难例集在精简业务库（`tools/simple_erp`，和客服问法同一套、同一个现建办法）上的那一份。
+
+跨库大中间结果要第一步带出 100 个以上的取值，演示库每张表最多 12 行，写不出来；精简业务库
+有 1200 张订单。`run_benchmark --hard` 把两份一起跑（`benchmark.hard`），每题记下来自哪份。
+"""
 
 HARD_GROUP = "hard"
 """难例集在汇总里自成一组，不并进 single_db / cross_db，也不进任何一条门禁线。"""
@@ -61,8 +69,8 @@ HARD_CATEGORIES = {
 """
 难例集按失败类型分的五类（设计稿 §7.1）。题目照失败类型写，不照哪个模型跑出来的错写。
 
-hard_large_intermediate 现在一条都没有：演示库最大的表只有 12 行，跨库能对上的取值
-最多 8 个，到不了流水线回填的 50 个上限。补法见 README，不为它改库、加数据。
+hard_large_intermediate 只写在 HARD_CASES_BIZDB 里：演示库最大的表只有 12 行，跨库能对上的
+取值最多 8 个，到不了流水线回填的 50 个上限。演示库和门禁数据不为它改。
 """
 
 MODES = ("pipeline", "loop")
@@ -304,6 +312,12 @@ class BenchmarkItemResult:
     PR4 接上循环之后由它来填。
     """
 
+    case_file: str = ""
+    """
+    这一题来自哪份题集（如 `benchmark/hard_cases_bizdb.json`）。几份题集各用各的库、合起来跑时
+    才填（`run_benchmark --hard`，见 `benchmark.hard`）；只跑一份题集时为空，报告里也不写。
+    """
+
     @property
     def silent_error(self) -> bool:
         """
@@ -511,6 +525,7 @@ class BenchmarkReport:
                     "cost": item.cost,
                     "route_cost": item.route_cost,
                     "loop_trace": item.loop_trace,
+                    **({"case_file": item.case_file} if item.case_file else {}),
                 }
                 for item in self.items
             ],
@@ -753,6 +768,7 @@ class BenchmarkRunner:
         resolved_path = Path(
             dataset_path or Path(__file__).parent / "dataset.json"
         )
+        self.dataset_path = resolved_path
         self.dataset: List[Dict] = json.loads(
             resolved_path.read_text(encoding="utf-8")
         )
@@ -774,14 +790,14 @@ class BenchmarkRunner:
             )
         return used & set(GoldExecutor.ALIASES.values())
 
-    def run(
+    def select(
         self,
         categories: Optional[List[str]] = None,
         ids: Optional[List[str]] = None,
         limit: Optional[int] = None,
-    ) -> BenchmarkReport:
+    ) -> List[Dict]:
+        """按类别、题号、条数挑出这一轮要跑的题；`run` 用的就是它。"""
         items = self.dataset
-
         if categories:
             items = [item for item in items if item["category"] in categories]
         if ids:
@@ -789,6 +805,15 @@ class BenchmarkRunner:
             items = [item for item in items if item["id"] in wanted]
         if limit:
             items = items[:limit]
+        return items
+
+    def run(
+        self,
+        categories: Optional[List[str]] = None,
+        ids: Optional[List[str]] = None,
+        limit: Optional[int] = None,
+    ) -> BenchmarkReport:
+        items = self.select(categories, ids, limit)
 
         report = BenchmarkReport(
             total=len(items),

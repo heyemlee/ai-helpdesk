@@ -158,6 +158,22 @@ class CliTest(unittest.TestCase):
                 self.assertEqual(code, 2)
                 self.assertIn("--hard", stderr)
 
+    def test_hard_writes_one_report_covering_both_case_files(self):
+        import benchmark.run_benchmark as cli
+
+        argv = ["run_benchmark", "--hard", "--category", "hard_large_intermediate",
+                "--category", "hard_value_spelling"]
+        code, stdout, _stderr = self.run_cli(cli.main, argv)
+        self.assertEqual(code, 0)
+        (path,) = (self.directory / "runtime_data" / "benchmark").glob("*-hard-pipeline.json")
+        payload = json.loads(path.read_text(encoding="utf-8"))
+        self.assertEqual(payload["suite"], "hard")
+        self.assertEqual(payload["dataset"], "benchmark/hard_cases.json + benchmark/hard_cases_bizdb.json")
+        files = sorted({item["case_file"] for item in payload["rounds"][0]["items"]})
+        self.assertEqual(files, ["benchmark/hard_cases.json", "benchmark/hard_cases_bizdb.json"])
+        self.assertIn("题集 benchmark/hard_cases_bizdb.json（精简业务库）：", stdout)
+        self.assertIn("几套库字段数不同，不算占比", stdout)
+
     def test_run_benchmark_writes_a_report_every_run(self):
         import benchmark.run_benchmark as cli
 

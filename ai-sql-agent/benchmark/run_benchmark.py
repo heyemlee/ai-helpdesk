@@ -13,12 +13,12 @@ from benchmark.report import (
     utc_now,
     write_report,
 )
+from benchmark.hard import HARD_CASE_FILES, case_file_summary
 from benchmark.runner import (
     ABORT_MODEL_ACCESS,
     ABORT_MODEL_UNAVAILABLE,
     ABORT_SUMMARY,
     EXIT_INCOMPLETE,
-    HARD_CASES,
     HARD_CATEGORIES,
     MISMATCH_LABELS,
     MODES,
@@ -77,14 +77,18 @@ def _report_incomplete(report, *, output, completed_rounds=None, rounds_planned=
 
 def _write_run_report(args, suite, reports, started_at) -> None:
     """每次跑完都写一份运行报告（格式见 benchmark/report.py），打印写到了哪里。"""
-    dataset = args.dataset or (HARD_CASES if suite == "hard" else None)
+    if suite == "hard":
+        # 两份题集一起跑：都写上，每题来自哪份看题目里的 case_file
+        dataset = " + ".join(relative_dataset(path) for path in HARD_CASE_FILES)
+    else:
+        dataset = relative_dataset(args.dataset) if args.dataset else _default_dataset(suite)
     payload = build_run_report(
         suite=suite,
         mode=args.mode,
         rounds=reports,
         rounds_planned=args.repeat,
         started_at=started_at,
-        dataset=relative_dataset(dataset) if dataset else _default_dataset(suite),
+        dataset=dataset,
         smoke=args.smoke,
         options={
             "repair": not args.no_repair,
@@ -245,8 +249,9 @@ def main() -> int:
         "--hard",
         action="store_true",
         help=(
-            "跑难例集（benchmark/hard_cases.json）：按失败类型写的题，在内置演示库上跑，"
-            "只比最后一步。报告里单独一组（hard），不进门禁。"
+            "跑难例集：按失败类型写的题。benchmark/hard_cases.json 在内置演示库上跑，"
+            "benchmark/hard_cases_bizdb.json（跨库大中间结果）在现建的精简业务库上跑，"
+            "两份合成一份报告、每题记下来自哪份。只比最后一步，单独一组（hard），不进门禁。"
         ),
     )
     args = parser.parse_args()
@@ -276,12 +281,18 @@ def main() -> int:
         with customer_runner(enable_repair=not args.no_repair, mode=args.mode) as runner:
             return _run(runner, args, "customer")
 
+    if args.hard:
+        from benchmark.hard import hard_runner
+
+        with hard_runner(enable_repair=not args.no_repair, mode=args.mode) as runner:
+            return _run(runner, args, "hard")
+
     runner = BenchmarkRunner(
         enable_repair=not args.no_repair,
-        dataset_path=HARD_CASES if args.hard else args.dataset,
+        dataset_path=args.dataset,
         mode=args.mode,
     )
-    return _run(runner, args, "hard" if args.hard else "benchmark")
+    return _run(runner, args, "benchmark")
 
 
 def _run(runner, args, suite="benchmark") -> int:
@@ -302,11 +313,15 @@ def _run(runner, args, suite="benchmark") -> int:
     print("=" * 60)
     print(f"模式：{'关闭回溯' if args.no_repair else '开启回溯'}  --mode {args.mode}")
     print(f"总计：{report.correct}/{report.total}  执行准确率={report.accuracy:.2%}")
-    print(
-        f"字段召回率：{report.column_recall:.2%}"
-        f"（平均进图 {report.avg_retrieved_columns:.1f}/{report.total_columns} "
-        f"= {report.avg_column_ratio:.1%}）"
-    )
+    if report.total_columns:
+        columns = (
+            f"平均进图 {report.avg_retrieved_columns:.1f}/{report.total_columns} "
+            f"= {report.avg_column_ratio:.1%}"
+        )
+    else:
+        # 几份题集各用各的库（--hard），全库字段数不一样，算不出一个占比
+        columns = f"平均进图 {report.avg_retrieved_columns:.1f} 个字段，几套库字段数不同，不算占比"
+    print(f"字段召回率：{report.column_recall:.2%}（{columns}）")
     # 静默错误率单列：执行失败、空结果告警、降级答复用户都看得见，
     # 只有「跑通了、有结果、没提示、但是错的」这一类需要单独盯。
     silent_items = [item for item in report.items if item.silent_error]
@@ -325,6 +340,8 @@ def _run(runner, args, suite="benchmark") -> int:
             f"/{report.category_totals[category]} "
             f"({report.category_accuracy(category):.2%})"
         )
+    for line in case_file_summary(report):
+        print(line)
     for line in customer_summary(report):
         print(line)
 

@@ -36,6 +36,7 @@ from benchmark.runner import (
     MISMATCH_LABELS,
     BenchmarkReport,
     BenchmarkRunner,
+    check_mode,
 )
 
 CUSTOMER_CASES = Path(__file__).parent / "customer_cases.json"
@@ -101,24 +102,29 @@ def production_router():
 
 
 @contextmanager
-def customer_runner(
+def simple_erp_runner(
     *,
+    dataset_path: Path,
     enable_repair: Optional[bool] = None,
     access_check: Optional[Callable] = None,
     mode: str = "pipeline",
+    router_factory: Optional[Callable] = None,
+    score_all_steps: bool = False,
+    prefix: str = "simple-erp-",
 ) -> Iterator[BenchmarkRunner]:
     """
-    现建精简业务库，给出跑 `customer_cases.json` 的评测器；退出时库连同临时目录一起删掉。
+    按固定种子现建精简业务库，给出跑 dataset_path 的评测器；退出时库连同临时目录一起删掉。
 
-    整个过程不碰 pgvector（见 `_without_pgvector`）：建索引和每一题的检索都在内存里。
-    用的是同一个 `BenchmarkRunner`，所以每题的成本、进度间隔和运行报告和评测集一样记；
-    客服问法还多记一份路由的成本（`route_cost`），不混进 `cost`。
+    客服问法（`customer_runner`）和难例集里业务库那一份（`benchmark.hard`）都用它。整个过程
+    不碰 pgvector（见 `_without_pgvector`）：建索引和每一题的检索都在内存里。
+    router_factory 给了就在建好库之后调一次，得到的路由交给评测器（只有客服问法看路由）。
     """
     from ai_sql_agent.pipeline import Text2SQLPipeline
     from ai_sql_agent.pipeline.objects import PipelineConfig
     from ai_sql_agent.semantic import load_semantic_dir
 
-    with _without_pgvector(), tempfile.TemporaryDirectory(prefix="customer-cases-") as tmp:
+    check_mode(mode)  # 还不能跑的模式先拒绝，别白建一套库
+    with _without_pgvector(), tempfile.TemporaryDirectory(prefix=prefix) as tmp:
         config = PipelineConfig(
             semantic_layer=load_semantic_dir(build_simple_erp(Path(tmp)))
         )
@@ -126,16 +132,41 @@ def customer_runner(
             config.enable_repair = enable_repair
         runner = BenchmarkRunner(
             pipeline=Text2SQLPipeline(config),
-            dataset_path=CUSTOMER_CASES,
+            dataset_path=dataset_path,
             access_check=access_check,
-            router=production_router(),
-            score_all_steps=True,
+            router=router_factory() if router_factory else None,
+            score_all_steps=score_all_steps,
             mode=mode,
         )
         try:
             yield runner
         finally:
             runner.gold_executor.close()
+
+
+@contextmanager
+def customer_runner(
+    *,
+    enable_repair: Optional[bool] = None,
+    access_check: Optional[Callable] = None,
+    mode: str = "pipeline",
+) -> Iterator[BenchmarkRunner]:
+    """
+    现建精简业务库，给出跑 `customer_cases.json` 的评测器（见 `simple_erp_runner`）。
+
+    用的是同一个 `BenchmarkRunner`，所以每题的成本、进度间隔和运行报告和评测集一样记；
+    客服问法还多记一份路由的成本（`route_cost`），不混进 `cost`。
+    """
+    with simple_erp_runner(
+        dataset_path=CUSTOMER_CASES,
+        enable_repair=enable_repair,
+        access_check=access_check,
+        mode=mode,
+        router_factory=production_router,
+        score_all_steps=True,
+        prefix="customer-cases-",
+    ) as runner:
+        yield runner
 
 
 def customer_summary(report: BenchmarkReport) -> List[str]:

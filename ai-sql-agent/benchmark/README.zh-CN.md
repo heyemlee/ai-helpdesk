@@ -440,7 +440,8 @@ gold 只输出问到的事实）和离线跑通由 `tests/test_customer_cases.py
   报告里不记，事后就没法确认；
 - `summary`：准确率均值和各轮值、pass^k、分组准确率、静默错误率、误报率，以及成本汇总
   （模型调用、耗时、进度最大间隔的中位数 / p95 / 均值 / 最大值，token 的均值和合计）；
-- `rounds[]`：每轮一份 `BenchmarkReport`，每题带结果、步骤、`cost` 和 `loop_trace`；
+- `rounds[]`：每轮一份 `BenchmarkReport`，每题带结果、步骤、`cost` 和 `loop_trace`（`--hard` 时
+  还带 `case_file`：来自哪份题集）；
 - 门禁另有 `gate`（阈值、测得值、每一项的 pass / fail / missing、判定和退出码）和 `holdout`
   （每轮留出集的逐题结果，带成本）。
 
@@ -488,36 +489,43 @@ BASE、CANDIDATE 可以是运行报告、旧格式的单轮报告（`BenchmarkRe
 没跑完的报告拒绝比较（退出码 2）。套件、题集、提交号、模型设置不一致只告警、不拒绝：和旧基线
 比是正当用法。结论按「阈值 + 方向」下；区间说明差有多稳，不是显著性检验。
 
-### 难例集（hard_cases.json）
+### 难例集（hard_cases.json、hard_cases_bizdb.json）
 
-流水线在门禁上已经 95% 左右，门禁最多能证明换一种模式「没变差」。`hard_cases.json` 按
-**失败类型**写，不照哪个模型跑出来的错写；在门禁同一套内置演示库上跑，打分口径相同（只比最后
-一步、`result_matches`），汇总里自成一组 `hard`：不并进 `single_db` / `cross_db`，不进任何阈值。
+流水线在门禁上已经 95% 左右，门禁最多能证明换一种模式「没变差」。难例集按**失败类型**写，
+不照哪个模型跑出来的错写；打分口径和门禁相同（只比最后一步、`result_matches`），汇总里自成
+一组 `hard`：不并进 `single_db` / `cross_db`，不进任何阈值。
 
 ```bash
 python -m benchmark.run_benchmark --hard --repeat 3
-python -m benchmark.run_benchmark --hard --category hard_join_fanout
+python -m benchmark.run_benchmark --hard --category hard_large_intermediate
 ```
 
-| 类别 | 条数 | 流水线为什么吃亏 |
-|---|---:|---|
-| `hard_large_intermediate` 跨库大中间结果 | **0** | 回填只用前 50 个取值 |
-| `hard_value_spelling` 取值写法陷阱 | 5 | 空结果只记一条发现，不换写法重查 |
-| `hard_join_fanout` JOIN 扇出 | 5 | 基数校验只能提示 |
-| `hard_three_db_chain` 三个库的链 | 5 | 规划一次定死，后一步的取值靠正则从前一步抄 |
-| `hard_look_first` 先看数据再定写法 | 5 | 规划前看不到数据（日期只到 2024 年，编号不按时间排） |
+| 类别 | 条数 | 题集 | 流水线为什么吃亏 |
+|---|---:|---|---|
+| `hard_large_intermediate` 跨库大中间结果 | 5 | `hard_cases_bizdb.json` | 回填只带前 50 个取值 |
+| `hard_value_spelling` 取值写法陷阱 | 5 | `hard_cases.json` | 空结果只记一条发现，不换写法重查 |
+| `hard_join_fanout` JOIN 扇出 | 5 | `hard_cases.json` | 基数校验只能提示 |
+| `hard_three_db_chain` 三个库的链 | 5 | `hard_cases.json` | 规划一次定死，后一步的取值靠正则从前一步抄 |
+| `hard_look_first` 先看数据再定写法 | 5 | `hard_cases.json` | 规划前看不到数据（日期只到 2024 年，编号不按时间排） |
 
-每题都有 `note` 说明陷阱在哪；其中 15 道还带 `trap_sql`，就是那种失败写出来的 SQL。
-`tests/test_hard_cases.py` 锁住：每条 gold SQL 在演示库上离线跑得通、结果非空且不重复（设计成
-空结果的题要标 `expect_empty: true`，现在一道都没有）；每条 `trap_sql` 都和标准答案**对不上**；
-gold_columns 都在演示语义层里；题号不和别的题集撞。
+**两份题集，两套库。** `hard_cases.json` 在门禁那套内置演示库上跑。跨库大中间结果在那里写不出来：
+演示库每张表最多 12 行，跨库一步最多带出 8 个取值。这一类放在 `hard_cases_bizdb.json`，在客服问法
+用的精简业务库上跑（`erp.orders` 1200 行、`prod.work_order` 1083 行、`svc.delivery` 936 行）：
+第一步带出 108 到 490 个取值，第二步拿它们到另一个库查。`--hard` 像 `--customer` 那样按固定种子
+在临时目录里现建这套库，两份题集一次跑完、写一份报告；每题带 `case_file`，汇总里每份题集各一行。
+演示库和门禁数据都没动。整个过程 Schema 索引建在内存里，不碰 pgvector。`--limit` 按先后跨两份
+合计；`--category` 在某一份里一道都没筛中时，那一份不跑。
 
-**缺的一类：`hard_large_intermediate`。** 演示库每张表最多 12 行，跨库一步最多带出 8 个取值，
-到不了这一类要测的 50 个回填上限。演示库就是门禁的评测库，所以这一类空着，不为它加数据。
-两种补法，由负责的人定：(a) 在客服问法用的精简业务库上写（`erp.orders` 1200 行、`erp.order_item`
-9064 行、`prod.work_order` 1083 行、`svc.delivery` 936 行），需要让 `--hard` 像 `--customer` 那样
-现建这套库，并另放一个题集文件（两套库结构不同）；(b) 扩充演示数据，这会改动门禁的评测库，
-门禁要重新定基线。其余四类各 5 条，题集仍是 20 条，A/B 的「多答对至少 5 条」就是按这个规模定的。
+每题都有 `note` 说明陷阱在哪；其中 20 道还带 `trap_sql`，就是那种失败写出来的 SQL（跨库大中间
+结果这一类：把标准答案的第一步截到 50 个取值）。`tests/test_hard_cases.py` 锁住：
+
+- 每条 gold SQL 在各自的库上离线跑得通、结果非空且不重复（设计成空结果的题要标
+  `expect_empty: true`，现在一道都没有）；
+- 每条 `trap_sql` 都和标准答案**对不上**；
+- 跨库大中间结果的每道题，`first_step_sql` 只读一个库、带出至少 100 个取值，标准答案至少读两个库；
+- 另建一份业务库，每条 gold、第一步和陷阱 SQL 查出来都一样。生成器是定种子的
+  （`tools/sim_erp/build.py`，`SEED` 和 `TODAY` 都写死），金标不会漂；
+- gold_columns 都在各自的语义层里；题号两份之间、和别的题集之间都不撞。
 
 ## 重新生成数据集
 
