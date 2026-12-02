@@ -118,7 +118,7 @@ class BackfillLiteralTest(unittest.TestCase):
             columns = ["project_code"]
             rows = [{"project_code": "P1"}, {"project_code": "P2"}]
 
-        text = Text2SQLPipeline._serialize_step_result(FakeResult())
+        text = Text2SQLPipeline._serialize_step_result(FakeResult()).text
         self.assertIn("project_code IN ('P1', 'P2')", text)
         self.assertIn("完整结果（JSON）", text)
 
