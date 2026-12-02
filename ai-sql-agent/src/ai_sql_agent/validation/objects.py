@@ -40,6 +40,15 @@ class AnomalyType(str, Enum):
     从响应上看和「自检做了、没发现问题」一模一样。没核对过不能当成核对过。
     """
 
+    RESULT_TRUNCATED = "result_truncated"
+    """这一步要用前面步骤的结果，交给它的却只是一部分。
+
+    跨库时前一步的取值经回填抄进这一步的 SQL，回填有上限：只列前 50 行、每列最多 50 个
+    取值；前一步结果在执行时就可能已经被截断。第一步查出 300 个单号、第二步只用了 50 个，
+    结果照样「成功」——不标出来就是静默错误。记在用到这份回填的步骤上
+    （见 `Text2SQLPipeline._incomplete_backfill`）。
+    """
+
 
 SELF_CHECK_PASSED = "passed"
 """语义自检做了，SQL 的实际行为与问题一致。"""
