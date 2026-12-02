@@ -159,6 +159,50 @@ class UsageAccountingTest(unittest.TestCase):
         self.assertEqual(summary["calls"], 2)
         self.assertEqual(summary["total_tokens"], 300)
 
+    def _summary_for(self, usage):
+        def handler(request):
+            return httpx.Response(
+                200, json={"choices": [{"message": {"content": "SELECT 1;"}}], "usage": usage}
+            )
+
+        with usage_scope():
+            make_transport(handler).post_json("https://model/v1", {}, model="m")
+            return usage_summary()
+
+    def test_cache_hits_are_read_from_every_wire_format(self):
+        # 评测要逐题记缓存命中（benchmark/cost.py）。chat 模式和 Anthropic 以前读不到，恒为 0
+        cases = {
+            "chat completions": {
+                "prompt_tokens": 120, "completion_tokens": 30,
+                "prompt_tokens_details": {"cached_tokens": 64},
+                "completion_tokens_details": {"reasoning_tokens": 12},
+            },
+            "responses": {
+                "input_tokens": 120, "output_tokens": 30,
+                "input_tokens_details": {"cached_tokens": 64},
+                "output_tokens_details": {"reasoning_tokens": 12},
+            },
+            "anthropic messages": {
+                "input_tokens": 120, "output_tokens": 30, "cache_read_input_tokens": 64,
+                "cache_creation_input_tokens": 9,
+            },
+        }
+        for name, usage in cases.items():
+            with self.subTest(wire=name):
+                summary = self._summary_for(usage)
+                self.assertEqual(summary["cache_read_tokens"], 64)
+                self.assertEqual(summary.get("reasoning_tokens", 0), 0 if name == "anthropic messages" else 12)
+                # 只补读缓存，输入 token 的口径不变（Anthropic 的 input_tokens 不含缓存）
+                self.assertEqual((summary["prompt_tokens"], summary["completion_tokens"]), (120, 30))
+
+    def test_null_details_from_a_relay_do_not_break_usage(self):
+        summary = self._summary_for({
+            "prompt_tokens": 10, "completion_tokens": 2,
+            "prompt_tokens_details": None, "completion_tokens_details": None,
+        })
+        self.assertEqual(summary["total_tokens"], 12)
+        self.assertNotIn("cache_read_tokens", summary)
+
     @staticmethod
     def _usage_handler():
         def handler(request):

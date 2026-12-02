@@ -1191,7 +1191,7 @@ class BenchmarkStopsTest(unittest.TestCase):
         runner = BenchmarkRunner()
         partial = self.directory / "gate-holdout.json"
 
-        def holdout(pipeline, access_check=None):
+        def holdout(pipeline, access_check=None, rows_out=None):
             raise BenchmarkIncomplete("留出集没跑完", stage="holdout", completed=7, planned=40, hits=7,
                                       blocks=BLOCK, rows=[{"id": "h01", "hit": True}])
 
