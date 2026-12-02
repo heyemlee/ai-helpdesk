@@ -166,11 +166,20 @@ class RunnerRecordsCostTest(unittest.TestCase):
     """评测器逐题记成本：冒烟子集离线跑（Mock 模型），进度点都是 A2A 会发的 stage。"""
 
     def setUp(self):
+        from ai_sql_agent.core import get_settings, reload_settings
+
         self._tmp = tempfile.TemporaryDirectory()
         self._cwd = os.getcwd()
         os.chdir(self._tmp.name)
         self.addCleanup(self._tmp.cleanup)
+        self.addCleanup(reload_settings)
         self.addCleanup(os.chdir, self._cwd)
+        # unittest discover 不加载 conftest.py：换到临时目录（读不到 .env 和 runtime_data/ 里存的
+        # 模型设置）后按当前环境重读一遍配置；还配着模型凭证（比如 shell 里导出了 Key）就跳过——
+        # 这组只验离线入口，不该发真实请求、花钱
+        reload_settings()
+        if get_settings().has_model_credentials:
+            self.skipTest("配着模型凭证：这组只验离线入口，不该发真实请求")
 
     def test_every_item_carries_cost_and_progress(self):
         from benchmark.run_benchmark import SMOKE_IDS
