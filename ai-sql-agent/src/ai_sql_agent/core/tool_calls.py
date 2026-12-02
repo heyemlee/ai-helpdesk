@@ -101,6 +101,12 @@ class ToolTurn:
     assistant_message: Dict[str, Any]
     """中性格式的 assistant 消息，带着供应商原样内容，下一轮原样放回 messages。"""
     usage: Dict[str, int] = field(default_factory=dict)
+    forced_tool_dropped: bool = False
+    """
+    这次指定了工具，实际发出去的请求里却没有 tool_choice：网关不支持指定工具，降级成了 auto、
+    工具只剩被指定的那一个（这一次被 400 拒绝后降级的，或者之前记下的降级直接生效）。
+    这时模型可以一个工具都不调、直接回文字，调用方要自己看 `tool_calls` 里有没有被指定的那个工具。
+    """
 
 
 def wire_of(provider: str, api_mode: str) -> str:
@@ -200,8 +206,9 @@ def keep_only_forced_tool(payload: Dict[str, Any], choice: Any) -> None:
     """
     指定工具被拒、`tool_choice` 已经去掉之后：工具只留下原来指定的那一个。
 
-    等于"降级成 auto，但只能调这一个"。模型仍可能一个工具也不调、只写文字：
-    这种回合由 `check_required_call` 当错误抛出，不会被当成正常结果。
+    等于"降级成 auto，工具只剩这一个"，不等于一定会调它：模型也可以一个都不调、直接回文字。
+    这种回合照常返回，`ToolTurn.forced_tool_dropped` 为 True；调用方要自己看 `tool_calls` 里
+    有没有被指定的那个工具。
     """
     name = forced_wire_tool(choice)
     tools = payload.get("tools")
@@ -432,45 +439,6 @@ def parse_turn(wire: str, result: Any, *, component: str = "", model: str = "") 
             component=component,
             model=model,
         ) from exc
-
-
-def check_required_call(
-    turn: ToolTurn,
-    tool_choice: ToolChoice,
-    *,
-    component: str = "",
-    model: str = "",
-    downgraded: bool = False,
-) -> None:
-    """
-    要求必须调工具（指定了某个工具，或 required）时，这一轮就得调：没调、也不是输出到上限，
-    抛 `ModelResponseError`。
-
-    原生支持的接口不会这样。网关不支持指定工具、降级成 auto 之后（只给被指定的那个工具），
-    或者网关没理会 tool_choice，模型仍可能只写一段文字；不拦下来，调用方拿到的是一个看起来正常、
-    却没有交付的回合。输出到上限时 `stop_reason` 已经是 length，由调用方处理。
-    `downgraded`：这一轮发出去时，指定工具已经降级成了 auto（写进错误信息，方便排查）。
-    """
-    name = forced_tool(tool_choice)
-    if not name and tool_choice != "required":
-        return
-    if turn.stop_reason == STOP_LENGTH:
-        return
-    if name and any(call.name == name for call in turn.tool_calls):
-        return
-    if not name and turn.tool_calls:
-        return
-    if name:
-        what = f"指定了工具 {name}，模型没有调用它"
-        if downgraded:
-            what += "（网关不支持指定工具，这一轮已降级成 auto）"
-    else:
-        what = "要求必须调用工具（required），模型一个也没调"
-    raise ModelResponseError(
-        f"工具调用的返回不能用：{what}。正文：{turn.text[:200] or '（空）'}",
-        component=component,
-        model=model,
-    )
 
 
 def parse_arguments(call_id: str, name: Any, arguments: Any) -> ToolCall:

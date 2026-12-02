@@ -521,7 +521,8 @@ class ToolChoiceTest(_ToolEnvironment):
     def test_responses_falls_back_on_tool_choice_and_nothing_else(self):
         self.reject(400, "tool_choice: forcing a function is not supported for this model")
         self.answer(only_calls(WIRE_RESPONSES, ("call_1", "submit", {"handles": ["r1"]})))
-        self.ask(WIRE_RESPONSES, tool_choice={"name": "submit"})
+        turn = self.ask(WIRE_RESPONSES, tool_choice={"name": "submit"})
+        self.assertTrue(turn.forced_tool_dropped)
         self.assertNotIn("tool_choice", self.sent[1])
         self.assertEqual(tool_names(self.sent[1]), ["submit"])
         # 别的参数在 Responses 上照旧不降级（和 chat 一样）：被拒一次就报错
@@ -543,40 +544,36 @@ class ToolChoiceTest(_ToolEnvironment):
         self.ask(WIRE_CHAT, tool_choice={"name": "submit"})
         # 同一个模型记下了指定工具的降级，none 照样发出去：悄悄去掉它，模型反而能调全部工具
         turn = self.ask(WIRE_CHAT, tool_choice="none")
-        self.assertEqual((turn.stop_reason, turn.text), ("end", "不用再查了。"))
+        self.assertEqual((turn.stop_reason, turn.text, turn.forced_tool_dropped), ("end", "不用再查了。", False))
         self.assertEqual(self.sent[-1]["tool_choice"], "none")
         self.assertEqual(tool_names(self.sent[-1]), ["search_schema", "run_sql", "submit"])
 
-    def test_a_turn_that_skips_the_required_call_is_an_error(self):
+    def test_a_dropped_forced_tool_is_flagged_on_the_turn(self):
         """
-        指定了工具（或 required）这一轮就得调。网关没理会、或者降级成 auto 之后模型只写了文字：
-        抛错（用量照记），不当成正常结果返回。输出到上限除外，stop_reason 已经说明了。
+        降级之后模型可以不调工具、直接回文字：照常返回（不是错误），`forced_tool_dropped` 标出
+        这次的指定工具没发出去，由调用方看 tool_calls 里有没有被指定的那个工具。
         """
-        answer = "超预算的有 3 个项目。"
-        texts = {
-            WIRE_CHAT: chat_response(content=answer, finish_reason="stop"),
-            WIRE_RESPONSES: responses_response(REASONING, output_text(answer)),
-            WIRE_ANTHROPIC: anthropic_response(text_block(answer), stop_reason="end_turn"),
-        }
-        for wire, body in texts.items():
-            for choice in ({"name": "submit"}, "required"):
-                with self.subTest(wire=wire, choice=str(choice)), usage_scope():
-                    self.answer(body)
-                    with self.assertRaisesRegex(ModelResponseError, answer):
-                        self.ask(wire, tool_choice=choice)
-                    self.assertEqual(usage_summary()["calls"], 1)
+        # 没降级的指定调用
+        self.answer(only_calls(WIRE_CHAT, ("call_1", "submit", {"handles": ["r1"]})))
+        self.assertFalse(self.ask(WIRE_CHAT, tool_choice={"name": "submit"}).forced_tool_dropped)
 
-        self.answer(chat_response(content="超预算的有", finish_reason="length"))
-        cut = self.ask(WIRE_CHAT, tool_choice={"name": "submit"})
-        self.assertEqual((cut.stop_reason, cut.tool_calls), ("length", []))
-
-        # 网关拒了指定工具，降级重发之后模型只写了文字：错误里写明降级过
+        # 网关拒了指定工具，降级重发之后模型只回了文字
+        relay = "gpt-6.1-terra"
         self.reject(400, "Invalid value for 'tool_choice': this model does not support forcing a specific function.")
-        self.answer(texts[WIRE_CHAT])
-        with self.assertRaisesRegex(ModelResponseError, "降级"):
-            self.ask(WIRE_CHAT, tool_choice={"name": "submit"})
+        self.answer(chat_response(content="超预算的有 3 个项目。", finish_reason="stop"))
+        dropped = self.ask(WIRE_CHAT, model=relay, tool_choice={"name": "submit"})
+        self.assertEqual((dropped.text, dropped.tool_calls, dropped.stop_reason, dropped.forced_tool_dropped),
+                         ("超预算的有 3 个项目。", [], "end", True))
+
+        # 同一个模型下一次指定工具：直接按记下的降级发，照样标出来
+        self.answer(only_calls(WIRE_CHAT, ("call_2", "submit", {"handles": ["r1"]})))
+        remembered = self.ask(WIRE_CHAT, model=relay, tool_choice={"name": "submit"})
         self.assertNotIn("tool_choice", self.sent[-1])
-        self.assertEqual(tool_names(self.sent[-1]), ["submit"])
+        self.assertEqual((len(self.sent), remembered.forced_tool_dropped), (4, True))
+
+        # 没指定工具的请求不算
+        self.answer(only_calls(WIRE_CHAT, ("call_3", "run_sql", ARGS)))
+        self.assertFalse(self.ask(WIRE_CHAT, model=relay).forced_tool_dropped)
 
     def test_mistakes_in_the_request_fail_before_anything_is_sent(self):
         for kwargs in ({"tools": []}, {"tools": [RUN_SQL, RUN_SQL]},
@@ -704,19 +701,12 @@ class ScriptedToolModelTest(unittest.TestCase):
             model.chat_tools(self.URL, QUESTION, model="m", tools=TOOLS)
         self.assertEqual(len(model.requests), 4)
 
-    def test_a_forced_turn_must_call_the_forced_tool(self):
-        """和真的 transport 一样：指定了工具、脚本里那一轮没调（也不是输出到上限），抛错，用量照记。"""
-        model = ScriptedToolModel([
-            reply(text="超预算的有 3 个项目。", usage={"prompt_tokens": 100, "completion_tokens": 20}),
-            reply(text="超预算的有", stop_reason="length"),
-        ])
-        with usage_scope():
-            with self.assertRaises(ModelResponseError):
-                model.chat_tools(self.URL, QUESTION, model="m", tools=TOOLS, tool_choice={"name": "submit"})
-            self.assertEqual(usage_summary()["calls"], 1)
-        cut = model.chat_tools(self.URL, QUESTION, model="m", tools=TOOLS, tool_choice={"name": "submit"})
-        self.assertEqual(cut.stop_reason, "length")
-        self.assertEqual(model.turns, [cut])  # 抛错的那一轮不算返回过
+    def test_a_dropped_forced_tool_can_be_scripted(self):
+        """假模型自己不降级；"指定工具被降级、模型只回了文字"这种回合在脚本里写出来，原样返回。"""
+        model = ScriptedToolModel([reply(text="超预算的有 3 个项目。", forced_tool_dropped=True)])
+        turn = model.chat_tools(self.URL, QUESTION, model="m", tools=TOOLS, tool_choice={"name": "submit"})
+        self.assertEqual((turn.tool_calls, turn.stop_reason, turn.forced_tool_dropped), ([], "end", True))
+        self.assertEqual(model.requests[0].forced_tool, "submit")
 
     def test_rejects_conversations_a_real_endpoint_would_reject(self):
         model = ScriptedToolModel([reply(call("run_sql", sql="SELECT 1"), call("search_schema", query="预算"))])

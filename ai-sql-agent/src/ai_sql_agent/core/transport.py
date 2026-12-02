@@ -54,8 +54,8 @@ from .tool_calls import (
     ToolChoice,
     ToolSpec,
     ToolTurn,
-    check_required_call,
     check_tool_request,
+    forced_tool,
     forced_wire_tool,
     keep_only_forced_tool,
     parse_turn,
@@ -472,10 +472,10 @@ class ModelTransport:
 
         - 不发 `parallel_tool_calls`，也不流式：一轮调几个工具由调用方自己限。
         - 指定工具（`tool_choice={"name": …}`）被网关 400 拒绝时，降级成 auto、工具只留被指定的那一个，
-          并按模型记住，做法同 `response_format` 的降级。
+          并按模型记住，做法同 `response_format` 的降级；之后这个模型的指定工具请求直接按降级发。
+          降级之后模型可以一个工具都不调、直接回文字：这种回合照常返回，`forced_tool_dropped` 为 True。
+          指定了工具的调用方要自己看 `tool_calls` 里有没有被指定的那个工具。
         - 返回不能用（拒绝回答、被内容过滤、Responses 没有完成）抛 `ModelResponseError`，用量照记。
-          要求必须调工具（指定了工具或 required）而这一轮没调，也一样：降级之后模型可能只写文字，
-          网关也可能没理会 tool_choice，这种回合不能当成正常结果返回。
           输出到上限不算错：`stop_reason` 是 length，由调用方决定怎么办。
         - 参数解析不了、工具名不认识，调用都照样返回，由调用方回一条出错的结果。
         """
@@ -499,11 +499,7 @@ class ModelTransport:
         parsed: Dict[str, ToolTurn] = {}
 
         def parse(result: Dict[str, Any]) -> None:
-            turn = parse_turn(wire, result, component=self.component, model=model)
-            # 指定工具降级过的话，tool_choice 已经从这次请求里去掉了
-            check_required_call(turn, tool_choice, component=self.component, model=model,
-                                downgraded="tool_choice" not in payload)
-            parsed["turn"] = turn
+            parsed["turn"] = parse_turn(wire, result, component=self.component, model=model)
 
         for _ in range(_MAX_PARAMETER_ADJUSTMENTS + 1):
             adapt_known_parameters(payload, url, model, adjustable)
@@ -515,6 +511,8 @@ class ModelTransport:
                 continue
             turn = parsed["turn"]
             turn.usage = _usage_numbers(result)
+            # 指定了工具，发出去的请求里 tool_choice 却没了：这一次被拒后降级的，或者记下的降级直接生效
+            turn.forced_tool_dropped = bool(forced_tool(tool_choice)) and "tool_choice" not in payload
             return turn
         raise ModelBadRequestError(
             "模型服务一再拒绝请求参数，已放弃。", component=self.component, model=model
@@ -1184,6 +1182,7 @@ _ADJUSTABLE = (
     ("max_completion_tokens", "max_tokens"),
     ("max_tokens", "max_completion_tokens"),
     # 指定工具被拒：去掉 tool_choice（三家不给时都是 auto），工具只留被指定的那一个。
+    # 降级后模型可以不调工具、直接回文字：调用方看 ToolTurn.forced_tool_dropped 和 tool_calls。
     # 只对指定工具生效，见 _adjustable
     ("tool_choice", ""),
 )
@@ -1228,8 +1227,8 @@ def _apply_adjustment(payload: Dict[str, Any], name: str, replacement: str) -> N
     if replacement:
         payload[replacement] = value
     elif name == "tool_choice":
-        # 降级成 auto 之后只给被指定的那个工具。模型仍可能只写文字、不调它：
-        # 这种回合 chat_tools 当错误抛出（check_required_call），不当成正常结果
+        # 降级成 auto 之后只给被指定的那个工具。模型也可以一个都不调、直接回文字：
+        # chat_tools 照常返回、标上 forced_tool_dropped，调用方自己看 tool_calls 里有没有它
         keep_only_forced_tool(payload, value)
 
 

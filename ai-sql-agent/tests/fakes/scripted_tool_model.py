@@ -22,8 +22,8 @@
 和真的接口一样，它会先检查对话（`check_conversation`）：调用没回完就发下一轮、结果回给了不存在的
 调用，真的接口会回 400，这里抛 `ConversationError`。它还照 transport 的样子过取消检查点、记用量
 （组件名 agent_loop，每轮算一次模型调用），循环的取消和成本统计离线也能测。
-指定了工具（或 required）而脚本里那一轮没调、也不是输出到上限，也和 transport 一样抛
-`ModelResponseError`（用量照记）。
+假模型自己不做指定工具的降级；要测"指定工具被网关降级、模型只回了文字"，在脚本里写
+`reply(text="…", forced_tool_dropped=True)`，和真的 transport 返回的一样。
 """
 from __future__ import annotations
 
@@ -42,7 +42,6 @@ from ai_sql_agent.core.tool_calls import (
     ToolChoice,
     ToolSpec,
     ToolTurn,
-    check_required_call,
     check_tool_request,
     forced_tool,
     parse_arguments,
@@ -71,9 +70,13 @@ def reply(
     text: str = "",
     stop_reason: str = "",
     usage: Optional[Mapping[str, int]] = None,
+    forced_tool_dropped: bool = False,
 ) -> ToolTurn:
-    """脚本里的一轮回复。输出到上限就写 `stop_reason="length"`；其余留空由假模型补。"""
-    return ToolTurn(text, list(calls), stop_reason, {}, dict(usage or {}))
+    """
+    脚本里的一轮回复。输出到上限就写 `stop_reason="length"`；其余留空由假模型补。
+    `forced_tool_dropped=True`：这一轮的指定工具被网关降级掉了（见 `ToolTurn.forced_tool_dropped`）。
+    """
+    return ToolTurn(text, list(calls), stop_reason, {}, dict(usage or {}), forced_tool_dropped)
 
 
 @dataclass(frozen=True)
@@ -243,10 +246,8 @@ class ScriptedToolModel:
                 f"脚本第 {request.turn} 轮应当是 ToolTurn、异常或函数，收到的是 {type(step).__name__}。"
             )
         turn = self._finish(step)
-        record_usage(self.component, model, **{key: int(turn.usage.get(key) or 0) for key in _USAGE_KEYS})
-        # 和 transport 一样：要求必须调工具而这一轮没调，抛 ModelResponseError（用量已经记了）
-        check_required_call(turn, tool_choice, component=self.component, model=model)
         self.turns.append(turn)
+        record_usage(self.component, model, **{key: int(turn.usage.get(key) or 0) for key in _USAGE_KEYS})
         return turn
 
     def _finish(self, scripted: ToolTurn) -> ToolTurn:
@@ -264,4 +265,5 @@ class ScriptedToolModel:
             "wire": FAKE_WIRE,
         }
         stop_reason = scripted.stop_reason or (STOP_TOOL_USE if calls else STOP_END)
-        return ToolTurn(scripted.text, calls, stop_reason, message, dict(scripted.usage))
+        return ToolTurn(scripted.text, calls, stop_reason, message, dict(scripted.usage),
+                        scripted.forced_tool_dropped)
