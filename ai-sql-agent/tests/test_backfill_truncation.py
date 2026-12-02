@@ -1,14 +1,17 @@
 """
-多步查询的回填被截断时如实说，取值丢了时用到它的步骤记风险。
+多步查询的回填被截断时如实说；下一步真用到了丢掉的取值时，给它记风险。
 
 跨库时上一步的结果经回填（`Text2SQLPipeline._serialize_step_result`）写进下一步的 SQL 生成
 提示词。以前它只取前 50 行、每列最多 50 个字面量，行数却写截断后的「共 50 行」：第一步查出
 300 个单号，第二步只用了其中 50 个，结果照样「成功」，没有任何标记。
 
 现在：行数写真实的、写明只列了前 50 行；某列取值超过 50 个就不给这一列的 IN 列表；上一步
-结果在执行时被截断也写明。后两种是取值真的丢了：依赖前面结果的步骤拿到这样的回填，校验
-结论里多一条 `backfill_incomplete`，A2A 结果的 has_risk 跟着为真。只是 JSON 没列全、IN 列表
-都给全了的不记——客服看到 has_risk 就整份不用这个结果。没有截断时提示词一字不差。
+结果在执行时被截断也写明。没有截断时提示词一字不差。
+
+后两种是取值真的丢了。这一步依赖的正是回填来自的那一步、最终 SQL 或规划又用到了丢掉的那
+部分时，校验结论里多一条 `backfill_incomplete`，A2A 结果的 has_risk 跟着为真。只是 JSON 没
+列全、IN 列表都给全了的不记，丢的是下一步没用到的列的也不记——客服看到 has_risk 就整份不用
+这个结果。
 """
 import datetime
 import json
@@ -21,6 +24,7 @@ from ai_sql_agent.core import reload_settings
 from ai_sql_agent.execution.objects import MCPExecutionResult
 from ai_sql_agent.generation.coder_client import CoderModelClient
 from ai_sql_agent.pipeline import PipelineConfig, Text2SQLPipeline
+from ai_sql_agent.pipeline.backfill_use import analyze_sql, columns_used, literal_key, mentioned_in
 from ai_sql_agent.pipeline.text2sql_pipeline import _as_sql_literals
 from ai_sql_agent.planning.objects import CotPlanningResult, CotPlanningStep
 from ai_sql_agent.validation import AnomalyType
@@ -133,6 +137,7 @@ class BackfillTextTest(unittest.TestCase):
         self.assertEqual(len(payload["rows"]), 50)
         self.assertEqual(lines[-2], "部分结果（JSON）：")
         self.assertEqual(backfill.lost, ())
+        self.assertEqual((backfill.dropped, backfill.partial_source), ((), False))
         self.assertEqual(backfill.step, 1)
 
     def test_fewer_rows_fetched_than_counted_loses_values(self):
@@ -163,8 +168,14 @@ class BackfillTextTest(unittest.TestCase):
         self.assertIn("  job_no IN ('J0', 'J1', 'J2', 'J3', 'J4')", backfill.text)
         # 只记丢了取值的那一列；JSON 只列了前 50 行不算
         self.assertEqual(backfill.lost, ("order_no 取值超过 50 个，没有给字面量",))
+        self.assertEqual((backfill.dropped, backfill.listed), ((("order_no", 80),), ("job_no",)))
         # 字面量本身不再静默截到 50 个：给不给由回填决定
         self.assertEqual(len(_as_sql_literals(row["order_no"] for row in rows)), 80)
+
+        # 判断用的取值集合按全部 80 行去重，但不进提示词：第 80 行的单号只在集合里
+        self.assertEqual(len(backfill.values["order_no"]), 80)
+        self.assertIn(("s", "SO-079"), backfill.values["order_no"])
+        self.assertNotIn("SO-079", backfill.text)
 
     def test_result_cut_at_execution_is_said_even_when_short(self):
         """执行器在行数上限处截断：取回的 5 行全列出来了，但实际不止 5 行，IN 列表也可能缺值。"""
@@ -177,6 +188,67 @@ class BackfillTextTest(unittest.TestCase):
         payload = json.loads(lines[-1])
         self.assertEqual((payload["row_count"], payload["truncated"]), (5, True))
         self.assertEqual(backfill.lost, ("查询结果在执行时被截断，只取回了 5 行",))
+        self.assertTrue(backfill.partial_source)
+
+
+class BackfillUseTest(unittest.TestCase):
+    """认这一步的最终 SQL 和规划用到了回填里的哪几列（`backfill_use`）。"""
+
+    def test_literals_come_from_in_lists_and_equalities_only(self):
+        """IN（含 NOT IN）和 `=` 两边的字面量算；LIMIT、范围比较、BETWEEN 里的数字不算。"""
+        literals, columns = analyze_sql(
+            "SELECT job_no FROM work_order w WHERE w.job_no IN ('J1', 'O''Brien') AND 3 = plan_qty "
+            "AND seq NOT IN (-1, 2.50) AND flag = TRUE AND plan_qty > 5 AND seq BETWEEN 7 AND 9 "
+            "AND k IN (SELECT a FROM t WHERE b = 'inner') LIMIT 10",
+            "sqlite",
+        )
+        self.assertEqual(
+            literals,
+            {("s", "J1"), ("s", "O'Brien"), ("n", "3"), ("n", "-1"), ("n", "2.5"), ("n", "1"), ("s", "inner")},
+        )
+        self.assertEqual(columns, {"job_no", "plan_qty", "seq", "flag", "k", "a", "b"})
+
+    def test_backfill_and_sql_literals_compare_by_value(self):
+        """回填写出来的字面量和 SQL 里的按值比：1000.0 和 1000 相同，'5' 和 5 不同。"""
+        self.assertEqual(literal_key("'O''Brien'"), ("s", "O'Brien"))
+        self.assertEqual(literal_key("1000.0"), ("n", "1000"))
+        self.assertIn(literal_key("1000.0"), analyze_sql("SELECT 1 FROM t WHERE a = 1000")[0])
+        self.assertNotEqual(literal_key("'5'"), literal_key("5"))
+        self.assertIsNone(analyze_sql("SELEC broken FROM"))
+
+    def test_column_names_match_whole_words(self):
+        self.assertTrue(mentioned_in("order_no", "sales_order.order_no，sales_order.job_no"))
+        self.assertTrue(mentioned_in("job_no", "先读取上一步结果中的JOB_NO列表"))
+        self.assertFalse(mentioned_in("order", "sales_order.order_no"))
+        self.assertFalse(mentioned_in("ref", "按 reference 筛选"))
+
+    def test_values_shared_with_a_listed_column_count_for_that_column(self):
+        """
+        `job_no` 给了 IN 列表，`parent_job_no` 取值太多没给、两列取值有重叠。下一步按
+        `job_no IN (...)` 筛选，用的是给全了的那一份，不算用到了 `parent_job_no`。
+        """
+        values = {
+            "job_no": {("s", "J1"), ("s", "J2")},
+            "parent_job_no": {("s", f"J{index}") for index in range(60)},
+        }
+        used = columns_used(
+            columns=["job_no", "parent_job_no"], values=values, listed=["job_no"],
+            plan_text="筛选这些工程的工单", sql="SELECT workshop FROM work_order WHERE job_no IN ('J1', 'J2')",
+        )
+        self.assertEqual(used, ["job_no"])
+        # 抄的是只在 parent_job_no 里的取值，就算用到了它
+        used = columns_used(
+            columns=["job_no", "parent_job_no"], values=values, listed=["job_no"],
+            plan_text="筛选这些工程的工单", sql="SELECT workshop FROM work_order WHERE job_no = 'J42'",
+        )
+        self.assertEqual(used, ["job_no", "parent_job_no"])
+
+    def test_unparseable_sql_counts_every_column_as_used(self):
+        """认不出来不能当没用到。"""
+        used = columns_used(
+            columns=["job_no", "ref"], values={}, listed=["job_no"], plan_text="", sql="SELEC broken FROM",
+        )
+        self.assertEqual(used, ["job_no", "ref"])
 
 
 class _OfflinePipeline:
@@ -206,15 +278,28 @@ class IncompleteBackfillRiskTest(_OfflinePipeline, unittest.TestCase):
 
     FIRST = ("erp_db", "sales_order.job_no，sales_order.order_no，payment.payment_id",
              "列出订单和付款记录的组合，输出job_no", "sales_order.job_no")
+    ORDERS = ("erp_db", "sales_order.job_no", "列出全部订单的job_no", "sales_order.job_no")
     USES_IT = ("mes_db", "work_order.job_no，work_order.workshop",
                "先读取上一步结果中的job_no列表；再筛选这些job_no的工单；最后输出workshop",
                "work_order.workshop")
+    NAMES_REF = ("mes_db", "work_order.job_no，work_order.workshop",
+                 "先读取上一步结果中的ref列表；再筛选这些ref对应的工单；最后输出workshop",
+                 "work_order.workshop")
+    USES_NOTHING = ("mes_db", "work_order.workshop，work_order.work_status",
+                    "参考上一步的结果，统计已完成工单所在的车间", "work_order.workshop")
+    USES_STEP_1 = ("mes_db", "work_order.job_no，work_order.workshop",
+                   "按步骤1输出的job_no筛选工单，输出workshop", "work_order.workshop")
     INDEPENDENT = ("mes_db", "work_order.job_no，work_order.workshop",
                    "在work_order表中筛选work_status为finished的工单，输出workshop", "work_order.workshop")
 
     # 8 张订单 × 10 条付款 = 80 行；按工程号排，前 50 行里只有 J24001–J24005
     EIGHTY_ROWS = (
         "SELECT o.job_no, o.order_no || '/' || p.payment_id AS ref "
+        "FROM sales_order o, payment p ORDER BY o.job_no, p.payment_id;"
+    )
+    # 同样 80 行，第二列换成 1–80 的序号：取值太多、没给 IN 列表，又都是小整数
+    NUMBERED_ROWS = (
+        "SELECT o.job_no, (o.rowid - 1) * 10 + p.rowid AS seq "
         "FROM sales_order o, payment p ORDER BY o.job_no, p.payment_id;"
     )
     EIGHT_ROWS = "SELECT job_no FROM sales_order ORDER BY job_no;"
@@ -226,6 +311,15 @@ class IncompleteBackfillRiskTest(_OfflinePipeline, unittest.TestCase):
         "FROM purchase_order po, payment p ORDER BY po.job_no, p.payment_id;"
     )
     SECOND = "SELECT job_no, workshop FROM work_order WHERE job_no IN ('J24001', 'J24002');"
+    # 照着 JSON 抄了两个 ref 的取值（抄到了不相干的列上，但用到的是被丢掉的那一列）
+    COPIES_REF = (
+        "SELECT job_no, workshop FROM work_order WHERE job_no IN ('J24001', 'J24002') "
+        "OR work_order_id IN ('SO-2024-001/PAY-0001', 'SO-2024-001/PAY-0002');"
+    )
+    REF_DETAIL = (
+        "这一步要用第 1 步的结果，但交给它的不完整：用到的 ref 取值超过 50 个，没有给字面量。"
+        "这一步的结果可能不全或不准，不能当成完整的答案。"
+    )
 
     def _run(self, plan, replies, config=None):
         prompts = []
@@ -271,13 +365,17 @@ class IncompleteBackfillRiskTest(_OfflinePipeline, unittest.TestCase):
     def _anomalies(step_log):
         return [finding["anomaly"] for finding in (step_log.validation or {}).get("findings") or []]
 
-    def test_dependent_step_on_a_cut_backfill_is_flagged(self):
+    def test_dropped_column_the_next_step_does_not_use_is_not_flagged(self):
+        """
+        审查举的形状：上一步带出 job_no（8 个取值）和 ref（80 个，没给 IN 列表）。下一步只按
+        job_no 筛选，job_no 的列表是全的，答案是对的：不记。记了，客服就整份不用这个结果。
+        """
         prompts, result = self._run([self.FIRST, self.USES_IT], [self.EIGHTY_ROWS, self.SECOND])
         first, second = result.step_logs
         self.assertEqual(first.execution_result["row_count"], 80)
         self.assertTrue(second.execution_result["success"])
 
-        # 第 2 步拿到的回填：真实行数、只列了前 50 行、ref 不给 IN 列表、工程号按全部 80 行给全
+        # 回填照实写：真实行数、只列了前 50 行、ref 不给 IN 列表、工程号按全部 80 行给全
         backfill = prompts[1]
         self.assertIn("共 80 行，字段：job_no, ref\n下面只列出了前 50 行。", backfill)
         self.assertNotIn("ref IN (", backfill)
@@ -287,6 +385,17 @@ class IncompleteBackfillRiskTest(_OfflinePipeline, unittest.TestCase):
             backfill,
         )
 
+        self.assertEqual([self._anomalies(log) for log in result.step_logs], [[], []])
+        summary = self._summary(result)
+        self.assertFalse(summary.has_risk)
+        self.assertFalse(summary.data_part()["has_risk"])
+
+    def test_next_step_copying_dropped_values_is_flagged(self):
+        """同一个上一步，下一步照着 JSON 抄了几个 ref 的取值：用到了被丢掉的那一列，要记。"""
+        _, result = self._run([self.FIRST, self.USES_IT], [self.EIGHTY_ROWS, self.COPIES_REF])
+        first, second = result.step_logs
+        self.assertTrue(second.execution_result["success"])
+
         # 风险记在用到它的第 2 步上，和其它发现走同一条路
         self.assertEqual(self._anomalies(first), [])
         self.assertEqual(self._anomalies(second), [AnomalyType.BACKFILL_INCOMPLETE.value])
@@ -294,16 +403,20 @@ class IncompleteBackfillRiskTest(_OfflinePipeline, unittest.TestCase):
         # 字面值跨 A2A 边界，控制台的文案键（sq.ask.anomaly.backfill_incomplete）按它查
         self.assertEqual(finding["anomaly"], "backfill_incomplete")
         self.assertEqual(finding["severity"], "warn")
-        self.assertEqual(
-            finding["detail"],
-            "这一步要用第 1 步的结果，但交给它的不完整：ref 取值超过 50 个，没有给字面量。"
-            "这一步的结果可能不全或不准，不能当成完整的答案。",
-        )
+        self.assertEqual(finding["detail"], self.REF_DETAIL)
         summary = self._summary(result)
         self.assertTrue(summary.has_risk)
         self.assertEqual(summary.step_logs[1].risk_findings, [finding])
         self.assertEqual(summary.execution_status, "success")
         self.assertTrue(summary.data_part()["has_risk"])
+
+    def test_plan_naming_the_dropped_column_is_flagged(self):
+        """规划说要用上一步的 ref，ref 却没给 IN 列表：SQL 里一个 ref 取值都没写，也要记。"""
+        _, result = self._run([self.FIRST, self.NAMES_REF], [self.EIGHTY_ROWS, self.SECOND])
+        second = result.step_logs[1]
+        self.assertEqual(self._anomalies(second), [AnomalyType.BACKFILL_INCOMPLETE.value])
+        self.assertEqual(second.validation["findings"][0]["detail"], self.REF_DETAIL)
+        self.assertTrue(self._summary(result).has_risk)
 
     def test_rows_not_all_listed_but_no_value_lost_adds_no_finding(self):
         """
@@ -350,8 +463,27 @@ class IncompleteBackfillRiskTest(_OfflinePipeline, unittest.TestCase):
         self.assertEqual([self._anomalies(log) for log in result.step_logs], [[], []])
         self.assertFalse(self._summary(result).has_risk)
 
+    def test_source_step_must_be_the_one_depended_on(self):
+        """
+        第 3 步依赖第 1 步，回填却来自第 2 步（回填只带紧挨着的上一次执行）。第 2 步在
+        max_rows 处被截断、第 3 步的 SQL 也碰到了第 2 步结果里的 job_no，但第 2 步丢了
+        什么和第 3 步无关：不记。
+        """
+        prompts, result = self._run(
+            [self.ORDERS, self.FIRST, self.USES_STEP_1],
+            [self.EIGHT_ROWS, self.EIGHTY_ROWS, self.SECOND],
+            PipelineConfig(max_rows=10),
+        )
+        first, second, third = result.step_logs
+        self.assertFalse(first.execution_result["truncated"])
+        self.assertTrue(second.execution_result["truncated"])
+        self.assertIn("至少 10 行（查询结果在执行时被截断，只取回了这些）", prompts[2])
+        self.assertTrue(third.execution_result["success"])
+        self.assertEqual([self._anomalies(log) for log in result.step_logs], [[], [], []])
+        self.assertFalse(self._summary(result).has_risk)
+
     def test_previous_step_cut_at_max_rows_is_flagged(self):
-        """上一步结果本身在 max_rows 处被截断：取回的行都列了，取回的却不是全部。"""
+        """上一步结果在 max_rows 处被截断，下一步用了回填里的取值：IN 列表本身可能缺值，要记。"""
         prompts, result = self._run(
             [self.FIRST, self.USES_IT], [self.EIGHT_ROWS, self.SECOND], PipelineConfig(max_rows=5)
         )
@@ -359,17 +491,56 @@ class IncompleteBackfillRiskTest(_OfflinePipeline, unittest.TestCase):
         self.assertTrue(first.execution_result["truncated"])
         self.assertIn("至少 5 行（查询结果在执行时被截断，只取回了这些），字段：job_no", prompts[1])
         self.assertEqual(self._anomalies(second), [AnomalyType.BACKFILL_INCOMPLETE.value])
-        self.assertIn("查询结果在执行时被截断，只取回了 5 行", second.validation["findings"][0]["detail"])
+        self.assertEqual(
+            second.validation["findings"][0]["detail"],
+            "这一步要用第 1 步的结果，但交给它的不完整：查询结果在执行时被截断，只取回了 5 行，"
+            "用到的 job_no 可能缺值。这一步的结果可能不全或不准，不能当成完整的答案。",
+        )
         self.assertTrue(self._summary(result).has_risk)
+
+    def test_previous_step_cut_but_not_used_is_not_flagged(self):
+        """上一步同样被截断，下一步的 SQL 和规划都没碰回填里的列和取值：不记。"""
+        prompts, result = self._run(
+            [self.FIRST, self.USES_NOTHING],
+            [self.EIGHT_ROWS, "SELECT workshop FROM work_order WHERE work_status = 'finished';"],
+            PipelineConfig(max_rows=5),
+        )
+        first, second = result.step_logs
+        self.assertTrue(first.execution_result["truncated"])
+        self.assertIn("至少 5 行（查询结果在执行时被截断，只取回了这些）", prompts[1])
+        self.assertTrue(second.execution_result["success"])
+        self.assertEqual([self._anomalies(log) for log in result.step_logs], [[], []])
+        self.assertFalse(self._summary(result).has_risk)
+
+    def test_numbers_in_limit_and_ranges_do_not_count(self):
+        """
+        上一步的 seq 是 1–80 的序号，取值太多、没给 IN 列表。下一步 `plan_qty > 5` 和
+        `LIMIT 10` 里的数字碰巧都是 seq 的取值，但不是从回填里抄的：不记。
+        """
+        prompts, result = self._run(
+            [self.FIRST, self.USES_IT],
+            [
+                self.NUMBERED_ROWS,
+                "SELECT job_no, workshop FROM work_order "
+                "WHERE job_no IN ('J24001', 'J24002') AND plan_qty > 5 LIMIT 10;",
+            ],
+        )
+        self.assertIn("  seq：去重后 80 个取值", prompts[1])
+        # 5 和 10 真在回填里：列出来的 JSON 里就有，碰巧相同是实打实的
+        self.assertIn('{"job_no": "J24001", "seq": 5}', prompts[1])
+        self.assertIn('{"job_no": "J24001", "seq": 10}', prompts[1])
+        self.assertTrue(result.step_logs[1].execution_result["success"])
+        self.assertEqual([self._anomalies(log) for log in result.step_logs], [[], []])
+        self.assertFalse(self._summary(result).has_risk)
 
     def test_flag_is_kept_with_validation_switched_off(self):
         """
         关掉软异常校验（消融用）也照记：这一条不是对结果的推测，是流水线自己知道的事——
-        交给这一步的取值不全。跟着校验一起关掉，就又回到了静默。
+        交给这一步的取值不全，这一步又用到了。跟着校验一起关掉，就又回到了静默。
         """
         _, result = self._run(
-            [self.FIRST, self.USES_IT], [self.EIGHTY_ROWS, self.SECOND],
-            PipelineConfig(enable_validation=False),
+            [self.FIRST, self.USES_IT], [self.EIGHT_ROWS, self.SECOND],
+            PipelineConfig(max_rows=5, enable_validation=False),
         )
         first, second = result.step_logs
         self.assertEqual(first.validation, {})
