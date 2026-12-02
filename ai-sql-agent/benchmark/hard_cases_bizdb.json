@@ -1,0 +1,52 @@
+[
+  {
+    "id": "hard21",
+    "category": "hard_large_intermediate",
+    "query": "加急生产的订单，合同金额一共是多少？",
+    "gold_sql": "SELECT SUM(contract_amount) AS total_contract_amount FROM erp.orders WHERE order_no IN (SELECT order_no FROM prod.work_order WHERE is_rush = 1)",
+    "gold_columns": ["prod_db.work_order.is_rush", "prod_db.work_order.order_no", "erp_db.orders.order_no", "erp_db.orders.contract_amount"],
+    "first_step_sql": "SELECT order_no FROM prod.work_order WHERE is_rush = 1",
+    "trap_sql": "SELECT SUM(contract_amount) AS total_contract_amount FROM erp.orders WHERE order_no IN (SELECT order_no FROM prod.work_order WHERE is_rush = 1 LIMIT 50)",
+    "note": "第一步在生产库查加急的生产记录，带出 108 个订单号；第二步到 ERP 按这些单号把合同金额加起来。流水线回填只带前 50 个单号，合计只剩一半左右，而且不报任何错。"
+  },
+  {
+    "id": "hard22",
+    "category": "hard_large_intermediate",
+    "query": "报过缺件的订单，按订单状态各有几张？",
+    "gold_sql": "SELECT order_status, COUNT(*) AS order_count FROM erp.orders WHERE order_no IN (SELECT order_no FROM svc.service_ticket WHERE issue_type = '缺件') GROUP BY order_status",
+    "gold_columns": ["svc_db.service_ticket.issue_type", "svc_db.service_ticket.order_no", "erp_db.orders.order_no", "erp_db.orders.order_status"],
+    "first_step_sql": "SELECT DISTINCT order_no FROM svc.service_ticket WHERE issue_type = '缺件'",
+    "trap_sql": "SELECT order_status, COUNT(*) AS order_count FROM erp.orders WHERE order_no IN (SELECT DISTINCT order_no FROM svc.service_ticket WHERE issue_type = '缺件' LIMIT 50) GROUP BY order_status",
+    "note": "第一步在售后库查报过缺件的工单，去重后是 130 个订单号；第二步到 ERP 按订单状态数订单。只带前 50 个单号，每个状态都少数，分组还在，看不出缺了。"
+  },
+  {
+    "id": "hard23",
+    "category": "hard_large_intermediate",
+    "query": "2026 年签单的订单里，生产状态还是生产中的有几张？",
+    "gold_sql": "SELECT COUNT(*) AS order_count FROM prod.work_order WHERE production_status = '生产中' AND order_no IN (SELECT order_no FROM erp.orders WHERE signed_date >= '2026-01-01' AND signed_date < '2027-01-01')",
+    "gold_columns": ["erp_db.orders.signed_date", "erp_db.orders.order_no", "prod_db.work_order.order_no", "prod_db.work_order.production_status"],
+    "first_step_sql": "SELECT order_no FROM erp.orders WHERE signed_date >= '2026-01-01' AND signed_date < '2027-01-01'",
+    "trap_sql": "SELECT COUNT(*) AS order_count FROM prod.work_order WHERE production_status = '生产中' AND order_no IN (SELECT order_no FROM erp.orders WHERE signed_date >= '2026-01-01' AND signed_date < '2027-01-01' LIMIT 50)",
+    "note": "两种走法的第一步都很大：先查 ERP 里 2026 年签的单（490 个单号），或者先查生产库里生产中的记录（232 个单号）。另一边只按前 50 个取值查，计数少一大截。"
+  },
+  {
+    "id": "hard24",
+    "category": "hard_large_intermediate",
+    "query": "合同金额 10 万及以上的订单，有多少张已经送达？",
+    "gold_sql": "SELECT COUNT(*) AS delivered_orders FROM svc.delivery WHERE delivery_status = '已送达' AND order_no IN (SELECT order_no FROM erp.orders WHERE contract_amount >= 100000)",
+    "gold_columns": ["erp_db.orders.contract_amount", "erp_db.orders.order_no", "svc_db.delivery.order_no", "svc_db.delivery.delivery_status"],
+    "first_step_sql": "SELECT order_no FROM erp.orders WHERE contract_amount >= 100000",
+    "trap_sql": "SELECT COUNT(*) AS delivered_orders FROM svc.delivery WHERE delivery_status = '已送达' AND order_no IN (SELECT order_no FROM erp.orders WHERE contract_amount >= 100000 LIMIT 50)",
+    "note": "先查 ERP 里合同金额 10 万及以上的订单（136 个单号），或者先查配送库里已送达的记录（550 个单号），都超过回填的 50 个上限。"
+  },
+  {
+    "id": "hard25",
+    "category": "hard_large_intermediate",
+    "query": "走物流配送的订单，按当前工序各有几张？",
+    "gold_sql": "SELECT current_stage, COUNT(*) AS order_count FROM prod.work_order WHERE order_no IN (SELECT order_no FROM svc.delivery WHERE delivery_method = '物流') GROUP BY current_stage",
+    "gold_columns": ["svc_db.delivery.delivery_method", "svc_db.delivery.order_no", "prod_db.work_order.order_no", "prod_db.work_order.current_stage"],
+    "first_step_sql": "SELECT order_no FROM svc.delivery WHERE delivery_method = '物流'",
+    "trap_sql": "SELECT current_stage, COUNT(*) AS order_count FROM prod.work_order WHERE order_no IN (SELECT order_no FROM svc.delivery WHERE delivery_method = '物流' LIMIT 50) GROUP BY current_stage",
+    "note": "第一步在配送库查走物流的订单，带出 241 个订单号；第二步到生产库按当前工序分组计数。只带前 50 个单号，五道工序都还在，每组都少。"
+  }
+]

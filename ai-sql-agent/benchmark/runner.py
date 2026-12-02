@@ -8,6 +8,8 @@ from pathlib import Path
 from collections import Counter
 from typing import Any, Callable, Dict, List, Optional
 
+from benchmark.cost import RunMeter, summarize_costs
+
 ABORT_MODEL_ACCESS = "model_access_unavailable"
 """中止原因：模型凭证被拒 / 额度耗尽 / 无权使用模型（见 ai_sql_agent.core.model_access）。"""
 
@@ -42,6 +44,69 @@ CUSTOMER_CATEGORY = "customer"
 报告里单独成一组，**不并进 single_db，也不进任何一条门禁线**——题目对着的是精简业务库，
 和门禁用的内置演示库不是一套结构，两边的数字不能放在一起比。
 """
+
+HARD_CASES = Path(__file__).parent / "hard_cases.json"
+"""难例集在内置演示库（门禁同一套库）上的那一份，见 README 的「难例集」一节。"""
+
+HARD_CASES_BIZDB = Path(__file__).parent / "hard_cases_bizdb.json"
+"""
+难例集在精简业务库（`tools/simple_erp`，和客服问法同一套、同一个现建办法）上的那一份。
+
+跨库大中间结果要第一步带出 100 个以上的取值，演示库每张表最多 12 行，写不出来；精简业务库
+有 1200 张订单。`run_benchmark --hard` 把两份一起跑（`benchmark.hard`），每题记下来自哪份。
+"""
+
+HARD_GROUP = "hard"
+"""难例集在汇总里自成一组，不并进 single_db / cross_db，也不进任何一条门禁线。"""
+
+HARD_CATEGORIES = {
+    "hard_large_intermediate": "跨库大中间结果",
+    "hard_value_spelling": "取值写法陷阱",
+    "hard_join_fanout": "JOIN 扇出",
+    "hard_three_db_chain": "三个库的链",
+    "hard_look_first": "先看数据再定写法",
+}
+"""
+难例集按失败类型分的五类（设计稿 §7.1）。题目照失败类型写，不照哪个模型跑出来的错写。
+
+hard_large_intermediate 只写在 HARD_CASES_BIZDB 里：演示库最大的表只有 12 行，跨库能对上的
+取值最多 8 个，到不了流水线回填的 50 个上限。演示库和门禁数据不为它改。
+"""
+
+MODES = ("pipeline", "loop")
+"""`--mode` 的取值：pipeline 是现在的流水线，loop 是工具循环（设计稿 §5）。"""
+
+AVAILABLE_MODES = ("pipeline",)
+"""现在能跑的模式。loop 在 PR4 接上，之前一律拒绝，免得跑出一份标着 loop、实际是流水线的报告。"""
+
+
+def check_mode(mode: str) -> str:
+    """校验 `--mode`，不认识或还不能跑时抛 ValueError（入口转成用法错误，退出码 2）。"""
+    if mode not in MODES:
+        raise ValueError(f"不认识的 --mode：{mode}（可选 {' / '.join(MODES)}）")
+    if mode not in AVAILABLE_MODES:
+        raise ValueError(
+            f"--mode {mode} 还不能跑：工具循环模式还没接进流水线（设计稿 §8 的 PR4）。"
+            "现在只能用 --mode pipeline。"
+        )
+    return mode
+
+
+def accuracy_group(category: str) -> str:
+    """
+    一个类别在汇总里归哪一组：cross_db、客服问法、难例各自一组，其余五类合并为 single_db。
+
+    门禁的 single_db / cross_db 两条线只看 150 条评测集的六个类别，这里的分组对它们不变。
+    """
+    if category in ("cross_db", CUSTOMER_CATEGORY):
+        return category
+    if category in HARD_CATEGORIES:
+        return HARD_GROUP
+    return "single_db"
+
+
+GROUP_ORDER = ("single_db", "cross_db", CUSTOMER_CATEGORY, HARD_GROUP)
+"""汇总里各组的先后，只影响打印顺序。"""
 
 MISMATCH_LABELS = {
     "empty": "查出来是空的",
@@ -231,6 +296,28 @@ class BenchmarkItemResult:
     route_signals: List[str] = field(default_factory=list)
     """路由的依据。模型判的带 `model_classifier`；没有它就是规则判的（没配模型，或模型调用失败退回了规则）。"""
 
+    cost: Dict[str, Any] = field(default_factory=dict)
+    """
+    这一题那一次 `pipeline.run()` 的成本和进度（`benchmark.cost.RunMeter.record()`）：
+    模型调用数、token（输入 / 输出 / 缓存命中 / 推理）、耗时、进度最大间隔和进度时间线。
+    不含判分（gold SQL）和路由。只记录，不参与判分。
+    """
+
+    route_cost: Optional[Dict[str, Any]] = None
+    """看了路由时（客服问法），路由那一次判定的成本，格式同 `cost`；没看路由为 None。"""
+
+    loop_trace: Optional[List[Dict[str, Any]]] = None
+    """
+    循环模式的轨迹摘要：每次工具调用一条（设计稿附录 A 的字段）。流水线模式没有，为 None；
+    PR4 接上循环之后由它来填。
+    """
+
+    case_file: str = ""
+    """
+    这一题来自哪份题集（如 `benchmark/hard_cases_bizdb.json`）。几份题集各用各的库、合起来跑时
+    才填（`run_benchmark --hard`，见 `benchmark.hard`）；只跑一份题集时为空，报告里也不写。
+    """
+
     @property
     def silent_error(self) -> bool:
         """
@@ -275,6 +362,9 @@ class BenchmarkReport:
     为什么停：中止时已知的模型访问故障（不含 Key，不含主机名），
     或者拿到降级答复的那一题（`scope` 为 `item`，见 degraded_detail）。
     """
+
+    mode: str = "pipeline"
+    """这一轮跑的是哪种模式（`MODES`）。"""
 
     @property
     def column_recall(self) -> float:
@@ -368,30 +458,24 @@ class BenchmarkReport:
         汇总口径：cross_db 单独一桶，其余五类合并为 single_db。
 
         与文档的「单库 / 多库执行准确率」两个指标对齐。客服转来的问法（customer）
-        另成一桶，不算进 single_db——它不是门禁线，见 CUSTOMER_CATEGORY。
+        另成一桶，不算进 single_db——它不是门禁线，见 CUSTOMER_CATEGORY。难例集（hard）
+        同理，见 HARD_CATEGORIES。分组规则在 `accuracy_group`。
         """
-        separate = ("cross_db", CUSTOMER_CATEGORY)
-        single_total = sum(
-            total
-            for category, total in self.category_totals.items()
-            if category not in separate
-        )
-        single_correct = sum(
-            correct
-            for category, correct in self.category_correct.items()
-            if category not in separate
-        )
-
-        grouped = {}
-        if single_total:
-            grouped["single_db"] = single_correct / single_total
-        for category in separate:
-            if self.category_totals.get(category):
-                grouped[category] = self.category_accuracy(category)
-        return grouped
+        totals: Dict[str, int] = {}
+        correct: Dict[str, int] = {}
+        for category, total in self.category_totals.items():
+            group = accuracy_group(category)
+            totals[group] = totals.get(group, 0) + total
+            correct[group] = correct.get(group, 0) + self.category_correct.get(category, 0)
+        return {
+            group: correct[group] / totals[group]
+            for group in GROUP_ORDER
+            if totals.get(group)
+        }
 
     def to_dict(self) -> Dict[str, Any]:
         return {
+            "mode": self.mode,
             "incomplete": self.incomplete,
             "planned_total": self.planned_total or self.total,
             "abort_reason": self.abort_reason,
@@ -414,6 +498,7 @@ class BenchmarkReport:
                 category: round(self.category_accuracy(category), 4)
                 for category in sorted(self.category_totals)
             },
+            "cost": summarize_costs(item.cost for item in self.items),
             "items": [
                 {
                     "id": item.item_id,
@@ -437,6 +522,10 @@ class BenchmarkReport:
                     "route": item.route,
                     "route_signals": item.route_signals,
                     "steps": item.steps,
+                    "cost": item.cost,
+                    "route_cost": item.route_cost,
+                    "loop_trace": item.loop_trace,
+                    **({"case_file": item.case_file} if item.case_file else {}),
                 }
                 for item in self.items
             ],
@@ -642,8 +731,11 @@ class BenchmarkRunner:
         access_check: Optional[Callable[[], List[Dict[str, Any]]]] = None,
         router=None,
         score_all_steps: bool = False,
+        mode: str = "pipeline",
     ):
         """
+        mode 是要跑的模式（`MODES`），记进报告；还不能跑的模式（loop，PR4 之前）直接抛 ValueError。
+
         enable_repair 显式传 False 时关闭回溯回路，用于测「回溯增益」：
         同一评测集分别开/关跑一次，两次准确率之差即增益。
 
@@ -658,6 +750,7 @@ class BenchmarkRunner:
         客服拿到的是每一步的结果，客户问法又常被拆成 订单 → 生产 → 配送 几步，答案在前面
         某一步时，只比最后一步会把答对的题记成错。默认 False：150 条评测集和门禁只比最后一步。
         """
+        self.mode = check_mode(mode)
         self.access_check = access_check or model_access_blocks
         self.router = router
         self.score_all_steps = score_all_steps
@@ -675,6 +768,7 @@ class BenchmarkRunner:
         resolved_path = Path(
             dataset_path or Path(__file__).parent / "dataset.json"
         )
+        self.dataset_path = resolved_path
         self.dataset: List[Dict] = json.loads(
             resolved_path.read_text(encoding="utf-8")
         )
@@ -696,14 +790,14 @@ class BenchmarkRunner:
             )
         return used & set(GoldExecutor.ALIASES.values())
 
-    def run(
+    def select(
         self,
         categories: Optional[List[str]] = None,
         ids: Optional[List[str]] = None,
         limit: Optional[int] = None,
-    ) -> BenchmarkReport:
+    ) -> List[Dict]:
+        """按类别、题号、条数挑出这一轮要跑的题；`run` 用的就是它。"""
         items = self.dataset
-
         if categories:
             items = [item for item in items if item["category"] in categories]
         if ids:
@@ -711,12 +805,22 @@ class BenchmarkRunner:
             items = [item for item in items if item["id"] in wanted]
         if limit:
             items = items[:limit]
+        return items
+
+    def run(
+        self,
+        categories: Optional[List[str]] = None,
+        ids: Optional[List[str]] = None,
+        limit: Optional[int] = None,
+    ) -> BenchmarkReport:
+        items = self.select(categories, ids, limit)
 
         report = BenchmarkReport(
             total=len(items),
             correct=0,
             total_columns=self._total_columns(),
             planned_total=len(items),
+            mode=self.mode,
         )
 
         for item in items:
@@ -844,17 +948,41 @@ class BenchmarkRunner:
             self.gold_executor.execute(sql)
             for sql in item.get("gold_sql_alternatives", [])
         ]
-        route, route_signals = self._route(item["query"])
+        # 判分用的 gold SQL 不在计量里；路由和 pipeline.run() 各量各的（路由两种模式一样，单独记）
+        with RunMeter() as route_meter:
+            route, route_signals = self._route(item["query"])
 
-        try:
-            pipeline_result = self.pipeline.run(item["query"])
-        except Exception as exc:
+        failure: Optional[Exception] = None
+        pipeline_result = None
+        with RunMeter() as meter:
+            try:
+                pipeline_result = self.pipeline.run(item["query"])
+            except Exception as exc:
+                failure = exc
+
+        result = self._judge(item, gold_variants, pipeline_result, failure, route, route_signals)
+        result.cost = meter.record()
+        if self.router is not None:
+            result.route_cost = route_meter.record()
+        return result
+
+    def _judge(
+        self,
+        item: Dict,
+        gold_variants: List[List[Dict[str, Any]]],
+        pipeline_result,
+        failure: Optional[Exception],
+        route: str,
+        route_signals: List[str],
+    ) -> BenchmarkItemResult:
+        """按标准答案给 `pipeline.run()` 的结果判分（判分口径见 `result_matches`）。"""
+        if failure is not None:
             return BenchmarkItemResult(
                 item_id=item["id"],
                 category=item["category"],
                 query=item["query"],
                 correct=False,
-                error=f"pipeline异常：{exc}",
+                error=f"pipeline异常：{failure}",
                 route=route,
                 route_signals=route_signals,
             )
@@ -1052,6 +1180,7 @@ def run_holdout_recall(
     pipeline=None,
     holdout_path: Optional[str | Path] = None,
     access_check: Optional[Callable[[], List[Dict[str, Any]]]] = None,
+    rows_out: Optional[List[Dict[str, Any]]] = None,
 ) -> float:
     """
     留出集字段召回率。
@@ -1063,6 +1192,9 @@ def run_holdout_recall(
     模型凭证不可用、或者某一题拿到的是降级答复时，抛 `BenchmarkIncomplete`（带着已完成的
     逐题结果），不返回一个数——一个只跑了一半的召回率不是召回率。降级的结果里没有进 Prompt 的
     字段，照常算会把每一题都记成没召回。
+
+    rows_out 给了的话，跑完把逐题结果（题号、问法、是否全召回、这一次运行的成本）追加进去，
+    门禁写进报告；返回值照旧只是召回率。
     """
     access_check = access_check or model_access_blocks
     if pipeline is None:
@@ -1080,7 +1212,8 @@ def run_holdout_recall(
     for item in items:
         blocks = access_check()
         if not blocks:
-            result = pipeline.run(item["query"])
+            with RunMeter() as meter:
+                result = pipeline.run(item["query"])
             blocks = access_check()
         if blocks:
             raise BenchmarkIncomplete(
@@ -1105,7 +1238,11 @@ def run_holdout_recall(
             )
         visible = set(result.prompt_columns or result.retrieved_columns)
         matched = all(column in visible for column in item["gold_columns"])
-        rows.append({"id": item.get("id"), "query": item["query"], "hit": matched})
+        rows.append(
+            {"id": item.get("id"), "query": item["query"], "hit": matched, "cost": meter.record()}
+        )
         if matched:
             hit += 1
+    if rows_out is not None:
+        rows_out.extend(rows)
     return hit / len(items)
