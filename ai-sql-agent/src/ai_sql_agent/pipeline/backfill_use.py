@@ -1,21 +1,22 @@
 """
-多步查询里，这一步用没用到上一步回填里丢掉的那部分（见 `Text2SQLPipeline._incomplete_backfill`）。
+多步查询里，这一步用没用到上一步回填里丢掉的取值（见 `Text2SQLPipeline._incomplete_backfill`）。
 
 回填给下一步的取值有上限：某列取值超过 50 个就不给 IN 列表，上一步结果在执行时也可能被截断
 （`Text2SQLPipeline._serialize_step_result`）。丢了取值不等于这一步答错了——跨库最常见的是上一步
 顺带带出一堆金额、日期、备注，下一步只按工程号筛选，而工程号的 IN 列表是全的。所以记风险之前，
-先看这一步的最终 SQL 和规划到底碰没碰回填里的哪几列：
+先看这一步的最终 SQL 到底用了回填里哪几列的取值。
 
-- **按取值认**：SQL 里 IN 列表（含 NOT IN）和等值比较（`=`）中的字面量，和上一步某一列的取值
-  相同，就算用到了这一列。`LIMIT 10`、`qty > 5`、`BETWEEN 1 AND 9` 里的数字不看：它们碰巧和
-  某个取值相同是常事，不是从回填里抄来的；
-- **按列名认**：规划文字或 SQL 里提到了这一列的列名。
+**只按取值认**：SQL 里 IN 列表（含 NOT IN）和等值比较（`=`）中的字面量，和上一步某一列的取值
+相同，就算用到了这一列。`LIMIT 10`、`qty > 5`、`BETWEEN 1 AND 9` 里的数字不看：它们碰巧和
+某个取值相同是常事，不是从回填里抄来的。
+
+**列名不算**：几个库里 `job_no`、`status`、`amount`、`created_at` 这类同名列很常见，下一步把
+同名列当输出带出来、规划里提到它，都不等于用了回填里的取值。
 
 这里只管认出用到了哪几列，记不记、记什么由调用方按丢的是哪一种决定。
 """
 from __future__ import annotations
 
-import re
 from decimal import Decimal, InvalidOperation
 from typing import AbstractSet, Collection, FrozenSet, Iterable, List, Mapping, Optional, Tuple
 
@@ -36,9 +37,9 @@ def literal_key(rendered: str) -> Optional[LiteralKey]:
     return None if number is None else ("n", number)
 
 
-def analyze_sql(sql: str, dialect: str = "") -> Optional[Tuple[FrozenSet[LiteralKey], FrozenSet[str]]]:
+def sql_literals(sql: str, dialect: str = "") -> Optional[FrozenSet[LiteralKey]]:
     """
-    最终 SQL 里 IN 列表和等值比较用到的字面量，以及 SQL 提到的列名（小写）；解析不了返回 None。
+    最终 SQL 里 IN 列表和等值比较用到的字面量；解析不了返回 None。
 
     NOT IN 也算：排除那些取值，同样要用到它们。`IN (子查询)` 的列表部分没有字面量，子查询里
     的等值比较照常算。
@@ -66,16 +67,7 @@ def analyze_sql(sql: str, dialect: str = "") -> Optional[Tuple[FrozenSet[Literal
             key = _node_key(side)
             if key is not None:
                 literals.add(key)
-    columns = frozenset(column.name.lower() for column in tree.find_all(exp.Column) if column.name)
-    return frozenset(literals), columns
-
-
-def mentioned_in(column: str, text: str) -> bool:
-    """`text` 里有没有提到这个列名：按词认、不分大小写，`order_no` 不会因为 `order` 算提到。"""
-    if not column or not text:
-        return False
-    pattern = r"(?<![A-Za-z0-9_])" + re.escape(column) + r"(?![A-Za-z0-9_])"
-    return re.search(pattern, text, re.I) is not None
+    return frozenset(literals)
 
 
 def columns_used(
@@ -83,12 +75,11 @@ def columns_used(
     columns: Iterable[str],
     values: Mapping[str, AbstractSet[LiteralKey]],
     listed: Collection[str],
-    plan_text: str,
     sql: str,
     dialect: str = "",
 ) -> List[str]:
     """
-    这一步用到了回填里的哪几列，按回填的列序。
+    这一步的最终 SQL 用到了回填里哪几列的取值，按回填的列序。
 
     `values` 是回填里每列去重后的取值（`literal_key` 的键），`listed` 是给了 IN 列表的列。
     没给 IN 列表的列按取值认时，先去掉给了列表的列也有的取值：上一步的 `job_no` 和
@@ -98,10 +89,9 @@ def columns_used(
     SQL 解析不了时按全部用到了算：认不出来，不能当没用到。
     """
     columns = list(columns)
-    parsed = analyze_sql(sql, dialect)
-    if parsed is None:
+    literals = sql_literals(sql, dialect)
+    if literals is None:
         return columns
-    literals, sql_columns = parsed
 
     explained = set()
     for column in listed:
@@ -112,7 +102,7 @@ def columns_used(
         hits = set(values.get(column, frozenset())) & literals
         if column not in listed:
             hits -= explained
-        if hits or column.lower() in sql_columns or mentioned_in(column, plan_text):
+        if hits:
             used.append(column)
     return used
 
