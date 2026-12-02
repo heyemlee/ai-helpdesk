@@ -7,7 +7,7 @@
 
 现在：行数写真实的、写明只列了前 50 行；某列取值超过 50 个就不给这一列的 IN 列表；上一步
 结果在执行时被截断也写明。后两种是取值真的丢了：依赖前面结果的步骤拿到这样的回填，校验
-结论里多一条 `result_truncated`，A2A 结果的 has_risk 跟着为真。只是 JSON 没列全、IN 列表
+结论里多一条 `backfill_incomplete`，A2A 结果的 has_risk 跟着为真。只是 JSON 没列全、IN 列表
 都给全了的不记——客服看到 has_risk 就整份不用这个结果。没有截断时提示词一字不差。
 """
 import datetime
@@ -289,8 +289,10 @@ class IncompleteBackfillRiskTest(_OfflinePipeline, unittest.TestCase):
 
         # 风险记在用到它的第 2 步上，和其它发现走同一条路
         self.assertEqual(self._anomalies(first), [])
-        self.assertEqual(self._anomalies(second), [AnomalyType.RESULT_TRUNCATED.value])
+        self.assertEqual(self._anomalies(second), [AnomalyType.BACKFILL_INCOMPLETE.value])
         (finding,) = second.validation["findings"]
+        # 字面值跨 A2A 边界，控制台的文案键（sq.ask.anomaly.backfill_incomplete）按它查
+        self.assertEqual(finding["anomaly"], "backfill_incomplete")
         self.assertEqual(finding["severity"], "warn")
         self.assertEqual(
             finding["detail"],
@@ -356,7 +358,7 @@ class IncompleteBackfillRiskTest(_OfflinePipeline, unittest.TestCase):
         first, second = result.step_logs
         self.assertTrue(first.execution_result["truncated"])
         self.assertIn("至少 5 行（查询结果在执行时被截断，只取回了这些），字段：job_no", prompts[1])
-        self.assertEqual(self._anomalies(second), [AnomalyType.RESULT_TRUNCATED.value])
+        self.assertEqual(self._anomalies(second), [AnomalyType.BACKFILL_INCOMPLETE.value])
         self.assertIn("查询结果在执行时被截断，只取回了 5 行", second.validation["findings"][0]["detail"])
         self.assertTrue(self._summary(result).has_risk)
 
@@ -371,7 +373,7 @@ class IncompleteBackfillRiskTest(_OfflinePipeline, unittest.TestCase):
         )
         first, second = result.step_logs
         self.assertEqual(first.validation, {})
-        self.assertEqual(self._anomalies(second), [AnomalyType.RESULT_TRUNCATED.value])
+        self.assertEqual(self._anomalies(second), [AnomalyType.BACKFILL_INCOMPLETE.value])
         self.assertTrue(self._summary(result).has_risk)
 
 

@@ -157,7 +157,7 @@ class _Backfill:
 
     分两种不完整：**只是没列全**（JSON 只列了前 50 行，每列的 IN 列表都给全了），文本里写明
     就够了；**取值丢了**（上一步结果在执行时被截断，或者有列取值太多、没给 IN 列表），记在
-    `lost` 里。依赖前面结果的步骤拿到 `lost` 非空的回填时，要给它记一条 `result_truncated`
+    `lost` 里。依赖前面结果的步骤拿到 `lost` 非空的回填时，要给它记一条 `backfill_incomplete`
     （见 `Text2SQLPipeline._incomplete_backfill`）。
     """
 
@@ -625,7 +625,7 @@ class Text2SQLPipeline:
         **用到的回填丢了取值时记风险。** 回填有上限（`_serialize_step_result`）：上一步结果在
         执行时就被截断，或者某列取值太多、没给 IN 列表，下一步要用的取值就不全，查出来的结果
         照样「成功」。依赖前面结果的步骤拿到这样的回填，它的校验结论里加一条
-        `result_truncated`（`_incomplete_backfill`）。
+        `backfill_incomplete`（`_incomplete_backfill`）。
         """
         retrieval_result = prepared.retrieval_result
         schema_stores = {
@@ -703,7 +703,7 @@ class Text2SQLPipeline:
 
     def _incomplete_backfill(self, cot_step, *, step_index: int, backfill: _Backfill) -> str:
         """
-        这一步要用前面的结果、拿到的回填又丢了取值时，给它记的那条 `result_truncated` 的说明；
+        这一步要用前面的结果、拿到的回填又丢了取值时，给它记的那条 `backfill_incomplete` 的说明；
         否则空串。
 
         只看取值有没有丢（`_Backfill.lost`）。JSON 没列全、IN 列表都给全了的不记：客服的可信
@@ -834,7 +834,7 @@ class Text2SQLPipeline:
         下一步的回填保持不变。模型在生成或修复时不可用就抛 `_ModelUnavailable`。
 
         `incomplete_backfill` 非空表示这一步用到的回填不完整（`_incomplete_backfill`）：
-        执行成功时，它作为一条 `result_truncated` 进这一步的校验结论。
+        执行成功时，它作为一条 `backfill_incomplete` 进这一步的校验结论。
         """
         sql_cot_step = CotStep(
             database=cot_step.database,
@@ -1032,9 +1032,9 @@ class Text2SQLPipeline:
         validation_payload: dict = {}
         # 用到的回填不完整，结果可能只算了一部分。和其它发现走同一条路（校验结论 →
         # risk_findings → has_risk），A2A 结果和门禁才都看得见
-        truncation = (
+        backfill_finding = (
             ValidationFinding(
-                anomaly=AnomalyType.RESULT_TRUNCATED, detail=incomplete_backfill, severity="warn"
+                anomaly=AnomalyType.BACKFILL_INCOMPLETE, detail=incomplete_backfill, severity="warn"
             )
             if incomplete_backfill and execution_result.success and not denied
             else None
@@ -1068,8 +1068,8 @@ class Text2SQLPipeline:
                         self.semantic, database=sql_cot_step.database, sql=final_sql,
                         dialect=step_dialect, columns=list(execution_result.columns or [])),
                 )
-                if truncation is not None:
-                    outcome.findings.append(truncation)
+                if backfill_finding is not None:
+                    outcome.findings.append(backfill_finding)
                 validation_payload = outcome.to_dict()
                 for finding in outcome.findings:
                     RESULT_ANOMALIES.inc(
@@ -1080,11 +1080,11 @@ class Text2SQLPipeline:
                     passed=outcome.passed,
                     findings=[f.anomaly.value for f in outcome.findings],
                 )
-        elif truncation is not None:
+        elif backfill_finding is not None:
             # 软异常校验关着（消融时）也要记：这一条不是对结果的推测，是流水线自己知道的事实——
             # 交给这一步的取值不全。跟着校验一起关掉，就又回到了静默
-            validation_payload = ValidationOutcome(passed=True, findings=[truncation]).to_dict()
-            RESULT_ANOMALIES.inc(anomaly=truncation.anomaly.value, severity=truncation.severity)
+            validation_payload = ValidationOutcome(passed=True, findings=[backfill_finding]).to_dict()
+            RESULT_ANOMALIES.inc(anomaly=backfill_finding.anomaly.value, severity=backfill_finding.severity)
 
         step_log = StepExecutionLog(
             database=sql_cot_step.database,
