@@ -105,11 +105,14 @@ def customer_runner(
     *,
     enable_repair: Optional[bool] = None,
     access_check: Optional[Callable] = None,
+    mode: str = "pipeline",
 ) -> Iterator[BenchmarkRunner]:
     """
     现建精简业务库，给出跑 `customer_cases.json` 的评测器；退出时库连同临时目录一起删掉。
 
     整个过程不碰 pgvector（见 `_without_pgvector`）：建索引和每一题的检索都在内存里。
+    用的是同一个 `BenchmarkRunner`，所以每题的成本、进度间隔和运行报告和评测集一样记；
+    客服问法还多记一份路由的成本（`route_cost`），不混进 `cost`。
     """
     from ai_sql_agent.pipeline import Text2SQLPipeline
     from ai_sql_agent.pipeline.objects import PipelineConfig
@@ -127,6 +130,7 @@ def customer_runner(
             access_check=access_check,
             router=production_router(),
             score_all_steps=True,
+            mode=mode,
         )
         try:
             yield runner

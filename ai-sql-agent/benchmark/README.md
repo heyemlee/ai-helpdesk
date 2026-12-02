@@ -418,7 +418,16 @@ python -m benchmark.run_benchmark --smoke
 
 # Release gate: non-zero exit if any metric misses its threshold, so it can run in CI
 python -m benchmark.gate
+
+# Hard cases, written by failure type (not part of the gate)
+python -m benchmark.run_benchmark --hard --repeat 3
+
+# Pair two runs item by item: discordant pairs, cost differences with bootstrap intervals
+python -m benchmark.compare BASE.json CANDIDATE.json
 ```
+
+Every run writes a report to `runtime_data/benchmark/` (or `--output`); see
+[Run reports, cost and pass^k](#run-reports-cost-and-passk).
 
 ### When the model stops working mid-run
 
@@ -516,6 +525,134 @@ that only shows the set runs and gets its own line, and the score means nothing.
 `tests/test_customer_cases.py` locks the fixture (every order exists, every gold SQL
 returns rows from one database, gold outputs only the facts asked for) and the offline
 run.
+
+Customer cases go through the same `BenchmarkRunner`, so cost, progress gaps and the run
+report below are recorded the same way. The routing call is measured separately
+(`route_cost`) and kept out of `cost`: both query modes route the same way.
+
+## Run reports, cost and pass^k
+
+Every run writes a report: `run_benchmark` (including `--customer` and `--hard`) and the
+gate, whether it passes or not. Before, the gate wrote nothing when it passed and
+`run_benchmark` wrote only with `--output`, so there was nothing to compare item by item
+afterwards.
+
+**Where.** `--output PATH` when given; otherwise
+`runtime_data/benchmark/<UTC time>-<suite>[-smoke]-<mode>.json` under the current
+directory (suite is `benchmark`, `customer`, `hard` or `gate`). `runtime_data/` is
+git-ignored: **generated reports are never committed**. `benchmark/baseline/<date>/` is
+only for baselines someone picked by hand. A run that stops early writes the
+`incomplete` file described above instead (for the gate, `--partial-output`).
+
+**What.** `kind: "ai-sql-agent/benchmark-run"`, `version: 1`, then:
+
+- the run: suite, mode, case file, options, commit (and whether the worktree was dirty),
+  and the model setup — provider, API mode, both model names, where the setting came
+  from — never keys or URLs. An A/B needs both arms on the same setup; if the report
+  doesn't say, nobody can check afterwards;
+- `summary`: accuracy mean and per-round values, pass^k, grouped accuracy, silent-error
+  and false-alarm rates, and the cost summary (median / p95 / mean / max of model calls,
+  duration and longest progress gap; token mean and sum);
+- `rounds[]`: one `BenchmarkReport` per round. Every item has its result, steps, `cost`
+  and `loop_trace`;
+- the gate adds `gate` (thresholds, measured values, every check as pass / fail /
+  missing, the verdict and exit code) and `holdout` (each round's holdout items, with
+  cost).
+
+**Per-item cost** (`benchmark/cost.py`) measures one `pipeline.run()`: not the gold SQL,
+not routing.
+
+| field | meaning |
+|---|---|
+| `model_calls` | model calls that returned usage. Retries that failed at the HTTP level are not counted; their time is in `duration_s` |
+| `prompt_tokens` / `completion_tokens` / `total_tokens` | input / output / both |
+| `cache_read_tokens` | input tokens served from the provider's prompt cache. OpenAI counts them inside the input; Anthropic doesn't |
+| `reasoning_tokens` | the reasoning part of the output |
+| `duration_s` | wall clock |
+| `max_progress_gap_s` | the longest stretch with no progress message an A2A client would see. The points are the start, the entry time of every stage A2A forwards (`_STAGE_MAP` in `a2a/server.py`, referenced rather than copied) and the end, so start → first and last → end count. `max_progress_gap_after` says where it began; `progress` is the timeline |
+
+When the helpdesk delegates over A2A streaming it gives up after 20 s without a message,
+and every delegation is capped by its outer timeout (`SQL_AGENT_TIMEOUT_S`, 45 s by
+default), so the longest gap and the p95 duration are what those margins are checked
+against. The gap covers `pipeline.run()` only; in production, routing runs before it.
+Without credentials the mock model never goes through the transport, so calls and tokens
+are 0 offline.
+
+`loop_trace` is the tool loop's trace, one entry per tool call. It is `null` in pipeline
+mode; the loop will fill it.
+
+**pass^k.** With `--repeat k`, both entry points print pass^k next to the mean: the share
+of items right in all k rounds. The mean is "the chance one ask is right"; pass^k is "the
+chance k asks are all right". A high mean with a low pass^k means the right answers are
+unstable. It is reported only: it is not in `thresholds.json` and changes neither the
+gate's verdict nor its exit code.
+
+**`--mode pipeline|loop`** (both entry points) records which query mode ran. Only
+`pipeline` runs today. `loop` is refused as a usage error (exit 2) until the tool loop is
+wired in, so no report can say "loop" when the pipeline ran.
+
+### Comparing two runs (compare.py)
+
+```bash
+python -m benchmark.compare BASE CANDIDATE --output runtime_data/benchmark/compare.json
+```
+
+BASE and CANDIDATE are run reports, old single-round reports
+(`BenchmarkReport.to_dict()`), or a directory holding `round1.json`, `round2.json`… (the
+`baseline/<date>/` layout). Items are paired by case id **and** round; only pairs present
+on both sides are compared, and the leftovers are listed. It prints:
+
+- each side's accuracy, pass^k and silent-error rate on the paired items;
+- discordant pairs (only one side right) by direction: improved, regressed, net, net per
+  round. Overall, by group and by category, with every `id#round`;
+- cost differences (candidate − base) per pair: the mean and a bootstrap 95% interval
+  that resamples whole cases (a case's rounds stay together), 2,000 resamples with the
+  fixed seed `20261202` (`--resamples`, `--seed`), so the same two reports always give
+  the same interval; plus each side's median calls and p95 duration and gap.
+
+Incomplete reports are refused (exit 2). Different suites, case files, commits or model
+setups are warned about, not refused: comparing with an old baseline is legitimate.
+Conclusions go by threshold and direction; the interval tells how stable a difference
+is, not whether it is significant.
+
+### Hard cases (hard_cases.json)
+
+The pipeline is around 95% on the gate, so the gate can at most show that another mode
+is "not worse". `hard_cases.json` is written by **failure type**, not from errors any
+model made. It runs on the gate's built-in demo databases, is scored the same way (last
+step, `result_matches`), and forms its own group, `hard`: never part of `single_db` /
+`cross_db`, never in a threshold.
+
+```bash
+python -m benchmark.run_benchmark --hard --repeat 3
+python -m benchmark.run_benchmark --hard --category hard_join_fanout
+```
+
+| category | cases | why the pipeline loses |
+|---|---:|---|
+| `hard_large_intermediate` — large cross-database intermediate result | **0** | backfill uses the first 50 values only |
+| `hard_value_spelling` — the user's wording isn't the stored value | 5 | an empty result is recorded, never retried with another spelling |
+| `hard_join_fanout` — totals over a header table joined to its lines | 5 | the cardinality check can only warn |
+| `hard_three_db_chain` — three databases in a chain | 5 | the plan is fixed up front; values are passed on by regex |
+| `hard_look_first` — the right SQL depends on what's in the data | 5 | the planner can't see the data (dates end in 2024; ids aren't chronological) |
+
+Every case has a `note` naming its trap; 15 also carry `trap_sql`, the SQL that failure
+produces. `tests/test_hard_cases.py` locks that every gold SQL runs offline on the demo
+databases and returns distinct, non-empty rows (a case meant to be empty must say
+`expect_empty: true`; none does), that no `trap_sql` matches its gold result, that gold
+columns exist in the demo semantic layer, and that ids don't collide with other case
+files.
+
+**Missing: `hard_large_intermediate`.** The demo tables have at most 12 rows, so no
+cross-database step yields more than 8 values, never past the 50-value backfill limit this
+category is about. It is left empty rather than adding data, because the demo databases
+are the gate's evaluation databases. Two ways to fill it: (a) write these cases on the
+simplified business databases the customer cases use (`erp.orders` 1,200 rows,
+`erp.order_item` 9,064, `prod.work_order` 1,083, `svc.delivery` 936), which needs `--hard`
+to build those databases the way `--customer` does and a separate case file, since the
+schemas differ; (b) enlarge the demo data, which changes the gate's databases and means
+re-baselining the gate. The other four categories have 5 cases each, so the set keeps the
+20 cases the A/B criterion "at least 5 more right" was sized for.
 
 ## Regenerating the dataset
 
