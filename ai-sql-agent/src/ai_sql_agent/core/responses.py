@@ -1,7 +1,8 @@
-"""Responses wire format for SQL's independent, text-only model transport.
+"""Responses wire format for the text-only model calls (`ModelTransport.chat`).
 
-SQL generation has no client-owned function tools. Reject such output instead of
-executing or silently discarding it. Helpdesk owns tool/reasoning round trips.
+Text calls send no function tools, so a function_call item here is rejected instead of
+being executed or silently discarded. Tool turns (`ModelTransport.chat_tools`) parse
+Responses output in core/tool_calls.py and pass reasoning items back between turns.
 """
 from __future__ import annotations
 

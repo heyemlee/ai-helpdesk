@@ -7,7 +7,8 @@ import re
 import threading
 import time
 from dataclasses import dataclass
-from typing import Any, Callable, Dict, Iterator, List, Optional
+from functools import partial
+from typing import Any, Callable, Collection, Dict, Iterator, List, Optional, Sequence
 
 import httpx
 
@@ -46,6 +47,23 @@ from .model_access import (
 from .run_context import cancellable_sleep, check_cancelled
 from .run_context import emit as emit_run_event
 from .settings import get_settings
+from .tool_calls import (
+    WIRE_ANTHROPIC,
+    WIRE_CHAT,
+    WIRE_RESPONSES,
+    ToolChoice,
+    ToolSpec,
+    ToolTurn,
+    check_tool_request,
+    forced_tool,
+    forced_wire_tool,
+    keep_only_forced_tool,
+    parse_turn,
+    wire_messages,
+    wire_of,
+    wire_tool_choice,
+    wire_tools,
+)
 from .trace import record_usage
 
 _logger = get_logger("model")
@@ -434,6 +452,72 @@ class ModelTransport:
         result = self.post_chat(url, payload, model=model)
         return extract_chat_content(result, component=self.component, model=model, api_mode=self.api_mode)
 
+    def chat_tools(
+        self,
+        url: str,
+        messages: List[Dict[str, Any]],
+        *,
+        model: str,
+        tools: Sequence[ToolSpec],
+        tool_choice: ToolChoice = "auto",
+        max_tokens: int = 0,
+    ) -> ToolTurn:
+        """
+        一轮带工具的对话（不流式），返回 `ToolTurn`。和 `chat` 并列，`chat` 不受影响。
+
+        `messages` 是中性格式（见 core/tool_calls.py）：上一轮的 `ToolTurn.assistant_message`
+        原样放回去，每个调用用一条 `{"role": "tool", …}` 回结果。三种接口形态的差别都在
+        tool_calls.py 里；请求和 `chat` 走同一个 `post_json`，重试、熔断、访问状态、`model.call`
+        事件、用量和取消检查点都照旧。
+
+        - 不发 `parallel_tool_calls`，也不流式：一轮调几个工具由调用方自己限。
+        - 指定工具（`tool_choice={"name": …}`）被网关 400 拒绝时，降级成 auto、工具只留被指定的那一个，
+          并按模型记住，做法同 `response_format` 的降级；之后这个模型的指定工具请求直接按降级发。
+          降级之后模型可以一个工具都不调、直接回文字：这种回合照常返回，`forced_tool_dropped` 为 True。
+          指定了工具的调用方要自己看 `tool_calls` 里有没有被指定的那个工具。
+        - 返回不能用（拒绝回答、被内容过滤、Responses 没有完成）抛 `ModelResponseError`，用量照记。
+          输出到上限不算错：`stop_reason` 是 length，由调用方决定怎么办。
+        - 参数解析不了、工具名不认识，调用都照样返回，由调用方回一条出错的结果。
+        """
+        tools = list(tools)
+        check_tool_request(tools, tool_choice)
+        wire = wire_of(self.provider, self.api_mode)
+        payload = build_chat_payload(
+            wire_messages(wire, messages),
+            model=model,
+            stream=False,
+            provider=self.provider,
+            api_mode=self.api_mode,
+            max_tokens=max_tokens or self._output_budget(model),
+            reasoning_effort=get_settings().reasoning_effort,
+        )
+        payload["tools"] = wire_tools(wire, tools)
+        choice = wire_tool_choice(wire, tool_choice)
+        if choice is not None:
+            payload["tool_choice"] = choice
+        adjustable = _TOOL_ADJUSTABLE[wire]
+        parsed: Dict[str, ToolTurn] = {}
+
+        def parse(result: Dict[str, Any]) -> None:
+            parsed["turn"] = parse_turn(wire, result, component=self.component, model=model)
+
+        for _ in range(_MAX_PARAMETER_ADJUSTMENTS + 1):
+            adapt_known_parameters(payload, url, model, adjustable)
+            try:
+                result = self.post_json(url, payload, model=model, validate=parse)
+            except ModelBadRequestError as error:
+                if not adapt_after_rejection(payload, url, model, error, self.component, adjustable):
+                    raise
+                continue
+            turn = parsed["turn"]
+            turn.usage = _usage_numbers(result)
+            # 指定了工具，发出去的请求里 tool_choice 却没了：这一次被拒后降级的，或者记下的降级直接生效
+            turn.forced_tool_dropped = bool(forced_tool(tool_choice)) and "tool_choice" not in payload
+            return turn
+        raise ModelBadRequestError(
+            "模型服务一再拒绝请求参数，已放弃。", component=self.component, model=model
+        )
+
     def chat_stream(
         self,
         url: str,
@@ -514,11 +598,23 @@ class ModelTransport:
         *,
         model: str = "",
         extra_headers: Optional[Dict[str, str]] = None,
+        validate: Optional[Callable[[Dict[str, Any]], Any]] = None,
     ) -> Dict[str, Any]:
-        """POST 一个 JSON 请求并返回解析后的响应体，失败按类别抛 ModelCallError。"""
+        """
+        POST 一个 JSON 请求并返回解析后的响应体，失败按类别抛 ModelCallError。
+
+        `validate` 拿到 200 的响应体之后检查它，抛 `ModelResponseError` 表示这份返回不能用：
+        用量照记（已经计费），按一次失败的调用记事件和指标，不重试。不给时，Responses 的请求
+        按纯文本检查（`responses.text`），其余不查。
+        """
         access_key = self._access_key(url)
         self._guard_access(access_key, model)
         self._guard_circuit(model)
+        check = validate
+        if check is None and self.api_mode == "responses" and "input" in payload:
+            from .responses import text as response_text
+
+            check = partial(response_text, component=self.component, model=model)
         attempt = 0
 
         while True:
@@ -554,11 +650,9 @@ class ModelTransport:
                         status_code=response.status_code,
                     ) from exc
 
-                if self.api_mode == "responses" and "input" in payload:
-                    from .responses import text as response_text
-
+                if check is not None:
                     try:
-                        response_text(result, component=self.component, model=model)
+                        check(result)
                     except ModelResponseError:
                         self._record_usage(result, model)
                         raise
@@ -954,37 +1048,32 @@ class ModelTransport:
             self.circuit.record_success()
 
     def _record_usage(self, result: Dict[str, Any], model: str) -> Dict[str, int]:
-        usage = result.get("usage") if isinstance(result, dict) else None
-        if not isinstance(usage, dict):
+        numbers = _usage_numbers(result)
+        if not numbers:
             return {}
-        # OpenAI 用 prompt/completion_tokens，Anthropic 用 input/output_tokens
-        prompt_tokens = int(usage.get("prompt_tokens") or usage.get("input_tokens") or 0)
-        completion_tokens = int(
-            usage.get("completion_tokens") or usage.get("output_tokens") or 0
+        record_usage(component=self.component, model=model, **numbers)
+        MODEL_TOKENS.inc(numbers["prompt_tokens"], component=self.component, kind="prompt")
+        MODEL_TOKENS.inc(
+            numbers["completion_tokens"], component=self.component, kind="completion"
         )
-        cache_read_tokens = _cached_tokens(usage)
-        reasoning_tokens = int(
+        return numbers
+
+
+def _usage_numbers(result: Any) -> Dict[str, int]:
+    """返回体里的用量（三种返回体统一成一套口径）；没有 usage 时是空的。"""
+    usage = result.get("usage") if isinstance(result, dict) else None
+    if not isinstance(usage, dict):
+        return {}
+    # OpenAI 用 prompt/completion_tokens，Anthropic 用 input/output_tokens
+    return {
+        "prompt_tokens": int(usage.get("prompt_tokens") or usage.get("input_tokens") or 0),
+        "completion_tokens": int(usage.get("completion_tokens") or usage.get("output_tokens") or 0),
+        "cache_read_tokens": _cached_tokens(usage),
+        "reasoning_tokens": int(
             _details(usage, "output_tokens_details", "completion_tokens_details").get("reasoning_tokens")
             or 0
-        )
-        record_usage(
-            component=self.component,
-            model=model,
-            prompt_tokens=prompt_tokens,
-            completion_tokens=completion_tokens,
-            cache_read_tokens=cache_read_tokens,
-            reasoning_tokens=reasoning_tokens,
-        )
-        MODEL_TOKENS.inc(prompt_tokens, component=self.component, kind="prompt")
-        MODEL_TOKENS.inc(
-            completion_tokens, component=self.component, kind="completion"
-        )
-        return {
-            "prompt_tokens": prompt_tokens,
-            "completion_tokens": completion_tokens,
-            "cache_read_tokens": cache_read_tokens,
-            "reasoning_tokens": reasoning_tokens,
-        }
+        ),
+    }
 
 
 def _details(usage: Dict[str, Any], *keys: str) -> Dict[str, Any]:
@@ -1092,18 +1181,55 @@ _ADJUSTABLE = (
     ("response_format", ""),
     ("max_completion_tokens", "max_tokens"),
     ("max_tokens", "max_completion_tokens"),
+    # 指定工具被拒：去掉 tool_choice（三家不给时都是 auto），工具只留被指定的那一个。
+    # 降级后模型可以不调工具、直接回文字：调用方看 ToolTurn.forced_tool_dropped 和 tool_calls。
+    # 只对指定工具生效，见 _adjustable
+    ("tool_choice", ""),
 )
 
+# chat_tools 遇到 400 时能改哪些参数（None = 全部）。chat 形态和 `chat` 一样；Responses 上 `chat`
+# 不做参数降级，这里也只降级指定工具；Anthropic 的 max_tokens 是必填的，不能改名。
+_TOOL_ADJUSTABLE: Dict[str, Optional[Collection[str]]] = {
+    WIRE_CHAT: None,
+    WIRE_RESPONSES: ("tool_choice",),
+    WIRE_ANTHROPIC: ("temperature", "tool_choice"),
+}
 
-def adapt_known_parameters(payload: Dict[str, Any], url: str, model: str) -> None:
-    """按之前记下的，把这个模型不认的参数先改掉。"""
+
+def adapt_known_parameters(
+    payload: Dict[str, Any],
+    url: str,
+    model: str,
+    names: Optional[Collection[str]] = None,
+) -> None:
+    """按之前记下的，把这个模型不认的参数先改掉。`names` 限定只改哪几个参数（默认不限）。"""
     with _ADJUSTMENTS_LOCK:
         known = dict(_ADJUSTMENTS.get((endpoint_of(url), model), {}))
     for name, replacement in known.items():
-        if name in payload:
-            value = payload.pop(name)
-            if replacement:
-                payload[replacement] = value
+        if _adjustable(payload, name, names):
+            _apply_adjustment(payload, name, replacement)
+
+
+def _adjustable(payload: Dict[str, Any], name: str, names: Optional[Collection[str]]) -> bool:
+    """
+    这次请求里的这个参数能不能改。
+
+    tool_choice 只降级"指定某个工具"：required / none 被拒说明请求本身不对，照旧报错；
+    指定工具的降级记下之后也不连带它们（悄悄去掉 none，模型反而能调工具了）。
+    """
+    if name not in payload or (names is not None and name not in names):
+        return False
+    return name != "tool_choice" or bool(forced_wire_tool(payload[name]))
+
+
+def _apply_adjustment(payload: Dict[str, Any], name: str, replacement: str) -> None:
+    value = payload.pop(name)
+    if replacement:
+        payload[replacement] = value
+    elif name == "tool_choice":
+        # 降级成 auto 之后只给被指定的那个工具。模型也可以一个都不调、直接回文字：
+        # chat_tools 照常返回、标上 forced_tool_dropped，调用方自己看 tool_calls 里有没有它
+        keep_only_forced_tool(payload, value)
 
 
 def adapt_after_rejection(
@@ -1112,24 +1238,23 @@ def adapt_after_rejection(
     model: str,
     error: ModelCallError,
     component: str = "",
+    names: Optional[Collection[str]] = None,
 ) -> bool:
     """
     400 是因为某个参数吗？是的话改掉它、记下来，返回 True（调用方再发一次）；否则 False。
 
     只认服务端原话里点了名的参数：一个与参数无关的 400（上下文太长、内容被拦）
-    不该引起任何改动。
+    不该引起任何改动。`names` 限定只改哪几个参数（默认不限）。
     """
     text = f"{error.upstream_message} {error}".lower()
     for name, replacement in _ADJUSTABLE:
-        if name not in payload or name not in text:
+        if name not in text or not _adjustable(payload, name, names):
             continue
         if name == "max_tokens" and "max_completion_tokens" in payload:
             continue
         with _ADJUSTMENTS_LOCK:
             _ADJUSTMENTS.setdefault((endpoint_of(url), model), {})[name] = replacement
-        value = payload.pop(name)
-        if replacement:
-            payload[replacement] = value
+        _apply_adjustment(payload, name, replacement)
         log_event(
             _logger,
             logging.WARNING,
