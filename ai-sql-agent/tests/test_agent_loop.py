@@ -4,7 +4,7 @@
 循环的模型换成 `ScriptedToolModel`，一次真实请求都不发。循环之外的环节（抽词、语义自检）没有
 模型凭证时走 Mock；配着凭证时它们会发真实请求，所以这几组在那种环境里整组跳过。
 
-交付前检查（§4.6：截断、空结果探查、没要求的聚合、扇出探查、退回一次）是 PR5 的事，不在这里。
+交付前检查（§4.6：截断、空结果探查、没要求的聚合、扇出探查、退回一次）在 test_delivery_checks.py。
 """
 from __future__ import annotations
 
@@ -434,11 +434,16 @@ class RunSqlCheckTest(_LoopCase):
         model = self.script(
             reply(call("run_sql", database="pm_db", sql="SELECT project_code FROM project", purpose="全部项目")),
             reply(call("run_sql", database="erp_db", sql=PO_SQL, purpose="引用不全的句柄")),
+            # r1 本身被截断：第一次交付被交付前检查退回（见 test_delivery_checks），原样再交才收
+            reply(call("submit", handles=["r1"])),
             reply(call("submit", handles=["r1"])),
             pipeline=pipeline,
         )
         result = pipeline.run(CROSS_QUERY)
         model.assert_exhausted()
+        self.assertEqual(
+            [entry["outcome"] for entry in self.entries(result, "submit")], ["refused", "accepted"]
+        )
         observation = model.requests[1].tool_results()[0]["content"]
         self.assertIn("被截断，不是全部", observation)
         (refused,) = model.requests[2].tool_results()

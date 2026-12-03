@@ -17,6 +17,7 @@ import unittest
 import uuid
 from pathlib import Path
 from typing import Any, Dict, List, Optional
+from unittest import mock
 
 from fastapi.testclient import TestClient
 
@@ -366,9 +367,14 @@ class LoopModeEmittedStageSetTest(EmittedStageSetTest):
 
     服务按 `agent_mode=loop`（`AI_SQL_AGENT_MODE`）启动；循环的模型换成脚本化假模型，每条流一份
     脚本（先 search_schema，再 run_sql 交付），跑完核对脚本正好用完——没走循环就会在这里失败。
+
+    交付前检查（PR5）：探查是内部 stage `delivery_probe`，同样不发；退回一次、原样再交的答案带着
+    检查的发现（含新加的 anomaly 值 result_truncated），artifact 照样过 schema。
     """
 
     SQL = "SELECT supplier_name FROM supplier WHERE on_time_rate < 0.9"
+    EMPTY_SQL = "SELECT supplier_name FROM supplier WHERE on_time_rate < 0.9 AND category = '石材'"
+    """0 行：演示库里没有石材类供应商，去掉这个条件有 3 行。"""
 
     @classmethod
     def setUpClass(cls):
@@ -458,6 +464,42 @@ class LoopModeEmittedStageSetTest(EmittedStageSetTest):
         self._assert_data_part_valid(data)
         (step,) = data["steps"]
         self.assertFalse(step["success"])
+
+    def _install_refused_then_resubmitted(self, sql: str) -> None:
+        """final 交付这条 SQL，被交付前检查退回一次，再原样交一次。"""
+        from fakes.scripted_tool_model import call, reply
+
+        self._install(
+            reply(call("run_sql", database="erp_db", sql=sql, purpose="准时率低于 0.9 的供应商", final=True)),
+            reply(call("submit", handles=["r1"])),
+        )
+
+    def test_delivery_probes_are_never_emitted(self):
+        self._install_refused_then_resubmitted(self.EMPTY_SQL)
+        declared = self._stage_defs("contract-declared")
+        emitted = {event["metadata"]["stage"] for event in self._progress_events()}
+        self.assertTrue(emitted <= declared, f"发出了契约没声明的 stage：{sorted(emitted - declared)}")
+        self.assertNotIn("delivery_probe", emitted, "交付前检查的探查是内部 stage，同 schema_search 不发")
+        (refused,) = self.model.requests[1].tool_results()
+        self.assertIn("去掉 category = '石材' 有 3 行", refused["content"], "探查确实跑了")
+
+    def test_a_flagged_loop_answer_matches_the_data_part_schema(self):
+        executor = self.pipeline.mcp_router.executors["erp_db"]
+        cases = {
+            "empty_result": (self.EMPTY_SQL, executor.max_rows),
+            "result_truncated": (self.SQL, 2),  # 3 行，行数上限 2：被截断
+        }
+        for anomaly, (sql, max_rows) in cases.items():
+            with self.subTest(anomaly):
+                self._install_refused_then_resubmitted(sql)
+                with mock.patch.object(executor, "max_rows", max_rows):
+                    data = self._stream_artifact()
+                self.model.assert_exhausted()
+                self._assert_data_part_valid(data)
+                (step,) = data["steps"]
+                self.assertIn(anomaly, [finding["anomaly"] for finding in step["risk_findings"]])
+                self.assertTrue(data["has_risk"])
+                self.assertEqual(data["result_truncated"], anomaly == "result_truncated")
 
 
 @unittest.skipIf(CONTRACT is None, SKIP_REASON)

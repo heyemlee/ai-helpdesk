@@ -201,7 +201,8 @@ def summarize_result(result) -> ResultSummary:
     if result.pipeline_result is not None:
         selected = list(result.pipeline_result.selected_databases)
         # 工具循环的记录每一项带 kind（设计稿 sql-agent-loop.md §5.4）：交付的步骤是 answer，
-        # 探索时跑过、没交付的是 explore。流水线的记录不带，和以前一字不差
+        # 探索时跑过、没交付的是 explore，交付前检查自己跑的探查是 probe。流水线的记录不带，
+        # 和以前一字不差（降级结果例外，见下面 explored_sqls 那段）
         loop_mode = getattr(result.pipeline_result, "mode", "pipeline") == "loop"
         for log in result.pipeline_result.step_logs:
             execution = log.execution_result
@@ -234,10 +235,12 @@ def summarize_result(result) -> ResultSummary:
                 source_records=list(getattr(log, "source_records", []) or []),
             ))
         tables = sorted({t for ts in result.pipeline_result.selected_tables.values() for t in ts})
-        # 流水线的降级结果也可能有：模型不可用之前已经执行过、被拒的步骤（`Text2SQLPipeline._degrade`）
+        # 流水线的降级结果也可能有：模型不可用之前已经执行过、被拒的步骤（`Text2SQLPipeline._degrade`），
+        # 它们不带 kind，记成 explore；探查自己带着 kind=probe 进来（`pipeline.delivery_checks`），
+        # 不能被改记成 explore
         if loop_mode or result.pipeline_result.degraded:
             audit_sqls.extend(
-                {"database": item["database"], "sql": item["sql"], "kind": SQL_KIND_EXPLORE}
+                {"database": item["database"], "sql": item["sql"], "kind": item.get("kind") or SQL_KIND_EXPLORE}
                 for item in result.pipeline_result.explored_sqls
             )
             # 被权限拒掉的那条不会被交付，名字单独带出来（流水线从失败步骤的报错里取）
