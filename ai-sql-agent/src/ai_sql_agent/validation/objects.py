@@ -55,6 +55,18 @@ class AnomalyType(str, Enum):
     这里说的是这一步的**输入**（回填）丢了取值，它自己的结果可能一行没少。
     """
 
+    RESULT_TRUNCATED = "result_truncated"
+    """答案步骤自己的结果被执行器截断了，却仍被当成答案交付。
+
+    只有工具循环会记这一条（`pipeline.delivery_checks`）：交付前检查发现答案句柄被截断，退回过
+    一次，模型原样再交；或者在收尾轮里交付了它（收尾轮不退回，直接记）。流水线不记，校验器也不出。
+
+    和 A2A 结果顶层的 `result_truncated` 不是一回事：顶层那个是 any(steps[].truncated)，任何一步
+    被截断就为真，不管是哪种模式、有没有人提醒过，它本身也不进 `has_risk`。这一条记在答案步骤的
+    `risk_findings` 里，所以 `has_risk` 跟着为真。有它的时候顶层的 `result_truncated` 一定也为真；
+    反过来不成立。
+    """
+
 
 SELF_CHECK_PASSED = "passed"
 """语义自检做了，SQL 的实际行为与问题一致。"""

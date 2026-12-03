@@ -6,10 +6,11 @@
 `summarize_result` 和 A2A artifact 都不用改。默认模式仍是 pipeline（`AI_SQL_AGENT_MODE`）。
 
 一轮怎么走（§4.2）：组消息 → 调模型 → 按发出的顺序逐个执行工具调用、按调用 id 回结果 → submit
-被接受就结束。停止条件见 §4.3：收尾轮只给 submit、指定 submit；收尾时一个成功的句柄都没有就不调
-模型；收尾轮模型不交付就不替它挑句柄。模型服务不可用（`ModelCallError`）原样上抛，由
-`Text2SQLPipeline._run` 转成 `_ModelUnavailable("agent_loop", …)` 走现有的降级；取消和 run 的
-deadline 由每一轮、每次 run_sql 外面的 `stage()` 照旧生效。
+被接受就结束。submit 先过交付前检查（§4.6，`delivery_checks`），被退回就进下一轮；收尾轮不退回，
+查出来的发现在交付的答案步骤校验之后并进它的 `validation.findings`。停止条件见 §4.3：收尾轮只给
+submit、指定 submit；收尾时一个成功的句柄都没有就不调模型；收尾轮模型不交付就不替它挑句柄。模型服务
+不可用（`ModelCallError`）原样上抛，由 `Text2SQLPipeline._run` 转成 `_ModelUnavailable("agent_loop", …)`
+走现有的降级；取消和 run 的 deadline 由每一轮、每次 run_sql、每次探查外面的 `stage()` 照旧生效。
 """
 from __future__ import annotations
 
@@ -34,8 +35,10 @@ from ai_sql_agent.core.tool_calls import (
 )
 from ai_sql_agent.generation import CotStep
 from ai_sql_agent.planning.objects import CotPlanningResult, CotPlanningStep
+from ai_sql_agent.validation.objects import ValidationOutcome
 
 from . import provenance
+from .delivery_checks import CHECK_NAMES, DeliveryFinding, merge_findings
 from .loop_tools import (
     RUN_SQL,
     SUBMIT,
@@ -189,14 +192,23 @@ class LoopOutcome:
     database: str = ""
     """no_answer 那一步记在哪个库：最后一次 run_sql 的库 → 预取选中的第一个库 → 配置里的第一个库。"""
     explored: List[Dict[str, str]] = field(default_factory=list)
-    """执行过（或被权限拒掉）、但没交付的 SQL：`{"database", "sql"}`，审计里记成 explore。"""
+    """
+    执行过（或被权限拒掉）、但没交付的 SQL，按执行顺序：`{"database", "sql"}`，审计里记成 explore；
+    交付前检查的探查带 `"kind": "probe"`，审计里记成 probe。
+    """
     executed: List[Dict[str, str]] = field(default_factory=list)
-    """执行过（或被权限拒掉）的全部 SQL，按执行顺序，交付了的也在内：`{"database", "sql"}`。"""
+    """执行过（或被权限拒掉）的全部 SQL，按执行顺序，交付了的也在内；格式同 `explored`。"""
     denied_tables: List[str] = field(default_factory=list)
     local_schemas: Dict[str, str] = field(default_factory=dict)
     """句柄号 → 交付步骤的 local_schema。"""
     no_visible_tables: bool = False
     """预取一张能看的表都没有：没调模型，按 Schema 不足答复（同流水线的 `_schema_insufficient_step`）。"""
+    flagged: List[DeliveryFinding] = field(default_factory=list)
+    """交付前检查记在答案步骤（最后一个交付的句柄）上的发现，校验之后并进它的 `validation.findings`。"""
+    refusals: Dict[str, int] = field(default_factory=lambda: {name: 0 for name in CHECK_NAMES})
+    """交付前检查每一项退回了几次。"""
+    probe_runs: int = 0
+    """交付前检查实际跑了几次探查。"""
 
     def summary(self) -> Dict[str, Any]:
         """进 `PipelineResult.loop` 的摘要；评测报告的 `loop_trace` 取其中的 trajectory。"""
@@ -206,14 +218,16 @@ class LoopOutcome:
             "turns": self.turns,
             "sql_runs": self.sql_runs,
             "delivered": [handle.id for handle in self.delivered],
+            "refusals": dict(self.refusals),
+            "probe_runs": self.probe_runs,
             "trajectory": self.trajectory,
         }
 
     def interrupted(self, reason: str, *, error_category: str = "") -> "LoopOutcome":
         """
         循环已经交付、转成步骤时（语义自检）模型不可用：查询照样走降级，交付的步骤没进结果。
-        返回一份没有交付的结果——执行过和被拒的 SQL 全部记成 explore，降级结果照样写进审计；
-        轨迹末尾记一条 model_unavailable，看得出是交付之后断的。
+        返回一份没有交付的结果——执行过和被拒的 SQL 全部记成 explore（交付前检查的探查仍是 probe），
+        降级结果照样写进审计；轨迹末尾记一条 model_unavailable，看得出是交付之后断的。
         """
         trajectory = [
             dict(entry, kind="explore") if entry.get("kind") == "answer" else entry
@@ -231,6 +245,7 @@ class LoopOutcome:
             explored=[dict(entry) for entry in self.executed],
             trajectory=trajectory,
             local_schemas={},
+            flagged=[],
         )
 
 
@@ -274,7 +289,14 @@ class AgentLoop:
 
     def run(self, query: str, prepared: Any, *, access: Any, user_id: str = "") -> LoopOutcome:
         started = time.monotonic()
-        tools = LoopTools(self.pipeline, budget=self.budget, access=access, prepared=prepared)
+        tools = LoopTools(
+            self.pipeline,
+            budget=self.budget,
+            access=access,
+            prepared=prepared,
+            query=query,
+            time_left=lambda: self._remaining(started),
+        )
         graphs = getattr(prepared.retrieval_result, "schema_graphs", {}) or {}
         if not any(getattr(graph, "tables", None) for graph in graphs.values()):
             # 权限收紧到一张表都不剩：不调模型，同流水线按 Schema 不足答复
@@ -356,6 +378,8 @@ class AgentLoop:
             state.trajectory.append({"turn": state.turns + 1, "tool": None, "outcome": "no_handles"})
             return STOP_NO_ANSWER, f"{why}，还没有一条查询成功"
         self._say(state, FINISHING_PROMPT.format(reason=why, handles=state.tools.handle_summary()))
+        # 收尾轮之后没有下一轮可以改：交付前检查照跑，但不退回，发现记在答案步骤上
+        state.tools.finishing = True
         reply = self._call_model(state, (submit,), {"name": SUBMIT}, finishing=True)
         if not any(tool_call.name == SUBMIT for tool_call in reply.tool_calls):
             # 网关不认指定工具（forced_tool_dropped），或者模型不照做：不替模型挑句柄——
@@ -457,15 +481,14 @@ class AgentLoop:
             query=query,
             reason=reason,
             database=database,
-            explored=[
-                {"database": entry["database"], "sql": entry["sql"]}
-                for entry in tools.executed
-                if entry.get("handle") not in delivered_ids
-            ],
-            executed=[{"database": entry["database"], "sql": entry["sql"]} for entry in tools.executed],
+            explored=[_audit_entry(entry) for entry in tools.executed if entry.get("handle") not in delivered_ids],
+            executed=[_audit_entry(entry) for entry in tools.executed],
             denied_tables=list(tools.denied_tables),
             local_schemas={handle.id: tools.local_schema(handle) for handle in delivered},
             no_visible_tables=no_visible_tables,
+            flagged=list(tools.flagged) if delivered else [],
+            refusals=dict(tools.checks.refusals),
+            probe_runs=tools.checks.probe_runs,
         )
         log_event(
             _logger,
@@ -477,6 +500,9 @@ class AgentLoop:
             sql_runs=tools.sql_runs,
             delivered=[handle.id for handle in delivered],
             explored=len(outcome.explored),
+            refusals={name: count for name, count in outcome.refusals.items() if count},
+            probe_runs=outcome.probe_runs,
+            flagged=[item.check for item in outcome.flagged],
         )
         return outcome
 
@@ -569,6 +595,8 @@ class AgentLoop:
             database=handle.database, sql=handle.sql, execution_result=result
         )
         validation: Dict[str, Any] = {}
+        # 交付前检查记下的发现只属于答案步骤（最后交付的那个句柄）
+        flagged = outcome.flagged if index == len(plan_steps) else []
         if pipeline.config.enable_validation:
             # 参数和流水线一致（§4.6 末段）：step_objective 取 purpose，expected_cardinality 取空，
             # 语义自检照旧，两种模式的「已标记」和「静默错误」口径才一样
@@ -594,6 +622,9 @@ class AgentLoop:
                         columns=list(result.columns or []),
                     ),
                 )
+                # 加在校验之后：校验器「自检通过就去掉空结果」那条规则管不到模型坚持交付的发现；
+                # 同一类异常校验器已经记了的，不重复记，探查结果并进它的说明
+                merge_findings(checked.findings, flagged)
                 validation = checked.to_dict()
                 for finding in checked.findings:
                     RESULT_ANOMALIES.inc(anomaly=finding.anomaly.value, severity=finding.severity)
@@ -601,6 +632,13 @@ class AgentLoop:
                     passed=checked.passed,
                     findings=[finding.anomaly.value for finding in checked.findings],
                 )
+        elif flagged:
+            # 软异常校验关着（消融时）也要记，同流水线的回填发现：这是循环自己查到、退回过一次的事实，
+            # 跟着校验一起关掉就又回到了静默
+            findings = [item.to_validation() for item in flagged]
+            validation = ValidationOutcome(passed=True, findings=findings).to_dict()
+            for finding in findings:
+                RESULT_ANOMALIES.inc(anomaly=finding.anomaly.value, severity=finding.severity)
         return StepExecutionLog(
             database=handle.database,
             cot_step=cot_step,
@@ -655,3 +693,11 @@ class AgentLoop:
             ],
         )
         return plan, [step_log]
+
+
+def _audit_entry(entry: Dict[str, Any]) -> Dict[str, str]:
+    """执行记录 → 审计用的 `{"database", "sql"}`；交付前检查的探查保留 `"kind": "probe"`，别的不带 kind。"""
+    audited = {"database": entry["database"], "sql": entry["sql"]}
+    if entry.get("kind"):
+        audited["kind"] = entry["kind"]
+    return audited
