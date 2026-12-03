@@ -86,6 +86,7 @@ class _LoopCase(unittest.TestCase):
     def setUpClass(cls):
         _offline_only()
         cls.pipeline = Text2SQLPipeline(PipelineConfig(mode="loop"))
+        cls.addClassCleanup(cls.pipeline.close)
 
     def script(self, *steps, budget: Optional[LoopBudget] = None, pipeline=None) -> ScriptedToolModel:
         pipeline = pipeline or self.pipeline
