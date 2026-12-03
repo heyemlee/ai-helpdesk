@@ -159,6 +159,7 @@ class RetrievalFilteringTest(unittest.TestCase):
         from ai_sql_agent.pipeline import Text2SQLPipeline
 
         cls.pipeline = Text2SQLPipeline()
+        cls.addClassCleanup(cls.pipeline.close)
 
     def test_restricted_user_sees_only_permitted_database(self):
         result = self.pipeline.run(

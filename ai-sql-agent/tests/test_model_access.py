@@ -935,6 +935,7 @@ class BenchmarkStopsTest(unittest.TestCase):
 
         state = {"runs": 0, "blocked": False}
         runner = BenchmarkRunner(access_check=lambda: BLOCK if state["blocked"] else [])
+        self.addCleanup(runner.pipeline.close)
         real_run = runner.pipeline.run
 
         def run(query, *args, **kwargs):
@@ -1041,6 +1042,7 @@ class BenchmarkStopsTest(unittest.TestCase):
 
         state = {"runs": 0}
         runner = BenchmarkRunner(access_check=lambda: [])
+        self.addCleanup(runner.pipeline.close)
         real_run = runner.pipeline.run
 
         def run(query, *args, **kwargs):

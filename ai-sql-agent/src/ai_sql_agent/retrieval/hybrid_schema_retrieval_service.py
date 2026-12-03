@@ -257,6 +257,11 @@ class HybridSchemaRetrievalService:
             config=config,
         )
 
+    def close(self) -> None:
+        """关掉向量索引的连接（pgvector 后端时有）；关了之后不能再检索。"""
+        if self.vector_index is not None:
+            self.vector_index.close()
+
     def retrieve(
         self,
         query: str,
