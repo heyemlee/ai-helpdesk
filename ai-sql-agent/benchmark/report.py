@@ -13,7 +13,9 @@
 - 顶层：套件、模式、题集、选项、提交号、模型配置（不含 Key 和地址）、轮数、`summary`；
 - `summary`：准确率均值和各轮值、pass^k、分组准确率、静默错误率、成本汇总；
 - `rounds[]`：每一轮一份 `BenchmarkReport.to_dict()`，里面 `items[]` 是逐题结果，
-  每题带 `cost`（`benchmark.cost`）和 `loop_trace`（循环模式的轨迹摘要，流水线为空）。
+  每题带 `cost`（`benchmark.cost`）和 `loop_trace`（循环模式的轨迹摘要，流水线为空）；
+- `golden_replay: true`：只在金标轨迹回放（`run_benchmark --smoke --mode loop`）时有。工具循环按
+  脚本回放、没调模型，分数不代表模型水平，`benchmark.compare` 遇到它拒绝比较。
 
 门禁另有 `gate`（阈值、测得值、逐项判定）和 `holdout`（每轮留出集的逐题结果）。
 """
@@ -177,8 +179,9 @@ def build_run_report(
     smoke: bool = False,
     options: Optional[Mapping[str, Any]] = None,
     extra: Optional[Mapping[str, Any]] = None,
+    golden_replay: bool = False,
 ) -> Dict[str, Any]:
-    """组一份运行报告（格式见模块说明）。"""
+    """组一份运行报告（格式见模块说明）。`golden_replay` 只在为真时写进报告，别的报告格式不变。"""
     payload: Dict[str, Any] = {
         "kind": REPORT_KIND,
         "version": REPORT_VERSION,
@@ -196,6 +199,8 @@ def build_run_report(
         "summary": summarize_rounds(rounds),
         "rounds": [{"round": number, **report.to_dict()} for number, report in enumerate(rounds, 1)],
     }
+    if golden_replay:
+        payload["golden_replay"] = True
     payload.update(extra or {})
     return payload
 
