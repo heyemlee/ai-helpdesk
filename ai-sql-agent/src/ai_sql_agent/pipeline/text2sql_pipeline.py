@@ -1029,45 +1029,13 @@ class Text2SQLPipeline:
             step=step_index,
             database=sql_cot_step.database,
         ) as execution_stage:
-            denied = self._check_table_access(
+            execution_result, denied = self._execute_with_access_check(
                 database=sql_cot_step.database,
                 sql=sql_result.sql,
                 access=access,
+                dialect=step_dialect,
+                execution_stage=execution_stage,
             )
-            if denied:
-                execution_result = MCPExecutionResult(
-                    database=sql_cot_step.database,
-                    sql=sql_result.sql,
-                    success=False,
-                    error=(
-                        f"没有访问权限：{', '.join(denied)}。"
-                        "请联系管理员申请该表的查询权限。"
-                    ),
-                )
-                ACCESS_DENIED.inc(database=sql_cot_step.database)
-                SQL_EXECUTIONS.inc(
-                    database=sql_cot_step.database, status="denied"
-                )
-                execution_stage.set(
-                    success=False,
-                    row_count=0,
-                    denied_tables=denied,
-                    error=execution_result.error,
-                )
-            else:
-                execution_result = self._execute_unless_self_comparison(
-                    execution_request["database"], execution_request["sql"], step_dialect
-                )
-                SQL_EXECUTIONS.inc(
-                    database=sql_cot_step.database,
-                    status="ok" if execution_result.success else "error",
-                )
-                execution_stage.set(
-                    success=execution_result.success,
-                    row_count=execution_result.row_count,
-                    truncated=execution_result.truncated,
-                    error=execution_result.error,
-                )
 
         final_sql = sql_result.sql
         repair_attempts: List[dict] = []
@@ -1272,15 +1240,7 @@ class Text2SQLPipeline:
         只重试一次：这是格式性错误，模型拿到明确提示通常一次就能改对；
         重试更多次的收益远低于延迟与成本。改不对就放行，交给执行与修复回路。
         """
-        available = self._tables_of(cot_step.database)
-        if not available:
-            return sql_result
-
-        foreign = [
-            table
-            for table in sorted(extract_referenced_tables(sql_result.sql))
-            if table not in available
-        ]
+        foreign = self._foreign_tables(cot_step.database, sql_result.sql)
         if not foreign:
             return sql_result
 
@@ -1320,12 +1280,24 @@ class Text2SQLPipeline:
         except ModelCallError:
             return sql_result
 
-        still_foreign = [
+        still_foreign = self._foreign_tables(cot_step.database, retried.sql)
+        return sql_result if still_foreign else retried
+
+    def _foreign_tables(self, database: str, sql: str) -> List[str]:
+        """
+        SQL 引用了、却不在这个库里的表，按名字排序。
+
+        这个库没有业务元数据时判不出来，返回空列表（放行，交给执行器）。流水线的跨库重生成
+        （`_enforce_step_database`）和工具循环的单库检查（`loop_tools`）都按这一条判。
+        """
+        available = self._tables_of(database)
+        if not available:
+            return []
+        return [
             table
-            for table in sorted(extract_referenced_tables(retried.sql))
+            for table in sorted(extract_referenced_tables(sql))
             if table not in available
         ]
-        return sql_result if still_foreign else retried
 
     def _certified_examples(
         self,
@@ -1989,21 +1961,74 @@ class Text2SQLPipeline:
         行数正常、内容全错的结果好：修复带着这句报错重写，修不好用户也看得见。
         首次生成和每一次修复都走这里。
         """
+        error = self._self_comparison_error(sql, dialect)
+        if error:
+            return MCPExecutionResult(database=database, sql=sql, success=False, error=error)
+        return self.mcp_router.execute({"database": database, "sql": sql})
+
+    @staticmethod
+    def _self_comparison_error(sql: str, dialect: str) -> str:
+        """筛选条件里有「字段和它自己比较」时的报错；没有时是空串。工具循环在权限检查之前单独调它。"""
         from ai_sql_agent.generation.self_comparison import find_self_comparisons
 
         found = find_self_comparisons(sql, dialect)
-        if found:
-            return MCPExecutionResult(
+        if not found:
+            return ""
+        return (
+            f"筛选条件把字段和它自己比较：{'；'.join(found)}。这种条件不是按取值筛选——"
+            "IN / = 恒为真，会把整张表查出来；NOT IN / != 恒为假，一行都查不出来——"
+            "所以没有执行。改成用具体取值（字面量）的筛选条件。"
+        )
+
+    def _execute_with_access_check(
+        self,
+        *,
+        database: str,
+        sql: str,
+        access: SchemaAccessFilter,
+        dialect: str,
+        execution_stage,
+    ) -> Tuple[MCPExecutionResult, List[str]]:
+        """
+        权限预判 → 执行（自比较的不执行），记执行指标，结论写进 `execution_stage`。
+
+        返回 `(执行结果, 被拒的表或列)`；没被拒时第二项是空列表。被拒的当成一次失败的执行，
+        不进执行器。流水线的每一步和工具循环的 run_sql 都走这里，所以两边的预判、指标和
+        阶段字段一样；执行器里的授权关卡和只读校验照旧兜底。
+        """
+        denied = self._check_table_access(database=database, sql=sql, access=access)
+        if denied:
+            execution_result = MCPExecutionResult(
                 database=database,
                 sql=sql,
                 success=False,
                 error=(
-                    f"筛选条件把字段和它自己比较：{'；'.join(found)}。这种条件不是按取值筛选——"
-                    "IN / = 恒为真，会把整张表查出来；NOT IN / != 恒为假，一行都查不出来——"
-                    "所以没有执行。改成用具体取值（字面量）的筛选条件。"
+                    f"没有访问权限：{', '.join(denied)}。"
+                    "请联系管理员申请该表的查询权限。"
                 ),
             )
-        return self.mcp_router.execute({"database": database, "sql": sql})
+            ACCESS_DENIED.inc(database=database)
+            SQL_EXECUTIONS.inc(database=database, status="denied")
+            execution_stage.set(
+                success=False,
+                row_count=0,
+                denied_tables=denied,
+                error=execution_result.error,
+            )
+            return execution_result, denied
+
+        execution_result = self._execute_unless_self_comparison(database, sql, dialect)
+        SQL_EXECUTIONS.inc(
+            database=database,
+            status="ok" if execution_result.success else "error",
+        )
+        execution_stage.set(
+            success=execution_result.success,
+            row_count=execution_result.row_count,
+            truncated=execution_result.truncated,
+            error=execution_result.error,
+        )
+        return execution_result, denied
 
     @staticmethod
     def _serialize_step_result(execution_result, step: int = 0) -> _Backfill:
