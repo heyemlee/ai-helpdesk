@@ -11,7 +11,7 @@ from __future__ import annotations
 import os
 import time
 import unittest
-from typing import Any, Dict, List, Optional
+from typing import Any, ClassVar, Dict, List, Optional
 from unittest import mock
 
 from fakes.scripted_tool_model import ScriptedToolModel, broken_call, call, reply
@@ -575,11 +575,14 @@ class FailureTest(_LoopCase):
             return answer()
 
         self.script(cancel_then_answer)
-        with mock.patch.object(
-            self.pipeline, "_execute_with_access_check", wraps=self.pipeline._execute_with_access_check
-        ) as execute:
-            with use_run(run), self.assertRaises(RunCancelled):
-                self.pipeline.run(SUPPLIER_QUERY)
+        with (
+            mock.patch.object(
+                self.pipeline, "_execute_with_access_check", wraps=self.pipeline._execute_with_access_check
+            ) as execute,
+            use_run(run),
+            self.assertRaises(RunCancelled),
+        ):
+            self.pipeline.run(SUPPLIER_QUERY)
         execute.assert_not_called()
 
     def test_every_turn_and_every_sql_run_is_its_own_stage(self):
@@ -665,7 +668,7 @@ class WiringTest(unittest.TestCase):
 
 
 class AuditKindTest(unittest.TestCase):
-    SQLS = [
+    SQLS: ClassVar[List[Dict[str, str]]] = [
         {"database": "pm_db", "sql": "SELECT 1", "kind": "answer"},
         {"database": "erp_db", "sql": "SELECT 2", "kind": "explore"},
         {"database": "erp_db", "sql": "SELECT 3", "kind": "probe"},
