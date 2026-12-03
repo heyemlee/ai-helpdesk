@@ -1,13 +1,73 @@
 {
-  "run_id": "234e32cff5c5483b96e1a941cc2464a7",
+  "run_id": "ee88925185654f2aa0a00f1bd21f0c3e",
   "response": {
-    "trace_id": "eb9bae566ffc4b6b",
+    "evidence": [
+      {
+        "evidence_id": "ev_223065b35557308426858a1d3f07dfee6276b1f624f0355d3a41b476e029ffde",
+        "entity": {
+          "kind": "query_row",
+          "query_hash": "8a04141349ae6436fb1fbe8d395197403696db8a1ae5bb89ba6f357aa2be81c2",
+          "row_index": 0
+        },
+        "field": "supplier_name",
+        "value": "东顺五金",
+        "unit": null,
+        "as_of": "2026-12-03T18:37:55.709Z",
+        "as_of_source": "query_time",
+        "database": "erp_db",
+        "step_index": 0,
+        "row_index": 0,
+        "query_hash": "8a04141349ae6436fb1fbe8d395197403696db8a1ae5bb89ba6f357aa2be81c2",
+        "source_records": [],
+        "issues": []
+      },
+      {
+        "evidence_id": "ev_731dc95df3a5bc08cfc43a10209dcacbde78c80c5491c0f45daa14a7692be85e",
+        "entity": {
+          "kind": "query_row",
+          "query_hash": "8a04141349ae6436fb1fbe8d395197403696db8a1ae5bb89ba6f357aa2be81c2",
+          "row_index": 1
+        },
+        "field": "supplier_name",
+        "value": "杰森石英石",
+        "unit": null,
+        "as_of": "2026-12-03T18:37:55.709Z",
+        "as_of_source": "query_time",
+        "database": "erp_db",
+        "step_index": 0,
+        "row_index": 1,
+        "query_hash": "8a04141349ae6436fb1fbe8d395197403696db8a1ae5bb89ba6f357aa2be81c2",
+        "source_records": [],
+        "issues": []
+      },
+      {
+        "evidence_id": "ev_f3c04b0ab72050d6530f677dfa45ef5b1c70ce429eb34a6e2f3e2486aeb4003b",
+        "entity": {
+          "kind": "query_row",
+          "query_hash": "8a04141349ae6436fb1fbe8d395197403696db8a1ae5bb89ba6f357aa2be81c2",
+          "row_index": 2
+        },
+        "field": "supplier_name",
+        "value": "广辉玻璃",
+        "unit": null,
+        "as_of": "2026-12-03T18:37:55.709Z",
+        "as_of_source": "query_time",
+        "database": "erp_db",
+        "step_index": 0,
+        "row_index": 2,
+        "query_hash": "8a04141349ae6436fb1fbe8d395197403696db8a1ae5bb89ba6f357aa2be81c2",
+        "source_records": [],
+        "issues": []
+      }
+    ],
+    "observed_at": "2026-12-03T18:37:55.709000+00:00",
+    "trace_id": "658288ba12934f8d",
     "degraded": false,
     "degrade_reason": "",
     "route": "database_query",
     "confidence": 0.9,
     "reason": "问题包含查询、统计、筛选或指标计算意图",
-    "answer": "已完成数据库查询。查询结果：[{\"database\": \"erp_db\", \"sql\": \"SELECT supplier_name\\nFROM supplier\\nWHERE on_time_rate < 0.9;\", \"success\": true, \"columns\": [\"supplier_name\"], \"rows\": [{\"supplier_name\": \"东顺五金\"}, {\"supplier_name\": \"杰森石英石\"}, {\"supplier_name\": \"广辉玻璃\"}], \"row_count\": 3, \"error\": null, \"truncated\": false, \"row_limit\": 1000, \"as_of\": \"2026-11-05T21:31:21.791Z\", \"as_of_source\": \"query_time\"}]",
+    "answer": "已完成数据库查询。查询结果：[{\"database\": \"erp_db\", \"sql\": \"SELECT supplier_name\\nFROM supplier\\nWHERE on_time_rate < 0.9;\", \"success\": true, \"columns\": [\"supplier_name\"], \"rows\": [{\"supplier_name\": \"东顺五金\"}, {\"supplier_name\": \"杰森石英石\"}, {\"supplier_name\": \"广辉玻璃\"}], \"row_count\": 3, \"error\": null, \"truncated\": false, \"row_limit\": 1000, \"as_of\": \"2026-12-03T18:37:55.709Z\", \"as_of_source\": \"query_time\"}]",
     "queried_database": true,
     "selected_databases": [
       "erp_db",
@@ -37,9 +97,22 @@
         "repair_attempts": [],
         "risk_findings": [],
         "row_limit": 1000,
-        "as_of": "2026-11-05T21:31:21.791Z",
+        "observed_at": "2026-12-03T18:37:55.709Z",
+        "as_of": "2026-12-03T18:37:55.709Z",
         "as_of_source": "query_time",
         "column_units": {},
+        "column_metadata": {
+          "supplier_name": {
+            "database": "erp_db",
+            "table": "supplier",
+            "column": "supplier_name",
+            "description": "供应商名称。",
+            "semantic_role": "output_dimension",
+            "output_field": "supplier_name",
+            "schema_revision": "31aca806d5e2aca0f7980e61575b04712245309573648e6a501c2ed7cfa521a7",
+            "query_hash": "8a04141349ae6436fb1fbe8d395197403696db8a1ae5bb89ba6f357aa2be81c2"
+          }
+        },
         "source_records": []
       }
     ],
@@ -66,9 +139,22 @@
         "repair_attempts": [],
         "risk_findings": [],
         "row_limit": 1000,
-        "as_of": "2026-11-05T21:31:21.791Z",
+        "observed_at": "2026-12-03T18:37:55.709Z",
+        "as_of": "2026-12-03T18:37:55.709Z",
         "as_of_source": "query_time",
         "column_units": {},
+        "column_metadata": {
+          "supplier_name": {
+            "database": "erp_db",
+            "table": "supplier",
+            "column": "supplier_name",
+            "description": "供应商名称。",
+            "semantic_role": "output_dimension",
+            "output_field": "supplier_name",
+            "schema_revision": "31aca806d5e2aca0f7980e61575b04712245309573648e6a501c2ed7cfa521a7",
+            "query_hash": "8a04141349ae6436fb1fbe8d395197403696db8a1ae5bb89ba6f357aa2be81c2"
+          }
+        },
         "source_records": []
       }
     ],
@@ -78,7 +164,7 @@
     "failed_steps": 0,
     "repaired_steps": 0,
     "result_truncated": false,
-    "as_of": "2026-11-05T21:31:21.791Z",
+    "as_of": "2026-12-03T18:37:55.709000+00:00",
     "as_of_source": "query_time",
     "currency": null
   }

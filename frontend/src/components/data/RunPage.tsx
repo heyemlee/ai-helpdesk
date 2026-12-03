@@ -7,11 +7,13 @@ import { setAskDraft } from '@/lib/sql/askDraft'
 import { sourceLabel } from '@/lib/sql/catalog'
 import { formatCount, formatDateTime, formatDuration } from '@/lib/sql/format'
 import { closedSet, stageLabel } from '@/lib/sql/labels'
+import { isLoopEvent, loopEnding, type LoopFinished } from '@/lib/sql/loopEvents'
 import { buildTimeline, numberAttr, rowDuration, rowStatus, runDuration, stringAttr, type TimelineRow } from '@/lib/sql/runTimeline'
 import { href } from '@/lib/route'
 import type { Key } from '@/i18n/catalog'
 import { Icon } from '../Icon'
 import { Chip, StateBlock, type Tone } from '../ui'
+import { LoopFinishedLine, LoopToolCard } from './LoopEvents'
 import { ServerText, SqlCode, SqlErrorBlock } from './shared'
 
 const RUN_TONES: Record<string, Tone> = {
@@ -120,6 +122,7 @@ function RunSummary({ run }: { run: RunRecord }) {
             <dd>{self ? t('sq.run.asker.self') : t('sq.run.asker.other', { caller: run.caller ?? '—', user: run.user_id ?? '—' })}</dd></div>
         )}
         <div className="kv"><dt>{t('sq.run.entry')}</dt><dd>{closedSet('sq.run.entry', run.entry, t)}</dd></div>
+        {outcome.mode && <div className="kv"><dt>{t('sq.mode.label')}</dt><dd>{closedSet('sq.mode', outcome.mode, t)}</dd></div>}
         {run.created_at && <div className="kv"><dt>{t('sq.run.started')}</dt><dd>{formatDateTime(run.created_at, lang)}</dd></div>}
         {took !== null && <div className="kv"><dt>{t('sq.run.duration')}</dt><dd>{formatDuration(took)}</dd></div>}
         {run.usage && (
@@ -155,12 +158,14 @@ function Timeline({ events, loading, error, live, onRetry }: {
   if (loading) return <StateBlock busy title={t('sq.run.loading')} />
   if (error) return <SqlErrorBlock error={error} title={t('sq.run.loadFailed')} onRetry={onRetry} />
   const timeline = buildTimeline(events)
+  // 工具循环的结局：哪些句柄交付了。执行 SQL 的卡片据此标"答案"或"探索"
+  const ending = loopEnding(events)
   return (
     <section className="sq-stack">
       <h3 className="sq-section-title">{t('sq.run.timeline')}</h3>
       {timeline.rows.length ? (
         <ol className="sq-timeline">
-          {timeline.rows.map((row) => <TimelineStep key={row.key} row={row} live={live} />)}
+          {timeline.rows.map((row) => <TimelineStep key={row.key} row={row} live={live} ending={ending} />)}
           {timeline.cancelRequested && (
             <li className="sq-timeline-row"><div className="sq-timeline-head">
               <strong>{t('sq.run.cancelRequested')}</strong>
@@ -173,8 +178,16 @@ function Timeline({ events, loading, error, live, onRetry }: {
   )
 }
 
-function TimelineStep({ row, live }: { row: TimelineRow; live: boolean }) {
+function TimelineStep({ row, live, ending }: { row: TimelineRow; live: boolean; ending: LoopFinished | null }) {
   const { t } = useT()
+  // 工具循环的事件不在任何阶段里（工具调用的阶段先结束，才发 loop.tool）：自成一行，只画卡片
+  if (!row.started && !row.finished && row.events.length > 0 && row.events.every(isLoopEvent)) {
+    return (
+      <li className="sq-timeline-row sq-loop-row">
+        {row.events.map((event) => <TimelineEvent key={event.seq} event={event} ending={ending} />)}
+      </li>
+    )
+  }
   const status = rowStatus(row, live)
   const duration = rowDuration(row)
   const fields = row.finished?.attrs.fields
@@ -194,7 +207,7 @@ function TimelineStep({ row, live }: { row: TimelineRow; live: boolean }) {
         {status && <Chip tone={STEP_TONES[status] ?? 'neutral'}>{closedSet('sq.run.step', status, t)}</Chip>}
       </div>
       {error && <ServerText text={error} />}
-      {row.events.map((event) => <TimelineEvent key={event.seq} event={event} />)}
+      {row.events.map((event) => <TimelineEvent key={event.seq} event={event} ending={ending} />)}
       {Object.keys(details).length > 0 && (
         <details className="raw">
           <summary>{t('sq.run.details')}</summary>
@@ -205,13 +218,15 @@ function TimelineStep({ row, live }: { row: TimelineRow; live: boolean }) {
   )
 }
 
-function TimelineEvent({ event }: { event: RunEvent }) {
+function TimelineEvent({ event, ending }: { event: RunEvent; ending: LoopFinished | null }) {
   const { t, lang } = useT()
   const catalog = useSqlCatalog().data
   const attrs = event.attrs
   const dropped = Array.isArray(attrs._dropped) ? (attrs._dropped as string[]) : []
   const droppedNote = dropped.length > 0 && <p className="field-hint">{t('sq.run.dropped', { fields: dropped.join(', ') })}</p>
 
+  if (event.type === 'loop.tool') return <LoopToolCard event={event} ending={ending} />
+  if (event.type === 'loop.finished') return <LoopFinishedLine event={event} />
   if (event.type === 'tool.sql') {
     const database = stringAttr(attrs, 'database')
     const status = stringAttr(attrs, 'status') || 'ok'

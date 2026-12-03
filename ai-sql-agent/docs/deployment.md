@@ -428,6 +428,10 @@ in-project with no external dependency:
 | `ai_sql_run_cancellations_total{reason}` | counter | Cancel requests: `api`, `client_disconnected`, `deadline`, `shutdown` |
 | `ai_sql_run_cancel_latency_seconds{reason}` | histogram | From a cancel request to the run actually stopping, i.e. how coarse the checkpoints really are |
 | `ai_sql_run_events_dropped_total` | counter | Events that could not be stored. The queries themselves are unaffected |
+| `ai_sql_loop_turns` | histogram | Tool loop only: model turns per query (0 = no visible table, no model call) |
+| `ai_sql_loop_runs_total{stop}` | counter | Tool loop only: finished loops by stop reason (`submitted`, `forced_submit`, `no_answer`, `model_unavailable`) |
+| `ai_sql_loop_refusals_total{check}` | counter | Tool loop only: submissions refused by a delivery check (`result_truncated`, `empty_result`, `aggregation_unrequested`, `join_fanout`) |
+| `ai_sql_loop_probes_total` | counter | Tool loop only: probe queries run by the delivery checks |
 
 Useful PromQL:
 

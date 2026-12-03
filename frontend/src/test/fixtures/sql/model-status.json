@@ -3,6 +3,7 @@
   "reason": "",
   "source": "server",
   "provider": "openai",
+  "api_mode": "chat",
   "chat_model": "gpt-5.6-luna",
   "coder_model": "gpt-5.6-luna",
   "key_configured": false,

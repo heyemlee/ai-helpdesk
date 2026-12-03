@@ -5,7 +5,7 @@ import type {
   ProfileRequest, QueryResponse,
 } from './generated'
 import type {
-  CancelResult, Catalog, CatalogTable, FeedbackStats, Readiness, RowsPage, RunEventsPage, RunRecord,
+  CancelResult, Catalog, CatalogTable, FeedbackStats, QueryMode, Readiness, RowsPage, RunEventsPage, RunRecord,
   SchemaStatus, TableProfile, WhoAmI,
 } from './types'
 import type {
@@ -136,7 +136,9 @@ export const sqlApi = {
    * 同步问答（流式没开、或者流打不开时的退路）。run_id 在响应头 X-Run-Id 里——走 A2A 流时它是 taskId，
    * 两条路拿到的是同一个东西，都能链到 #/data/runs/<run_id>。
    */
-  query: async (body: { query: string; user_id: string; session_id: string; enable_long_term?: boolean },
+  query: async (body: { query: string; user_id: string; session_id: string; enable_long_term?: boolean;
+    /** 这一次的查询模式。只有服务端认这个身份（identity.can_choose_mode）时才算数，别的身份带了也不理 */
+    mode?: QueryMode },
     signal?: AbortSignal): Promise<{ response: QueryResponse; runId: string }> => {
     let runId = ''
     const response = await request<QueryResponse>('POST', '/query', {

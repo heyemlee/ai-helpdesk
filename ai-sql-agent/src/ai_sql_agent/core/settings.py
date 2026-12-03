@@ -408,6 +408,14 @@ class SqlAgentSettings(BaseSettings):
     所以必须大于 10，否则每次都直接收尾、一条 SQL 也跑不了。
     """
 
+    agent_mode_callers: str = ""
+    """
+    哪些调用方能按请求切查询模式（`/query` 的 `mode` 字段，设计稿 §5.3 灰度）：逗号分隔的 caller 名
+    （API Key 里的 caller，比如控制台的 `console`）。默认空 = 谁都不能切，请求里的 `mode` 一律不理，
+    照上面的 `agent_mode` 跑。名单里的还得是管理员 Key、不能是匿名（没开鉴权时每个请求都是匿名管理员）。
+    A2A 入口从来不看 `mode`。规则在 `ai_sql_agent.api.query_mode`。
+    """
+
     # ---- SQL 执行治理 ----
     max_rows: int = Field(default=1000, ge=1)
     """

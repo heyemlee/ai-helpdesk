@@ -1992,12 +1992,14 @@ class CatalogApiTest(unittest.TestCase):
         self.assertEqual(self.client.get("/whoami").status_code, 401)
 
         body = self.client.get("/whoami", headers=self._key("buyer-key")).json()
+        # can_choose_mode：这个身份能不能按请求切模式（流水线 / 循环），细则在 test_loop_observability
         self.assertEqual(
             body["identity"],
             {"user_id": "buyer", "caller": "buyer", "is_admin": False,
-             "can_impersonate": False, "anonymous": False},
+             "can_impersonate": False, "anonymous": False, "can_choose_mode": False},
         )
         self.assertEqual(body["service"]["auth_mode"], "api_key")
+        self.assertIn(body["service"]["agent_mode"], ("pipeline", "loop"))
         self.assertIn("streaming", body["service"])
         self.assertEqual(body["service"]["preview"]["max_cell_chars"], MAX_CELL_CHARS)
         # 与 /catalog 里带的是同一份

@@ -2,11 +2,11 @@
   "user_id": "console",
   "items": [
     {
-      "trace_id": "71bda3ac95a94080",
-      "created_at": "2026-11-05T21:31:21.803863+00:00",
+      "trace_id": "6a4a4766903245f7",
+      "created_at": "2026-12-03T18:37:55.722017+00:00",
       "query": "List the sales orders signed this year",
       "session_id": "s-fixture",
-      "run_id": "a0c9ee5033f04215986629f1febc5516",
+      "run_id": "63e7ea92a8cc49cf917a8720041ac86f",
       "route": "database_query",
       "databases": [
         "erp_db"
@@ -30,16 +30,16 @@
       "failed_steps": 0,
       "repaired_steps": 0,
       "status_code": 200,
-      "duration_ms": 11.84,
+      "duration_ms": 12.62,
       "total_tokens": 0,
       "error": null
     },
     {
-      "trace_id": "eb9bae566ffc4b6b",
-      "created_at": "2026-11-05T21:31:21.777357+00:00",
+      "trace_id": "658288ba12934f8d",
+      "created_at": "2026-12-03T18:37:55.693630+00:00",
       "query": "查询准时率低于0.9的供应商名称",
       "session_id": "s-fixture",
-      "run_id": "234e32cff5c5483b96e1a941cc2464a7",
+      "run_id": "ee88925185654f2aa0a00f1bd21f0c3e",
       "route": "database_query",
       "databases": [
         "erp_db",
@@ -69,7 +69,7 @@
       "failed_steps": 0,
       "repaired_steps": 0,
       "status_code": 200,
-      "duration_ms": 17.49,
+      "duration_ms": 20.04,
       "total_tokens": 0,
       "error": null
     }

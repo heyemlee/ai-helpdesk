@@ -3,7 +3,7 @@ from __future__ import annotations
 import time
 from typing import Dict
 
-from ai_sql_agent.core.run_context import cancel_token
+from ai_sql_agent.core.run_context import cancel_token, current_sql_kind
 from ai_sql_agent.core.run_context import emit as emit_run_event
 
 from .objects import MCPExecutionRequest, MCPExecutionResult
@@ -57,8 +57,7 @@ class MCPRouter:
             status = "cancelled"
         else:
             status = "error"
-        emit_run_event(
-            "tool.sql",
+        attrs = dict(
             database=request.database,
             status=status,
             row_count=result.row_count,
@@ -67,4 +66,9 @@ class MCPRouter:
             sql=request.sql,
             error=result.error,
         )
+        # 工具循环里多带来路（run_sql / probe）；流水线不设，事件一字不变
+        kind = current_sql_kind()
+        if kind:
+            attrs["kind"] = kind
+        emit_run_event("tool.sql", **attrs)
         return result

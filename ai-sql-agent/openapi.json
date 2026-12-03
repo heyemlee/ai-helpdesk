@@ -486,6 +486,22 @@
             "title": "Enable Long Term",
             "type": "boolean"
           },
+          "mode": {
+            "anyOf": [
+              {
+                "enum": [
+                  "pipeline",
+                  "loop"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "这一次的查询模式：pipeline（流水线）或 loop（工具循环，试用）。只对 AI_SQL_AGENT_MODE_CALLERS 里的管理员 Key（控制台）生效；别的调用方带了也不理，照服务端默认（AI_SQL_AGENT_MODE）跑。实际跑的模式在运行记录的 outcome.mode 里（GET /runs/{run_id}），不在响应体里。",
+            "title": "Mode"
+          },
           "query": {
             "minLength": 1,
             "title": "Query",

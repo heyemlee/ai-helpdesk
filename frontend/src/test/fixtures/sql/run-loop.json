@@ -1,0 +1,35 @@
+{
+  "run_id": "9c177ee7de804aafa07a2a1d0560f97f",
+  "trace_id": "f37a8ed758254ed0",
+  "entry": "http_query",
+  "caller": "console",
+  "user_id": "console",
+  "session_id": "s-fixture-loop",
+  "query": "超出预算的项目，各自已到货的采购总金额是多少",
+  "status": "completed",
+  "cancel_reason": null,
+  "error": null,
+  "created_at": "2026-12-03T18:37:55.746Z",
+  "updated_at": "2026-12-03T18:37:55.782Z",
+  "finished_at": "2026-12-03T18:37:55.782Z",
+  "last_seq": 44,
+  "usage": {
+    "calls": 0,
+    "prompt_tokens": 0,
+    "completion_tokens": 0,
+    "total_tokens": 0,
+    "by_component": {}
+  },
+  "outcome": {
+    "route": "database_query",
+    "mode": "loop",
+    "degraded": false,
+    "degrade_reason": "",
+    "execution_status": "success",
+    "steps": 2,
+    "failed_steps": 0,
+    "repaired_steps": 0,
+    "has_risk": false
+  },
+  "persisted": true
+}
