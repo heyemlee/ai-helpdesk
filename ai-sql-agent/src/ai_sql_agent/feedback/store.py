@@ -8,6 +8,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Iterator, List, Protocol
 
+from ai_sql_agent.audit.objects import is_answer_sql
 from ai_sql_agent.core import get_logger, get_settings, log_event
 
 from .objects import CertifiedQuery, FeedbackRecord, FeedbackStats, Verdict
@@ -328,11 +329,14 @@ def _row_to_dict(row: dict) -> dict:
 
 
 def _to_certified(rows: List[dict]) -> List[CertifiedQuery]:
-    """把反馈行摊平成「一步一条」的认证查询。"""
+    """
+    把反馈行摊平成「一步一条」的认证查询。工具循环的探索和探查（`kind` 是 explore / probe）
+    不是答案步骤，不当范例；`/feedback` 存的时候已经滤掉了，这里再挡一次旧数据和别的写入方。
+    """
     certified: List[CertifiedQuery] = []
     for row in rows:
         for step in row.get("sqls") or []:
-            if not isinstance(step, dict):
+            if not is_answer_sql(step):
                 continue
             database = str(step.get("database") or "")
             sql = str(step.get("sql") or "")
