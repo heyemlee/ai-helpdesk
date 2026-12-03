@@ -4,11 +4,13 @@
     "caller": "console",
     "is_admin": true,
     "can_impersonate": false,
-    "anonymous": false
+    "anonymous": false,
+    "can_choose_mode": false
   },
   "service": {
     "version": "1.0.0",
     "auth_mode": "api_key",
+    "agent_mode": "pipeline",
     "feedback_enabled": true,
     "streaming": true,
     "catalog_enabled": true,

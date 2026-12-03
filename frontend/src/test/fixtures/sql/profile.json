@@ -210,7 +210,7 @@
     }
   ],
   "skipped": [],
-  "as_of": "2026-11-05T21:31:21.765Z",
+  "as_of": "2026-12-03T18:37:55.682Z",
   "as_of_source": "query_time",
   "dialect": "sqlite",
   "sql": [
@@ -221,5 +221,5 @@
     "SELECT CASE WHEN TYPEOF(\"sales_order\".\"job_no\") IN ('text', 'blob') THEN SUBSTR(\"sales_order\".\"job_no\", 1, 121) ELSE \"sales_order\".\"job_no\" END AS \"v\", COUNT(*) AS \"n\", COUNT(*) OVER () AS \"k\" FROM \"sales_order\" WHERE (\"sales_order\".\"job_no\" IS NOT NULL AND CAST(\"sales_order\".\"job_no\" AS TEXT) <> '') GROUP BY \"sales_order\".\"job_no\" ORDER BY COUNT(*) DESC, \"sales_order\".\"job_no\" ASC LIMIT ?",
     "SELECT SUBSTR(CAST(\"sales_order\".\"sign_date\" AS TEXT), 1, 7) AS \"v\", COUNT(*) AS \"n\" FROM \"sales_order\" WHERE (\"sales_order\".\"sign_date\" IS NOT NULL AND CAST(\"sales_order\".\"sign_date\" AS TEXT) <> '') GROUP BY SUBSTR(CAST(\"sales_order\".\"sign_date\" AS TEXT), 1, 7) ORDER BY SUBSTR(CAST(\"sales_order\".\"sign_date\" AS TEXT), 1, 7) ASC LIMIT ?"
   ],
-  "trace_id": "f568f40155e940ac"
+  "trace_id": "345fe51c22c64fe6"
 }

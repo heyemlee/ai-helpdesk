@@ -45,7 +45,7 @@ from ai_sql_agent.execution.objects import MCPExecutionResult
 from ai_sql_agent.execution.dialects import get_dialect
 
 from . import backfill_use, provenance
-from .agent_loop import AgentLoop, LoopBudget, LoopModelUnavailable, LoopOutcome
+from .agent_loop import AgentLoop, LoopBudget, LoopModelUnavailable, LoopOutcome, report_finished
 from ai_sql_agent.retrieval.access import ALLOW_ALL, SchemaAccessFilter
 from ai_sql_agent.retrieval.hierarchical_service import (
     DatabaseSource,
@@ -437,6 +437,7 @@ class Text2SQLPipeline:
         access: Optional[SchemaAccessFilter] = None,
         user_id: str = "",
         history_queries: Optional[List[str]] = None,
+        mode: Optional[str] = None,
     ) -> PipelineResult:
         """
         执行完整 Text2SQL 流程。
@@ -445,6 +446,10 @@ class Text2SQLPipeline:
         执行阶段再按引用表校验一次（详见 _check_table_access）。
 
         history_queries 为同会话的历史问题，供代词消解使用。
+
+        mode 是这一次用的查询模式（pipeline / loop），None 用 `config.mode`。按请求切换（§5.3 灰度）
+        只经这个参数一路传到 `_run`，不改共用的 `config`：并发的请求共用同一个流水线对象。
+        谁能切由入口定（`api.query_mode`），这里不看身份。
         """
         # HTTP 入口已经用 use_trace_id() 建好了用量上下文，这里不会重复建；
         # 当库直接调用（benchmark、脚本）时补上，否则 usage 汇总恒为 0。
@@ -465,6 +470,7 @@ class Text2SQLPipeline:
                 access=access,
                 user_id=user_id,
                 history_queries=history_queries,
+                mode=mode,
             )
 
     def _run(
@@ -475,6 +481,7 @@ class Text2SQLPipeline:
         access: Optional[SchemaAccessFilter] = None,
         user_id: str = "",
         history_queries: Optional[List[str]] = None,
+        mode: Optional[str] = None,
     ) -> PipelineResult:
         """
         `run()` 的实现体，用量上下文由 `run()` 负责。
@@ -485,8 +492,14 @@ class Text2SQLPipeline:
 
         `mode="loop"` 时「规划 + 逐步」换成工具循环（设计稿 sql-agent-loop.md §5.1），准备、
         收尾和降级出口不变；循环里模型不可用同样走 `_degrade`，失败阶段记 `agent_loop`，
-        循环里已经执行过、被拒的 SQL 照样进降级结果和审计（explore）。
+        循环里已经执行过、被拒的 SQL 照样进降级结果和审计（explore）。循环结束时报一次
+        `loop.finished`（`report_finished`），停止原因照实：交付之后才断的也报 model_unavailable。
+
+        结果（降级的也算）的 `mode` 是这一次实际跑的模式。
         """
+        mode = mode or self.config.mode
+        if mode not in PIPELINE_MODES:
+            raise ValueError(f"不认识的查询模式 {mode!r}：只有 {' / '.join(PIPELINE_MODES)}")
         access = access or ALLOW_ALL
         prepared = self._prepare(
             query,
@@ -497,7 +510,7 @@ class Text2SQLPipeline:
         )
         loop_outcome = None
         try:
-            if self.config.mode == "loop":
+            if mode == "loop":
                 try:
                     loop_outcome = self.agent_loop.run(
                         query, prepared, access=access, user_id=user_id
@@ -505,6 +518,7 @@ class Text2SQLPipeline:
                     cot_result, step_logs = self.agent_loop.to_pipeline(loop_outcome)
                 except LoopModelUnavailable as unavailable:
                     # 循环中途：到出错为止执行过、被拒的 SQL 跟着异常带出来
+                    report_finished(unavailable.outcome)
                     raise _ModelUnavailable(
                         AGENT_LOOP_COMPONENT, unavailable.error, loop=unavailable.outcome
                     ) from unavailable.error
@@ -517,7 +531,10 @@ class Text2SQLPipeline:
                         if loop_outcome is not None
                         else None
                     )
+                    if partial is not None:
+                        report_finished(partial)
                     raise _ModelUnavailable(AGENT_LOOP_COMPONENT, exc, loop=partial) from exc
+                report_finished(loop_outcome)
             else:
                 cot_result = self._plan(prepared)
                 step_logs = self._run_steps(
@@ -536,7 +553,7 @@ class Text2SQLPipeline:
                 executed=unavailable.executed,
                 denied_tables=unavailable.denied_tables,
             )
-            degraded.mode = self.config.mode
+            degraded.mode = mode
             if unavailable.loop is not None:
                 # 工具循环里已经执行过的 SQL（读过业务数据，或者被权限拒掉）照样进审计，记成 explore；
                 # 重放出来的步骤仍是 answer（见 `summarize_result`）

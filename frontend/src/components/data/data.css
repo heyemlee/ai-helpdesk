@@ -52,6 +52,18 @@
 .sq-event { display: grid; gap: 6px; padding-left: 12px; border-left: 2px solid var(--color-border-subtle); }
 .sq-event-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 12px; color: var(--color-text-secondary); }
 
+/* 工具循环：每次工具调用一张卡片，循环结束一行总结 */
+.sq-loop-row { gap: 6px; }
+.sq-loop-card { gap: 4px; border-left-color: var(--color-border); }
+.sq-loop-tool { color: var(--color-text); font-size: 13px; }
+.sq-loop-line { font-size: 12.5px; line-height: 1.6; overflow-wrap: anywhere; }
+.sq-loop-sql > summary { width: fit-content; cursor: pointer; font-size: 12px; color: var(--color-text-secondary); }
+.sq-loop-sql[open] > summary { margin-bottom: 6px; }
+.sq-loop-refusal { display: grid; gap: 4px; font-size: 12.5px; }
+.sq-loop-probes { display: grid; gap: 2px; font-size: 12px; }
+.sq-loop-list { display: grid; gap: 2px; margin: 0; padding-left: 18px; }
+.sq-loop-summary { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 13px; }
+
 .btn.btn-sm { min-height: 28px; padding: 0 8px; font-size: 12px; gap: 4px; }
 
 /* ── 配色：从 SQL Agent 旧控制台原样搬来的两组（校验过色弱可辨），顺序就是分配顺序 ──────────────

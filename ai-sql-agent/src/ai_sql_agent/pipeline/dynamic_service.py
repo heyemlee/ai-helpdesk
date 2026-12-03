@@ -85,7 +85,12 @@ class DynamicSqlAgentService:
         enable_long_term: bool = False,
         long_term_top_k: Optional[int] = None,
         access=None,
+        mode: Optional[str] = None,
     ) -> RoutedSqlAgentResult:
+        """
+        mode：这一次的查询模式（pipeline / loop），None 用服务端默认。只有 `/query` 在调用方
+        可以切的时候传（`api.query_mode`）；A2A 不传。走数据问答、不查库时用不上。
+        """
         with stage(
             "memory_context",
             _logger,
@@ -122,6 +127,7 @@ class DynamicSqlAgentService:
                 context=context,
                 assistant_metadata={"route_decision": decision.to_dict()},
                 access=access,
+                **({"mode": mode} if mode is not None else {}),
             )
             return RoutedSqlAgentResult(
                 decision=decision,

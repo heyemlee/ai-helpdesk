@@ -107,6 +107,8 @@ export interface ProfileRequest {
 /** 自然语言查询请求。 */
 export interface QueryRequest {
   enable_long_term?: boolean
+  /** 这一次的查询模式：pipeline（流水线）或 loop（工具循环，试用）。只对 AI_SQL_AGENT_MODE_CALLERS 里的管理员 Key（控制台）生效；别的调用方带了也不理，照服务端默认（AI_SQL_AGENT_MODE）跑。实际跑的模式在运行记录的 outcome.mode 里（GET /ru... */
+  mode?: "pipeline" | "loop" | null
   query: string
   session_id: string
   user_id: string

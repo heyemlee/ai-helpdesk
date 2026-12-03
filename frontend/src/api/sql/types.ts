@@ -19,11 +19,21 @@ export interface Identity {
   is_admin: boolean
   can_impersonate: boolean
   anonymous: boolean
+  /**
+   * 这个身份能不能按请求切查询模式（POST /query 的 mode）：服务端名单 AI_SQL_AGENT_MODE_CALLERS 里的管理员 Key。
+   * 没有这一项的是不支持切换的旧版本服务
+   */
+  can_choose_mode?: boolean
 }
+
+/** 查询模式：流水线（默认）或工具循环（试用） */
+export type QueryMode = 'pipeline' | 'loop'
 
 export interface ServiceInfo {
   version: string
   auth_mode: string
+  /** 服务端默认的查询模式：请求不带 mode（或者带了不算数）时跑的那个 */
+  agent_mode?: QueryMode | string
   feedback_enabled: boolean
   streaming: boolean
   catalog_enabled: boolean
@@ -224,6 +234,8 @@ export interface RunRecord {
   usage?: RunUsage
   outcome?: {
     route?: string
+    /** 这一次实际跑的查询模式；没查库（对话问答）时是 null */
+    mode?: QueryMode | string | null
     degraded?: boolean
     degrade_reason?: string
     execution_status?: string
@@ -237,6 +249,8 @@ export interface RunRecord {
 export type RunEventType =
   | 'run.started' | 'run.finished' | 'run.cancel_requested'
   | 'stage.started' | 'stage.finished' | 'model.call' | 'tool.sql'
+  /** 工具循环：每次工具调用一条、循环结束一条（字段见 lib/sql/loopEvents.ts） */
+  | 'loop.tool' | 'loop.finished'
 
 export interface RunEvent {
   run_id: string

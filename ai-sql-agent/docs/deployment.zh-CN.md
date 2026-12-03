@@ -377,6 +377,10 @@ Pipeline 与 Schema 索引在进程内共享，多 worker 会各建一份。
 | `ai_sql_run_cancellations_total{reason}` | counter | 取消请求：`api`、`client_disconnected`、`deadline`、`shutdown` |
 | `ai_sql_run_cancel_latency_seconds{reason}` | histogram | 从收到取消到真正停下的耗时，即检查点的实际粒度 |
 | `ai_sql_run_events_dropped_total` | counter | 没能落库的事件数，查询本身不受影响 |
+| `ai_sql_loop_turns` | histogram | 只有工具循环：每次查询调了几次模型（0 = 没有能看的表，没调模型） |
+| `ai_sql_loop_runs_total{stop}` | counter | 只有工具循环：循环结束的次数，按停止原因（`submitted` / `forced_submit` / `no_answer` / `model_unavailable`） |
+| `ai_sql_loop_refusals_total{check}` | counter | 只有工具循环：交付前检查退回的次数，按检查名（`result_truncated` / `empty_result` / `aggregation_unrequested` / `join_fanout`） |
+| `ai_sql_loop_probes_total` | counter | 只有工具循环：交付前检查实际跑的探查次数 |
 
 常用 PromQL：
 

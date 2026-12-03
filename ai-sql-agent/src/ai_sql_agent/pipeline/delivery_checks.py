@@ -45,7 +45,7 @@ from ai_sql_agent.audit.objects import SQL_KIND_PROBE
 from ai_sql_agent.auth.identifiers import bind_dialect
 from ai_sql_agent.auth.sql_analysis import _sqlglot_dialect
 from ai_sql_agent.core import get_logger, stage
-from ai_sql_agent.core.run_context import RunCancelled
+from ai_sql_agent.core.run_context import RunCancelled, sql_kind
 from ai_sql_agent.validation.objects import AnomalyType, ValidationFinding
 from ai_sql_agent.validation.shape import check_unrequested_aggregation
 
@@ -413,7 +413,8 @@ class DeliveryChecks:
         self.probe_runs += 1
         database = answer.database
         try:
-            with stage(PROBE_STAGE, _logger, step=turn, database=database, check=check) as probe_stage:
+            with stage(PROBE_STAGE, _logger, step=turn, database=database, check=check) as probe_stage, \
+                    sql_kind(SQL_KIND_PROBE):
                 # 过了取消检查点就记审计：探查也读业务数据，执行器中途出错也不能漏记（§5.4）
                 tools.executed.append({"database": database, "sql": sql, "kind": SQL_KIND_PROBE})
                 result, denied = tools.pipeline._execute_with_access_check(

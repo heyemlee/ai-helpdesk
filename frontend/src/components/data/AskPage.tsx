@@ -8,13 +8,17 @@
  * 问题走 A2A 的 message/stream（有真实的阶段进度，首帧就拿到 run_id，停止时能请服务端也停下）；
  * 服务端说流式没开（-32004）就退回 POST /query。请求都经 /sql-api/，浏览器里没有 SQL Agent 的 Key。
  *
+ * 查询模式（流水线 / 循环（试用））：服务端认这个身份能按请求切（identity.can_choose_mode）时，工具栏上
+ * 才有下拉框，默认跟服务端（service.agent_mode）。选了和服务端默认不一样的，这一问走 POST /query 并带上
+ * mode——A2A 不认 mode，所以这时等待中没有阶段进度。这次实际用的模式查完从运行记录取回，标在结果上。
+ *
  * 这一页切走时只隐藏不卸载（DataPanel）：问题可能要跑几十秒，去别的页看一眼再回来不能丢。
  */
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { SqlApiError, isAbort, sqlApi, streamQuery } from '@/api/sql/client'
 import { sqlHistoryQuery, useSqlCatalog, useSqlHistory, useSqlIdentity } from '@/api/sql/hooks'
-import type { Identity, ServiceInfo } from '@/api/sql/types'
+import type { Identity, QueryMode, ServiceInfo } from '@/api/sql/types'
 import { useT } from '@/i18n'
 import { announcement as announce } from '@/lib/sql/ask-summary'
 import { onAskDraft, takeAskDraft, type AskDraft } from '@/lib/sql/askDraft'
@@ -34,6 +38,14 @@ function readLearning(): boolean {
   try { return globalThis.localStorage?.getItem(LEARNING_KEY) === 'on' } catch { return false }
 }
 
+const MODES: QueryMode[] = ['pipeline', 'loop']
+
+/** 服务端默认的查询模式。不报这一项的老版本服务端只有流水线 */
+const serverModeOf = (service: ServiceInfo | null | undefined): QueryMode =>
+  service?.agent_mode === 'loop' ? 'loop' : 'pipeline'
+
+const pause = (ms: number) => new Promise((resolve) => { window.setTimeout(resolve, ms) })
+
 /** 最近问过：这个身份自己的历史。身份没确定之前不取 */
 const useRecentHistory = (userId: string | undefined) => useSqlHistory(userId ?? '', !!userId)
 
@@ -52,6 +64,10 @@ export function AskPage({ active }: { active: boolean }) {
   const [learning, setLearning] = useState(readLearning)
   const [now, setNow] = useState(() => performance.now())
   const [spoken, setSpoken] = useState('')
+  // 下拉框选的查询模式。null = 没动过，跟服务端默认。只在这一页开着的时候有效，不记下来
+  const [picked, setPicked] = useState<QueryMode | null>(null)
+  const pickedRef = useRef(picked)
+  pickedRef.current = picked
 
   const session = useRef(newSessionId())
   const controllers = useRef(new Map<string, AbortController>())
@@ -109,13 +125,29 @@ export function AskPage({ active }: { active: boolean }) {
     } catch { /* 回填不到只是少几项细节，不影响结果 */ }
   }, [queryClient, update])
 
+  /**
+   * 这次实际用的查询模式。/query 的响应体归 A2A 契约管、不带它，查完从运行记录（outcome.mode）取：
+   * 服务端没认这次的 mode、或者降级了，记的都是真正跑的那个。运行记录还没收尾时隔一秒再看一次
+   */
+  const readMode = useCallback(async (turnId: string, runId: string) => {
+    try {
+      let run = await sqlApi.run(runId)
+      if (!run.outcome?.mode && run.status === 'running') {
+        await pause(1000)
+        run = await sqlApi.run(runId)
+      }
+      const mode = run.outcome?.mode
+      if (typeof mode === 'string' && mode) update(turnId, { mode })
+    } catch { /* 取不到就不标，结果本身不受影响 */ }
+  }, [update])
+
   const ask = useCallback(async (question: string, { rerun = false }: { rerun?: boolean } = {}) => {
     const text = question.trim()
     if (!text || busy.current) return
     const turn: Turn = {
       id: newTurnId(), question: text, askedAt: new Date().toISOString(), status: 'pending', result: null,
       error: null, transport: 'query', stages: [], stageNow: null, startedAt: performance.now(), runId: '',
-      cancel: '', rerun, backfill: null,
+      cancel: '', rerun, backfill: null, mode: '',
     }
     const controller = new AbortController()
     controllers.current.set(turn.id, controller)
@@ -127,17 +159,26 @@ export function AskPage({ active }: { active: boolean }) {
     let status: Turn['status'] = 'error'
     let result: Turn['result'] = null
     let userId = ''
+    let showMode = false
     try {
       const resolved = await resolveIdentity()
       if (controller.signal.aborted) throw new DOMException('stopped before sending', 'AbortError')
       userId = resolved.identity?.user_id || 'anonymous'
-      let transport: Transport = resolved.service?.streaming && !streamUnsupported.current ? 'stream' : 'query'
+      const choosable = resolved.identity?.can_choose_mode === true
+      const serverMode = serverModeOf(resolved.service)
+      // 只有和服务端默认不一样才带 mode；A2A 不认 mode，带了就只能走 /query
+      const mode = choosable && pickedRef.current && pickedRef.current !== serverMode ? pickedRef.current : null
+      // 能切模式、或者服务端默认就是循环（试用）时，结果上标出这次实际用的模式
+      showMode = choosable || serverMode === 'loop'
+      let transport: Transport = resolved.service?.streaming && !streamUnsupported.current && !mode ? 'stream' : 'query'
       update(turn.id, { transport })
 
       let payload: Record<string, unknown>
       let stages: Turn['stages'] = []
       const query = async () => {
-        const answered = await sqlApi.query({ query: text, user_id: userId, session_id: session.current }, controller.signal)
+        const answered = await sqlApi.query({
+          query: text, user_id: userId, session_id: session.current, ...(mode ? { mode } : {}),
+        }, controller.signal)
         if (answered.runId) {
           runIds.current.set(turn.id, answered.runId)
           update(turn.id, { runId: answered.runId })
@@ -183,9 +224,12 @@ export function AskPage({ active }: { active: boolean }) {
       setBusyId(null)
       setSpoken(announce(status, text, result, textContext.current))
     }
-    if (status === 'done' && result) void backfill(turn.id, userId, result.traceId)
-    else if (status === 'stopped' && userId) void queryClient.invalidateQueries({ queryKey: sqlHistoryQuery(userId).queryKey })
-  }, [backfill, queryClient, resolveIdentity, update])
+    const runId = runIds.current.get(turn.id)
+    if (status === 'done' && result) {
+      void backfill(turn.id, userId, result.traceId)
+      if (showMode && runId) void readMode(turn.id, runId)
+    } else if (status === 'stopped' && userId) void queryClient.invalidateQueries({ queryKey: sqlHistoryQuery(userId).queryKey })
+  }, [backfill, queryClient, readMode, resolveIdentity, update])
 
   /**
    * 停止：先请服务端停下这次运行，再断开连接。服务端默认在连接断开后也会停下
@@ -331,9 +375,19 @@ export function AskPage({ active }: { active: boolean }) {
     </>
   )
 
+  const canChoose = identity?.can_choose_mode === true
   return (
     <div className="sq-ask" data-active={active}>
       <div className="sq-ask-toolbar">
+        {canChoose && (
+          <span className="sq-mode-pick">
+            <label htmlFor="sq-ask-mode">{t('sq.mode.label')}</label>
+            <select id="sq-ask-mode" className="field field-compact" value={picked ?? serverModeOf(service)}
+                    onChange={(event) => setPicked(event.target.value as QueryMode)}>
+              {MODES.map((mode) => <option key={mode} value={mode}>{t(`sq.mode.${mode}`)}</option>)}
+            </select>
+          </span>
+        )}
         <label className="switch learn-switch" title={t('sq.ask.learn.hint')}>
           <input type="checkbox" checked={learning} onChange={(event) => toggleLearning(event.target.checked)} />
           <span className="track" /><span className="switch-text">{t('sq.ask.learn')}</span>

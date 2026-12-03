@@ -316,6 +316,29 @@ RUN_CANCEL_LATENCY = REGISTRY.register(
         buckets=(0.01, 0.05, 0.1, 0.5, 1.0, 5.0, 15.0, 30.0, 60.0, 120.0),
     )
 )
+# 工具循环（AI_SQL_AGENT_MODE=loop，或控制台按请求切到 loop）：每次循环结束时记一次，口径同 loop.finished 事件。
+# 取消的不记。标签只用停止原因、检查名
+LOOP_TURNS = REGISTRY.register(
+    Histogram(
+        "ai_sql_loop_turns",
+        "工具循环每次查询调了几次模型（0 = 没有能看的表，没调模型）",
+        (),
+        buckets=(1, 2, 3, 4, 5, 6, 8, 10, 15, 20, 30),
+    )
+)
+LOOP_RUNS = REGISTRY.register(
+    Counter(
+        "ai_sql_loop_runs_total",
+        "工具循环结束的次数，按停止原因（submitted / forced_submit / no_answer / model_unavailable）",
+        ("stop",),
+    )
+)
+LOOP_REFUSALS = REGISTRY.register(
+    Counter("ai_sql_loop_refusals_total", "交付前检查退回 submit 的次数，按检查名", ("check",))
+)
+LOOP_PROBES = REGISTRY.register(
+    Counter("ai_sql_loop_probes_total", "交付前检查实际跑的探查次数（每次一条只读 SQL）", ())
+)
 BUILD_INFO = REGISTRY.register(Gauge("ai_sql_up", "服务存活标记"))
 BUILD_INFO.set(1)
 

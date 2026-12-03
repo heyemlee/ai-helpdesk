@@ -105,6 +105,11 @@ class ResultSummary:
     has_risk: bool = False
     degraded: bool = False
     degrade_reason: str = ""
+    mode: str = ""
+    """
+    这一次实际跑的查询模式（pipeline / loop，降级的也算）；没查库（对话问答）时是空串。
+    只进运行记录（`run_outcome`），不进数据部分：`/query` 的响应体是契约面（§4.4.1）。
+    """
 
     # ---- 契约 §4.6 业务终态语义 ----
     execution_status: str = STATUS_FAILED
@@ -275,6 +280,11 @@ def summarize_result(result) -> ResultSummary:
         has_risk=any(s.risk_findings for s in step_logs),
         degraded=degraded,
         degrade_reason=degrade_reason,
+        mode=(
+            str(getattr(result.pipeline_result, "mode", "") or "pipeline")
+            if result.pipeline_result is not None
+            else ""
+        ),
         execution_status=compute_execution_status(route, step_logs),
         succeeded_steps=succeeded,
         result_truncated=any(s.truncated for s in step_logs),
@@ -337,9 +347,14 @@ def apply_summary_to_audit(summary: ResultSummary, audit: AuditRecord) -> None:
 
 
 def run_outcome(summary: "ResultSummary") -> Dict[str, Any]:
-    """写进 run.finished 的业务结论，与审计同一份来源——两边各算一份就会各说各话。"""
+    """
+    写进 run.finished 的业务结论，与审计同一份来源——两边各算一份就会各说各话。
+
+    mode 是这一次实际跑的查询模式（没查库时是 null）：控制台从这里取，不从 `/query` 的响应体取。
+    """
     return {
         "route": summary.route,
+        "mode": summary.mode or None,
         "degraded": summary.degraded,
         "degrade_reason": summary.degrade_reason,
         "execution_status": summary.execution_status,

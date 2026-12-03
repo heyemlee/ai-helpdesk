@@ -2,7 +2,9 @@
    db-cN 给的 --hue），这里不写任何颜色值。类名一律 sq- 开头。 */
 
 .sq-ask { display: flex; flex-direction: column; flex: 1; min-height: 0; position: relative; }
-.sq-ask-toolbar { display: flex; justify-content: flex-end; padding: 10px 40px 0; }
+.sq-ask-toolbar { display: flex; justify-content: flex-end; align-items: center; gap: 16px; padding: 10px 40px 0; }
+.sq-mode-pick { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--color-text-secondary); }
+.sq-mode-pick select { width: auto; }
 .sq-ask-scroll { flex: 1; min-height: 0; overflow-y: auto; }
 .sq-ask-dock { flex-shrink: 0; padding: 10px 40px 14px; border-top: 1px solid var(--color-border-subtle); background: var(--color-surface); }
 .sq-ask-dock > * { max-width: 880px; margin-left: auto; margin-right: auto; }

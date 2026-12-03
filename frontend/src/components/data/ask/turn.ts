@@ -39,6 +39,11 @@ export interface Turn {
   /** 从查询历史"再问一次"来的：这是一次新的查询，旧结果和新结果要分开说 */
   rerun: boolean
   backfill: Backfill | null
+  /**
+   * 这次实际用的查询模式（pipeline / loop），查完从运行记录的 outcome.mode 取回；空串是没取（这个身份
+   * 不能切模式、服务端默认又是流水线时不取，页面和以前一样）或者取不到
+   */
+  mode: string
 }
 
 export const newTurnId = (): string =>

@@ -48,7 +48,13 @@ _TIMED_EVENTS: Dict[str, tuple] = {
     ),
     "tool.sql": (
         "sql.execute",
-        ("database", "status", "row_count", "truncated"),
+        ("database", "status", "row_count", "truncated", "kind"),
+    ),
+    # 工具循环的一次工具调用。参数（SQL、purpose）、关键词（来自问题）、探查条件都不带，只带枚举、句柄号和计数
+    "loop.tool": (
+        "loop.tool",
+        ("tool", "turn", "outcome", "is_error", "kind", "database", "handle", "depends_on", "row_count",
+         "truncated", "final", "submit", "refusal", "delivered", "flagged"),
     ),
 }
 
@@ -159,7 +165,8 @@ def mark_error(current: Span, error: BaseException) -> None:
 
 def timed_event_span(event_type: str, attrs: Mapping[str, Any]) -> None:
     """
-    一条计了时的运行事件（模型调用 `model.call`、SQL 执行 `tool.sql`）→ 一个已经结束的子 span。
+    一条计了时的运行事件（模型调用 `model.call`、SQL 执行 `tool.sql`、工具调用 `loop.tool`）
+    → 一个已经结束的子 span。
 
     事件在调用结束时才发、带着 `duration_ms`，所以 span 的开始时间往回推这么多。挂在当前 span
     （发事件时所在的那个阶段）下面。别的事件类型、没有 `duration_ms` 的，什么都不做。

@@ -23,8 +23,12 @@ const fixture = (name: string) => readFileSync(resolve(FIXTURES, name), 'utf8')
 const CATALOG = JSON.parse(fixture('catalog.json')) as Record<string, unknown> & { identity: Record<string, unknown> }
 const HISTORY = JSON.parse(fixture('history.json')) as Record<string, unknown>
 const QUERY = JSON.parse(fixture('query.json')) as { run_id: string; response: Record<string, unknown> }
+const QUERY_LOOP = JSON.parse(fixture('query-loop.json')) as { run_id: string; response: Record<string, unknown> }
+const RUN = JSON.parse(fixture('run.json')) as Record<string, unknown> & { run_id: string }
+const RUN_LOOP = JSON.parse(fixture('run-loop.json')) as Record<string, unknown> & { run_id: string }
 const STREAM = fixture('a2a-stream.sse')
-const STREAM_RUN = 'a0c9ee5033f04215986629f1febc5516'
+// 流的首帧是 task，它的 id 就是这次 run 的编号（重录夹具会换）
+const STREAM_RUN = (JSON.parse(STREAM.split('\n')[0]!.replace(/^data: /, '')) as { result: { id: string } }).result.id
 
 const json = (body: unknown, status = 200, headers: Record<string, string> = {}) =>
   new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json', ...headers } })
@@ -201,6 +205,116 @@ describe('问数页', () => {
     expect(await screen.findByText('This is a new query')).toBeInTheDocument()
     expect(screen.getByText(/^New query, run/)).toBeInTheDocument()
     expect(screen.queryByText('Asks the same question again and reads today’s data.')).toBeNull()
+  })
+})
+
+describe('查询模式（流水线 / 循环（试用））', () => {
+  /** 身份能不能按请求切模式、服务端默认是什么：都由 /catalog 说（录的夹具是默认部署：不能切、流水线） */
+  const catalogWith = (canChoose: boolean, agentMode: string) => ({
+    ...CATALOG,
+    identity: { ...CATALOG.identity, can_choose_mode: canChoose },
+    service: { ...(CATALOG.service as Record<string, unknown>), agent_mode: agentMode },
+  })
+  const modeChip = (container: HTMLElement) => container.querySelector<HTMLElement>('.sq-mode-chip')
+
+  it('默认部署（这个身份不能切）：没有下拉框，问题照旧走流、不带 mode，也不去取运行记录', async () => {
+    expect(CATALOG.identity.can_choose_mode).toBe(false)
+    const calls = stubFetch(({ url }) => {
+      if (url === '/sql-api/catalog') return json(CATALOG)
+      if (url.startsWith('/sql-api/history')) return json(HISTORY)
+      if (url === '/sql-api/a2a') return sse(STREAM)
+      throw new Error(`unexpected ${url}`)
+    })
+    const { container } = mount()
+    await ask('List the sales orders signed this year')
+
+    await waitFor(() => expect(container.querySelector('.sq-conclusion')).not.toBeNull())
+    expect(screen.queryByRole('combobox', { name: 'Mode' })).toBeNull()
+    expect(calls.filter((call) => call.url === '/sql-api/a2a')).toHaveLength(1)
+    expect(JSON.stringify(calls.map((call) => call.body ?? null))).not.toContain('"mode"')
+    await screen.findByText('payment, purchase_order, sales_order, supplier')
+    expect(calls.some((call) => call.url.startsWith('/sql-api/runs/'))).toBe(false)
+    expect(modeChip(container)).toBeNull()
+  })
+
+  it('能切的身份：下拉框默认跟服务端；切到循环（试用）走 /query 带 mode，结果上标出实际用的模式', async () => {
+    const calls = stubFetch(({ url }) => {
+      if (url === '/sql-api/catalog') return json(catalogWith(true, 'pipeline'))
+      if (url.startsWith('/sql-api/history')) return json(HISTORY)
+      if (url === '/sql-api/query') return json(QUERY_LOOP.response, 200, { 'X-Run-Id': QUERY_LOOP.run_id })
+      if (url === `/sql-api/runs/${QUERY_LOOP.run_id}`) return json(RUN_LOOP)
+      throw new Error(`unexpected ${url}`)
+    })
+    const { container } = mount()
+    const picker = await screen.findByRole('combobox', { name: 'Mode' })
+    expect(picker).toHaveValue('pipeline')
+    expect(within(picker).getAllByRole('option').map((option) => option.textContent)).toEqual(['Pipeline', 'Tool loop (trial)'])
+
+    await userEvent.selectOptions(picker, 'loop')
+    await ask('超出预算的项目，各自已到货的采购总金额是多少')
+
+    await waitFor(() => expect(modeChip(container)).not.toBeNull())
+    expect(modeChip(container)).toHaveTextContent('Mode: Tool loop (trial)')
+    expect(modeChip(container)?.dataset.mode).toBe('loop')
+    // A2A 不认 mode：这一问只能走 /query
+    expect(calls.some((call) => call.url === '/sql-api/a2a')).toBe(false)
+    const query = calls.find((call) => call.url === '/sql-api/query')!
+    expect(query.body).toMatchObject({ query: '超出预算的项目，各自已到货的采购总金额是多少', user_id: 'console', mode: 'loop' })
+    expect(screen.getByRole('link', { name: /See how it ran/ })).toHaveAttribute('href', `#/data/runs/${QUERY_LOOP.run_id}`)
+  })
+
+  it('选的和服务端默认一样：不带 mode，照旧走流；结果上照样标出实际用的模式', async () => {
+    const calls = stubFetch(({ url }) => {
+      if (url === '/sql-api/catalog') return json(catalogWith(true, 'pipeline'))
+      if (url.startsWith('/sql-api/history')) return json(HISTORY)
+      if (url === '/sql-api/a2a') return sse(STREAM)
+      if (url === `/sql-api/runs/${STREAM_RUN}`) return json({ ...RUN, run_id: STREAM_RUN })
+      throw new Error(`unexpected ${url}`)
+    })
+    const { container } = mount()
+    await userEvent.selectOptions(await screen.findByRole('combobox', { name: 'Mode' }), 'loop')
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Mode' }), 'pipeline')
+    await ask('List the sales orders signed this year')
+
+    await waitFor(() => expect(modeChip(container)).toHaveTextContent('Mode: Pipeline'))
+    expect(calls.filter((call) => call.url === '/sql-api/a2a')).toHaveLength(1)
+    expect(calls.some((call) => call.url === '/sql-api/query')).toBe(false)
+    expect(JSON.stringify(calls.map((call) => call.body ?? null))).not.toContain('"mode"')
+  })
+
+  it('服务端默认是循环、选回流水线：/query 带 mode=pipeline', async () => {
+    const calls = stubFetch(({ url }) => {
+      if (url === '/sql-api/catalog') return json(catalogWith(true, 'loop'))
+      if (url.startsWith('/sql-api/history')) return json(HISTORY)
+      if (url === '/sql-api/query') return json(QUERY.response, 200, { 'X-Run-Id': RUN.run_id })
+      if (url === `/sql-api/runs/${RUN.run_id}`) return json(RUN)
+      throw new Error(`unexpected ${url}`)
+    })
+    const { container } = mount()
+    const picker = await screen.findByRole('combobox', { name: 'Mode' })
+    expect(picker).toHaveValue('loop')
+    await userEvent.selectOptions(picker, 'pipeline')
+    await ask('Which suppliers are late?')
+
+    await waitFor(() => expect(modeChip(container)).toHaveTextContent('Mode: Pipeline'))
+    expect(calls.find((call) => call.url === '/sql-api/query')!.body).toMatchObject({ mode: 'pipeline' })
+    expect(calls.some((call) => call.url === '/sql-api/a2a')).toBe(false)
+  })
+
+  it('不能切的身份、服务端默认是循环：没有下拉框、不带 mode，结果上标出运行记录里的模式', async () => {
+    const calls = stubFetch(({ url }) => {
+      if (url === '/sql-api/catalog') return json(catalogWith(false, 'loop'))
+      if (url.startsWith('/sql-api/history')) return json(HISTORY)
+      if (url === '/sql-api/a2a') return sse(STREAM)
+      if (url === `/sql-api/runs/${STREAM_RUN}`) return json({ ...RUN_LOOP, run_id: STREAM_RUN })
+      throw new Error(`unexpected ${url}`)
+    })
+    const { container } = mount()
+    await ask('List the sales orders signed this year')
+
+    await waitFor(() => expect(modeChip(container)).toHaveTextContent('Mode: Tool loop (trial)'))
+    expect(screen.queryByRole('combobox', { name: 'Mode' })).toBeNull()
+    expect(JSON.stringify(calls.map((call) => call.body ?? null))).not.toContain('"mode"')
   })
 })
 
