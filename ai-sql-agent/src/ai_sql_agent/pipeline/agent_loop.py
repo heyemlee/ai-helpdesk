@@ -48,15 +48,15 @@ from .objects import StepExecutionLog
 from .result_handles import ResultHandle
 
 __all__ = [
+    "STOP_FORCED",
+    "STOP_NO_ANSWER",
+    "STOP_SUBMITTED",
     "AgentLoop",
     "AgentLoopModelClient",
     "AgentLoopModelConfig",
     "LoopBudget",
     "LoopOutcome",
     "ToolResult",
-    "STOP_SUBMITTED",
-    "STOP_FORCED",
-    "STOP_NO_ANSWER",
 ]
 
 _logger = get_logger("pipeline.loop")
@@ -67,7 +67,8 @@ STOP_NO_ANSWER = "no_answer"
 
 _DIALECT_LABELS = {"sqlite": "SQLite", "postgres": "PostgreSQL", "postgresql": "PostgreSQL", "mysql": "MySQL"}
 
-SYSTEM_PROMPT = """你是只读的数据查询助手。用户的问题和按问题检索好的表结构在第一条消息里。你的任务是用工具查出回答需要的数据；回答文字由系统按你交付的查询结果生成，你不用写回答。
+SYSTEM_PROMPT = """\
+你是只读的数据查询助手。用户的问题和按问题检索好的表结构在第一条消息里。你的任务是用工具查出回答需要的数据；回答文字由系统按你交付的查询结果生成，你不用写回答。
 
 可用的库：
 <<DATABASES>>

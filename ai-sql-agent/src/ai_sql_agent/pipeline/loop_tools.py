@@ -61,8 +61,8 @@ _ARG_CHARS = 2000
 """轨迹里记参数时，单个字符串参数最多几个字。"""
 
 _KEYWORD_SPLIT = re.compile(r"[\s,，、;；:：。．.!！?？()（）\[\]【】{}<>《》\"'“”‘’`/\\|=+*&^%$#@~]+")
-_PG_MISSING_COLUMN = re.compile(r'column\s+"?([\w.]+)"?\s+does not exist', re.I)
-_PG_MISSING_TABLE = re.compile(r'relation\s+"?([\w.]+)"?\s+does not exist', re.I)
+_PG_MISSING_COLUMN = re.compile(r'column\s+"?([\w.]+)"?\s+does not exist', re.IGNORECASE)
+_PG_MISSING_TABLE = re.compile(r'relation\s+"?([\w.]+)"?\s+does not exist', re.IGNORECASE)
 
 
 @dataclass(frozen=True)
@@ -407,7 +407,10 @@ class LoopTools:
         if structure:
             parts.append(structure)
         if skipped:
-            parts.append(f"（另有 {skipped} 张表没列出：一次最多给 {SEARCH_MAX_TABLES} 张。需要的话把 query 写具体些再查。）")
+            parts.append(
+                f"（另有 {skipped} 张表没列出：一次最多给 {SEARCH_MAX_TABLES} 张。"
+                "需要的话把 query 写具体些再查。）"
+            )
         if repeated:
             parts.append(f"已经给过的表（结构见前面，不再重复）：{'、'.join(repeated)}")
         notes = (getattr(retrieval, "cross_database_notes", "") or "").strip()
@@ -507,7 +510,10 @@ class LoopTools:
         # 3. 去重：同一个库里跑过同一条（规范化后相同）就复用原句柄，不算次数
         existing = self.handles.find(database, expanded, dialect=dialect)
         if existing is not None:
-            content = f"这条和 {existing.id} 是同一条查询，没有重跑，直接用 {existing.id}。\n" + self._observation(existing)
+            content = (
+                f"这条和 {existing.id} 是同一条查询，没有重跑，直接用 {existing.id}。\n"
+                + self._observation(existing)
+            )
             record.update(outcome="dedup", handle=existing.id)
             return self._maybe_final(ToolResult(content, record=record), existing, final, turn=turn)
 
@@ -588,7 +594,8 @@ class LoopTools:
                 where = "、".join(f"{table} 在 {owners[table]}" for table in elsewhere)
                 return (
                     f"每条 SQL 只能查一个库：{where}，不在 {database}。"
-                    "先在那个库查出要用的列，再在这里写 {{rK.列名}} 引用（只能放在 IN ( ) 里），不要跨库 JOIN 或子查询。"
+                    "先在那个库查出要用的列，再在这里写 {{rK.列名}} 引用（只能放在 IN ( ) 里），"
+                    "不要跨库 JOIN 或子查询。"
                 )
             return self._unknown_tables(database, foreign)
         unseen = [
@@ -711,7 +718,10 @@ class LoopTools:
             for table, table_meta in metas.items():
                 if table.lower() not in used:
                     continue
-                columns = {name.lower(): (name, value) for name, value in ((table_meta or {}).get("columns") or {}).items()}
+                columns = {
+                    name.lower(): (name, value)
+                    for name, value in ((table_meta or {}).get("columns") or {}).items()
+                }
                 if column.lower() in columns:
                     name = columns[column.lower()][0]
                     if access.allows_column(database, table, name):
