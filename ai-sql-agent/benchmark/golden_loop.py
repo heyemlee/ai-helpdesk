@@ -7,8 +7,9 @@ transport（`GoldenTransport`），循环、执行前检查、句柄展开、执
 打分都照真的走。循环之外的环节（抽词、语义自检）照常：没有模型凭证时走 Mock，CI 就是这样。
 
 所以它只验证「从工具到打分」这条管道通不通，**分数不代表模型的水平**：报告里写
-`golden_replay: true`，`benchmark.compare` 遇到它直接拒绝比较。有一题没答对，或者循环没有照着
-脚本走完（多要了一轮、提前停了），`run_benchmark` 以非零退出：模型没参与，错的只能是管道。
+`golden_replay: true`，`benchmark.compare` 遇到它直接拒绝比较。有一题没答对、哪一轮没把这几题
+正好回放一遍，或者循环没有照着脚本走完（多要了一轮、提前停了），`run_benchmark` 以非零退出：
+模型没参与，错的只能是管道。题集固定，不能和 `--dataset` / `--category` / `--limit` 一起用。
 
 脚本照模型的写法：表名不带库前缀，库由 `database` 参数给（每条 SQL 只查一个库）。四份脚本把
 三个工具和两种交付都走到：q003 用 final 交付，q010 先查再 submit，q046 先 search_schema，

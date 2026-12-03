@@ -157,6 +157,33 @@ class GoldenReplayTest(unittest.TestCase):
             with contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(io.StringIO()):
                 self.assertEqual(compare.main([plain, plain]), 0)
 
+    def test_verdict_needs_every_golden_item_in_every_round(self):
+        from benchmark.golden_loop import GOLDEN_SCRIPTS
+        from benchmark.run_benchmark import EXIT_GOLDEN_FAILED, _golden_verdict
+
+        everything = {item_id: True for item_id in GOLDEN_SCRIPTS}
+        cases = {
+            "全部答对": ([_report(everything)], 0, None),
+            "一题都没跑": ([_report({})], EXIT_GOLDEN_FAILED, "少了 q003、q010、q046、q101"),
+            "少了一题": ([_report({k: True for k in everything if k != "q046"})], EXIT_GOLDEN_FAILED, "少了 q046"),
+            "第二轮少了": (
+                [_report(everything), _report({"q003": True})], EXIT_GOLDEN_FAILED, "第 2 轮少了 q010、q046、q101"
+            ),
+            "多了没脚本的题": ([_report({**everything, "q999": True})], EXIT_GOLDEN_FAILED, "多了没有金标轨迹的 q999"),
+            "一轮都没有": ([], EXIT_GOLDEN_FAILED, "一轮都没有跑"),
+            "有题答错": ([_report({**everything, "q010": False})], EXIT_GOLDEN_FAILED, "q010 没答对"),
+        }
+        for name, (reports, code, message) in cases.items():
+            with self.subTest(name):
+                stdout, stderr = io.StringIO(), io.StringIO()
+                with contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
+                    self.assertEqual(_golden_verdict(reports), code)
+                if message is None:
+                    self.assertIn("金标轨迹全部答对", stdout.getvalue())
+                else:
+                    self.assertIn(message, stderr.getvalue())
+                    self.assertNotIn("全部答对", stdout.getvalue())
+
 
 class CliTest(unittest.TestCase):
     def setUp(self):
@@ -210,13 +237,23 @@ class CliTest(unittest.TestCase):
                 self.assertIn("没有模型凭证", stderr)
                 self.assertFalse((self.directory / "runtime_data").exists(), "没跑就不写报告")
 
-    def test_golden_replay_only_covers_the_bundled_smoke_items(self):
+    def test_golden_replay_refuses_options_that_filter_items(self):
         import benchmark.run_benchmark as cli
 
-        code, _stdout, stderr = self.run_cli(
-            cli.main, ["run_benchmark", "--smoke", "--mode", "loop", "--dataset", "benchmark/bilingual_cases.json"])
-        self.assertEqual(code, 2)
-        self.assertIn("金标轨迹", stderr)
+        for extra in (
+            ["--dataset", "benchmark/bilingual_cases.json"],
+            ["--category", "single_table"],
+            ["--category", "no_such_category"],
+            ["--limit", "0"],
+            ["--limit", "2"],
+        ):
+            with self.subTest(extra=extra), \
+                    mock.patch("benchmark.golden_loop.golden_runner", side_effect=AssertionError("还没开跑就该停")):
+                code, _stdout, stderr = self.run_cli(cli.main, ["run_benchmark", "--smoke", "--mode", "loop", *extra])
+                self.assertEqual(code, 2)
+                self.assertIn("金标轨迹", stderr)
+                self.assertIn("--dataset / --category / --limit", stderr)
+                self.assertFalse((self.directory / "runtime_data").exists(), "没跑就不写报告")
 
     def test_loop_smoke_replays_the_golden_trajectories(self):
         import benchmark.run_benchmark as cli

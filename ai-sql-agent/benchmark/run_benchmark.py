@@ -117,7 +117,30 @@ def _golden(args) -> bool:
 
 
 def _golden_verdict(reports) -> int:
-    """金标轨迹每题都该答对；有一题没对就以非零退出——循环没调模型，错的只能是管道。"""
+    """
+    金标轨迹每一轮都要把有脚本的题正好回放一遍、而且全答对；否则以非零退出——循环没调模型，
+    错的只能是管道。一题都没跑不算通过：题被筛光时 `wrong` 是空的，以前会照样报「全部答对」。
+    """
+    from benchmark.golden_loop import GOLDEN_SCRIPTS
+
+    expected = set(GOLDEN_SCRIPTS)
+    problems = [] if reports else ["一轮都没有跑"]
+    for trial, report in enumerate(reports, start=1):
+        replayed = {item.item_id for item in report.items}
+        where = f"第 {trial} 轮" if len(reports) > 1 else ""
+        missing = sorted(expected - replayed)
+        extra = sorted(replayed - expected)
+        if missing:
+            problems.append(f"{where}少了 {'、'.join(missing)}")
+        if extra:
+            problems.append(f"{where}多了没有金标轨迹的 {'、'.join(extra)}")
+    if problems:
+        print(
+            f"[金标轨迹] 每一轮都要正好回放这 {len(expected)} 题（{'、'.join(sorted(expected))}）："
+            f"{'；'.join(problems)}，不能算通过。",
+            file=sys.stderr,
+        )
+        return EXIT_GOLDEN_FAILED
     wrong = sorted({item.item_id for report in reports for item in report.items if not item.correct})
     if not wrong:
         print("金标轨迹全部答对：循环从工具到打分的管道是通的（分数不代表模型水平）。")
@@ -296,8 +319,12 @@ def main() -> int:
         parser.error("--customer 自带题集和业务库，不能和 --smoke / --dataset / --category 一起用")
     if args.hard and (args.customer or args.smoke or args.dataset):
         parser.error("--hard 自带题集，不能和 --customer / --smoke / --dataset 一起用")
-    if _golden(args) and args.dataset:
-        parser.error("--smoke --mode loop 回放的是 benchmark/dataset.json 冒烟题的金标轨迹，不能和 --dataset 一起用")
+    if _golden(args) and (args.dataset or args.category or args.limit is not None):
+        # 题被筛掉的话，回放的就不是全部金标题（筛光了还会一题不跑就报通过）
+        parser.error(
+            "--smoke --mode loop 回放的是 benchmark/dataset.json 冒烟题的金标轨迹，每次全部回放，"
+            "不能和 --dataset / --category / --limit 一起用"
+        )
     if args.mode == "loop" and not args.smoke and not get_settings().has_model_credentials:
         # 循环没有离线 Mock：没凭证时每一题都走 _degrade，跑出来是一份全错的报告，不如直接说清楚
         parser.error(
