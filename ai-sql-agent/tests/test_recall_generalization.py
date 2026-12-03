@@ -26,6 +26,7 @@ class RecallGeneralizationTest(unittest.TestCase):
     def setUpClass(cls):
         cls.items = json.loads(HOLDOUT.read_text(encoding="utf-8"))
         cls.pipeline = Text2SQLPipeline()
+        cls.addClassCleanup(cls.pipeline.close)
 
     def test_holdout_recall_does_not_regress(self):
         hit = 0

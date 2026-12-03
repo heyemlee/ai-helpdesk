@@ -50,6 +50,7 @@ class CrossDatabaseNotesInjectionTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.pipeline = Text2SQLPipeline()
+        cls.addClassCleanup(cls.pipeline.close)
 
     def test_notes_are_injected_for_multi_database_retrieval(self):
         result = self.pipeline.run("查询实际成本超过预算的项目的采购总金额")

@@ -67,6 +67,7 @@ class PlanDatabaseConsistencyTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.pipeline = Text2SQLPipeline()
+        cls.addClassCleanup(cls.pipeline.close)
 
     def test_consistent_plan_has_no_conflict(self):
         plan = _plan(("pm_db", "project表（字段：project_code, budget_amt）", "project_code"))
