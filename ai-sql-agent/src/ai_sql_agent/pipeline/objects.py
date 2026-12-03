@@ -215,10 +215,11 @@ class PipelineResult:
 
     explored_sqls: List[Dict[str, str]] = field(default_factory=list)
     """
-    工具循环里执行过（或被权限拒掉）、但没有交付的 SQL：`{"database", "sql"}`。
+    工具循环里执行过（或被权限拒掉）、但没有交付的 SQL：`{"database", "sql"}`，交付前检查的探查
+    多带一个 `"kind": "probe"`。
 
     交付的步骤在 `step_logs` 里；这些不是答案步骤，审计里记成 `kind: explore`（设计稿 §5.4），
-    降级重放和认证范例都跳过它们。流水线模式为空。
+    探查照它自己带的记成 `kind: probe`，降级重放和认证范例都跳过它们。流水线模式为空。
     """
 
     denied_tables: List[str] = field(default_factory=list)
