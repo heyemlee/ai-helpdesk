@@ -80,13 +80,15 @@ class MemoryAwareSqlAgentService:
         context: ConversationMemoryContext,
         assistant_metadata: Optional[dict] = None,
         access=None,
+        mode: Optional[str] = None,
     ) -> ConversationPipelineResult:
-        """使用已准备的记忆上下文执行查询，供动态路由服务复用。"""
+        """使用已准备的记忆上下文执行查询，供动态路由服务复用。mode 为 None 时用流水线配置的默认模式。"""
         result = self.pipeline.run(
             query,
             conversation_context=context.to_prompt_context(),
             access=access,
             user_id=user_id,
+            **({"mode": mode} if mode is not None else {}),
         )
         payload = result.to_dict()
         result_preview = answer_result_preview(result.step_logs)

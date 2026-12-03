@@ -31,6 +31,7 @@ from ai_sql_agent.auth.identifiers import bind_dialect
 from ai_sql_agent.auth.objects import IntersectionPolicy
 from ai_sql_agent.auth.sql_analysis import _sqlglot_dialect
 from ai_sql_agent.core import get_logger, get_settings, stage
+from ai_sql_agent.core.run_context import sql_kind
 from ai_sql_agent.core.tool_calls import ToolCall, ToolSpec
 from ai_sql_agent.repair.log_parser import ExecutionLogParser
 from ai_sql_agent.retrieval.objects import SchemaGraph
@@ -553,8 +554,8 @@ class LoopTools:
         if self_comparison:
             return _error(self_comparison, outcome="self_comparison", **record)
 
-        # 7–8. 权限预判 → 执行，和流水线共用一个函数
-        with stage("execution", _logger, step=turn, database=database) as execution_stage:
+        # 7–8. 权限预判 → 执行，和流水线共用一个函数；tool.sql 事件带 kind=run_sql
+        with stage("execution", _logger, step=turn, database=database) as execution_stage, sql_kind(RUN_SQL):
             result, denied = self.pipeline._execute_with_access_check(
                 database=database,
                 sql=expanded,

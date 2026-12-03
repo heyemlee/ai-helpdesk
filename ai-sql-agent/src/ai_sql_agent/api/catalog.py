@@ -37,6 +37,7 @@ from ai_sql_agent.core import get_logger, get_settings, log_event
 from ai_sql_agent.core.metrics import LIMIT_REJECTIONS
 from ai_sql_agent.execution.data_time import now_rfc3339
 
+from .query_mode import can_choose_mode
 from .security import require_api_key
 
 _logger = get_logger("api.catalog")
@@ -152,14 +153,24 @@ def _identity(principal: Principal) -> Dict[str, Any]:
         "is_admin": principal.is_admin,
         "can_impersonate": principal.can_impersonate,
         "anonymous": principal.anonymous,
+        # 这个身份发的 /query 能不能按请求切查询模式（`api.query_mode`）；页面据此决定显不显示下拉框
+        "can_choose_mode": can_choose_mode(principal),
     }
 
 
-def _service() -> Dict[str, Any]:
+def _server_mode(request: Request) -> str:
+    """服务端默认的查询模式：请求不带 mode（或者带了不算数）时跑的那个。"""
+    pipeline = getattr(request.app.state, "pipeline", None)
+    mode = getattr(getattr(pipeline, "config", None), "mode", None)
+    return str(mode or get_settings().agent_mode)
+
+
+def _service(request: Request) -> Dict[str, Any]:
     settings = get_settings()
     return {
         "version": __version__,
         "auth_mode": settings.auth_mode,
+        "agent_mode": _server_mode(request),
         "feedback_enabled": settings.feedback_enabled,
         "streaming": settings.a2a_streaming,
         "catalog_enabled": settings.catalog_enabled,
@@ -196,7 +207,7 @@ def whoami(
     所以这里说你是谁，`/query` 就认你是谁。不查库、不调模型、不受数据浏览开关影响。
     """
     principal = _principal(request, api_key, user_id)
-    return {"identity": _identity(principal), "service": _service()}
+    return {"identity": _identity(principal), "service": _service(request)}
 
 
 @router.get("/catalog")
@@ -222,7 +233,7 @@ def catalog(
     payload = request.app.state.catalog.describe(principal.policy, refresh=refresh)
     payload["generated_at"] = now_rfc3339()
     payload["identity"] = _identity(principal)
-    payload["service"] = _service()
+    payload["service"] = _service(request)
 
     log_event(
         _logger,

@@ -15,6 +15,7 @@ import { SQ_ADMIN_EN, SQ_ADMIN_ZH } from './sq-admin'
 import { SQ_ASK_EN, SQ_ASK_ZH } from './sq-ask'
 import { SQ_COMMON_EN, SQ_COMMON_ZH } from './sq-common'
 import { SQ_EXPLORE_EN, SQ_EXPLORE_ZH } from './sq-explore'
+import { SQ_LOOP_EN, SQ_LOOP_ZH } from './sq-loop'
 
 export const EN = {
   // ── 外壳与导航 ────────────────────────────────────────────────────────────
@@ -784,6 +785,7 @@ export const EN = {
   ...SQ_EXPLORE_EN,
   ...SQ_ASK_EN,
   ...SQ_ADMIN_EN,
+  ...SQ_LOOP_EN,
 } as const
 
 export type Key = keyof typeof EN
@@ -1536,6 +1538,7 @@ export const ZH: Record<Key, string> = {
   ...SQ_EXPLORE_ZH,
   ...SQ_ASK_ZH,
   ...SQ_ADMIN_ZH,
+  ...SQ_LOOP_ZH,
 }
 
 export const CATALOG = { en: EN, zh: ZH }

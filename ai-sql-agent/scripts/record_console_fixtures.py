@@ -11,7 +11,11 @@
   OTEL_ 开头的一律先删掉，Embedding 固定本地哈希、页面保存的模型连接关掉。shell 里导出过哪个服务的 Key
   都不会出网；启动后再核对一遍，还有凭据就不录；
 - 审计、运行记录、对话记忆都写进临时目录，跑完就删；
-- 不读 ai-sql-agent/.env（关掉 pydantic-settings 的 env_file）。
+- 不读 ai-sql-agent/.env（关掉 pydantic-settings 的 env_file）；
+- 循环模式那一问（query-loop.json、run-loop*.json）不调模型：工具循环换上按脚本出牌的 transport，
+  和 benchmark/golden_loop.py 的金标轨迹回放是同一个东西。服务端默认仍是 pipeline；控制台的 Key 到
+  录这一问时才加进按请求切模式的名单（AI_SQL_AGENT_MODE_CALLERS=console），前面录的 whoami、catalog
+  是默认部署的样子（identity.can_choose_mode 为 false），history.json 里也没有这一问。
 
     PYTHONPATH=src:. .venv/bin/python scripts/record_console_fixtures.py   # 在 ai-sql-agent/ 下
 
@@ -30,6 +34,23 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 OUT = ROOT / "frontend" / "src" / "test" / "fixtures" / "sql"
 KEY = "console-fixture-key"
+
+# 循环模式的一问：运行页要画的几种工具卡片都走到——查表结构、执行 SQL、final 交付被空结果检查退回
+# （带探查结果）、改好再交。问题明说要合计，GROUP BY 也不会触发"没要求的聚合"
+LOOP_QUESTION = "超出预算的项目，各自已到货的采购总金额是多少"
+_RECEIVED = (
+    "SELECT job_no, SUM(po_amt) AS received_amt FROM purchase_order "
+    "WHERE job_no IN ({{{{r1.project_code}}}}) AND po_status = '{status}' GROUP BY job_no"
+)
+LOOP_SCRIPT = [
+    [("search_schema", {"query": "采购单 到货状态 金额", "database": "erp_db"})],
+    [("run_sql", {"database": "pm_db", "sql": "SELECT project_code FROM project WHERE actual_cost > budget_amt",
+                  "purpose": "超出预算的项目"})],
+    [("run_sql", {"database": "erp_db", "sql": _RECEIVED.format(status="已到货"),
+                  "purpose": "这些项目已到货的采购金额", "final": True})],
+    [("run_sql", {"database": "erp_db", "sql": _RECEIVED.format(status="received"),
+                  "purpose": "这些项目已到货的采购金额（状态按库里的取值写）", "final": True})],
+]
 
 
 # 设置里认的不带前缀的别名（ai_sql_agent/core/settings.py 的 AliasChoices）：服务商、Key、地址
@@ -105,6 +126,23 @@ def _stream(client, question: str, headers: dict) -> str:
         return "".join(response.iter_text())
 
 
+def _script_the_loop(app):
+    """工具循环换上按脚本出牌的 transport：不调模型，循环里别的环节都照真的走。"""
+    from benchmark.golden_loop import GOLDEN_MODEL, GoldenTransport
+
+    from ai_sql_agent.pipeline.agent_loop import AgentLoop, AgentLoopModelClient, AgentLoopModelConfig
+    from ai_sql_agent.pipeline.loop_tools import LoopBudget
+
+    transport = GoldenTransport("console-fixture-loop", LOOP_SCRIPT)
+    pipeline = app.state.pipeline
+    pipeline.agent_loop = AgentLoop(
+        pipeline,
+        budget=LoopBudget.from_settings(),
+        client=AgentLoopModelClient(AgentLoopModelConfig(model=GOLDEN_MODEL), transport=transport),
+    )
+    return transport
+
+
 def main() -> None:
     tmp = Path(tempfile.mkdtemp(prefix="sql-console-fixtures-"))
     try:
@@ -152,6 +190,21 @@ def main() -> None:
             _save("unauthorized.json", client.get("/history").json())
             _save("run-not-found.json", client.get("/runs/0000000000000000", headers=auth).json())
 
+            # 循环模式（试用）：控制台的 Key 这时才进按请求切模式的名单（上面录的都是默认部署的样子），
+            # 按请求切到 loop。实际跑的模式在运行记录的 outcome.mode 里，/query 的响应体不变
+            from ai_sql_agent.core import reload_settings
+
+            os.environ["AI_SQL_AGENT_MODE_CALLERS"] = "console"
+            reload_settings()
+            transport = _script_the_loop(app)
+            looped = _ok(client.post("/query", headers=auth, json={
+                "query": LOOP_QUESTION, "user_id": "console", "session_id": "s-fixture-loop", "mode": "loop"}))
+            transport.check_finished()
+            loop_run = looped.headers.get("X-Run-Id", "")
+            _save("query-loop.json", {"run_id": loop_run, "response": looped.json()})
+            _save("run-loop.json", _ok(client.get(f"/runs/{loop_run}", headers=auth)).json())
+            _save("run-loop-events.json", _ok(client.get(f"/runs/{loop_run}/events", headers=auth)).json())
+
             # 模型连接的现状（只 GET，不碰 /test、/models：那两个会去连模型服务）。上面几次提问时
             # 页面保存关着；这里打开、指到临时目录里一个还不存在的文件，才是"能改、用的是服务端配置"
             # 的样子。模型凭据仍然是空的
@@ -159,8 +212,6 @@ def main() -> None:
                 "AI_SQL_MODEL_SETTINGS_ENABLED": "true",
                 "AI_SQL_MODEL_SETTINGS_PATH": str(tmp / "model_settings.json"),
             })
-            from ai_sql_agent.core import reload_settings
-
             reload_settings()
             _save("model-status.json", _ok(client.get("/admin/model", headers=auth)).json())
     finally:

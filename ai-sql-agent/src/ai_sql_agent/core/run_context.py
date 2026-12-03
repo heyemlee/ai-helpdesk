@@ -224,8 +224,9 @@ def emit(event_type: str, *, step: Optional[int] = None, **attrs: Any) -> None:
     """
     向当前 run 发一个事件；不在 run 里是空操作。
 
-    计了时的那两种（模型调用 `model.call`、SQL 执行 `tool.sql`）同时记成一个 OTel span，
-    在不在 run 里都记：链路上每一次模型调用、每一次 SQL 执行都要有（见 `core.telemetry`）。
+    计了时的那几种（模型调用 `model.call`、SQL 执行 `tool.sql`、工具循环的一次工具调用 `loop.tool`）
+    同时记成一个 OTel span，在不在 run 里都记：链路上每一次模型调用、每一次 SQL 执行都要有
+    （见 `core.telemetry`）。
     """
     run = _current_run.get()
     if run is not None:
@@ -258,3 +259,25 @@ def stage_frame(name: str, step: Optional[int] = None) -> Iterator[None]:
         yield
     finally:
         _stage_stack.reset(token)
+
+
+_sql_kind: ContextVar[str] = ContextVar("ai_sql_sql_kind", default="")
+
+
+@contextmanager
+def sql_kind(kind: str) -> Iterator[None]:
+    """
+    这一段里执行的 SQL 是什么来路，执行器发的 `tool.sql` 事件据此多带一个 `kind`。只有工具循环设它：
+    `run_sql`（模型用 run_sql 跑的）或 `probe`（交付前检查的探查）。执行的时候还不知道会不会被交付，
+    所以不记 answer / explore：那要看 `loop.finished` 里交付的句柄。流水线模式不设，`tool.sql` 一字不变。
+    """
+    token = _sql_kind.set(kind)
+    try:
+        yield
+    finally:
+        _sql_kind.reset(token)
+
+
+def current_sql_kind() -> str:
+    """当前执行的 SQL 的来路；不在 `sql_kind()` 里时是空串。"""
+    return _sql_kind.get()
