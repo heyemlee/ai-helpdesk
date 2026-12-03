@@ -45,7 +45,7 @@ from ai_sql_agent.execution.objects import MCPExecutionResult
 from ai_sql_agent.execution.dialects import get_dialect
 
 from . import backfill_use, provenance
-from .agent_loop import AgentLoop, LoopBudget
+from .agent_loop import AgentLoop, LoopBudget, LoopModelUnavailable, LoopOutcome
 from ai_sql_agent.retrieval.access import ALLOW_ALL, SchemaAccessFilter
 from ai_sql_agent.retrieval.hierarchical_service import (
     DatabaseSource,
@@ -254,12 +254,14 @@ PIPELINE_MODES = ("pipeline", "loop")
 
 
 class _ModelUnavailable(Exception):
-    """规划 / 生成 / 修复时模型不可用：交给 `_run` 走降级出口（`_degrade`）。"""
+    """规划 / 生成 / 修复 / 工具循环里模型不可用：交给 `_run` 走降级出口（`_degrade`）。"""
 
-    def __init__(self, failed_stage: str, error: ModelCallError):
+    def __init__(self, failed_stage: str, error: ModelCallError, *, loop: Optional[LoopOutcome] = None):
         super().__init__(str(error))
         self.failed_stage = failed_stage
         self.error = error
+        self.loop = loop
+        """工具循环到出错为止的结果（没有交付）：降级结果照样把循环里执行过、被拒的 SQL 记进审计。"""
 
 
 @dataclass
@@ -455,7 +457,8 @@ class Text2SQLPipeline:
         → 收尾。规划、生成、修复里模型不可用时，统一从这里走降级出口（`_degrade`）。
 
         `mode="loop"` 时「规划 + 逐步」换成工具循环（设计稿 sql-agent-loop.md §5.1），准备、
-        收尾和降级出口不变；循环里模型不可用同样走 `_degrade`，失败阶段记 `agent_loop`。
+        收尾和降级出口不变；循环里模型不可用同样走 `_degrade`，失败阶段记 `agent_loop`，
+        循环里已经执行过、被拒的 SQL 照样进降级结果和审计（explore）。
         """
         access = access or ALLOW_ALL
         prepared = self._prepare(
@@ -473,8 +476,21 @@ class Text2SQLPipeline:
                         query, prepared, access=access, user_id=user_id
                     )
                     cot_result, step_logs = self.agent_loop.to_pipeline(loop_outcome)
+                except LoopModelUnavailable as unavailable:
+                    # 循环中途：到出错为止执行过、被拒的 SQL 跟着异常带出来
+                    raise _ModelUnavailable(
+                        AGENT_LOOP_COMPONENT, unavailable.error, loop=unavailable.outcome
+                    ) from unavailable.error
                 except ModelCallError as exc:
-                    raise _ModelUnavailable(AGENT_LOOP_COMPONENT, exc) from exc
+                    # 交付之后转成步骤（语义自检）时：交付的句柄也没进结果，一并记成 explore
+                    partial = (
+                        loop_outcome.interrupted(
+                            "交付之后转成步骤时模型不可用", error_category=exc.category
+                        )
+                        if loop_outcome is not None
+                        else None
+                    )
+                    raise _ModelUnavailable(AGENT_LOOP_COMPONENT, exc, loop=partial) from exc
             else:
                 cot_result = self._plan(prepared)
                 step_logs = self._run_steps(
@@ -492,6 +508,12 @@ class Text2SQLPipeline:
                 error=unavailable.error,
             )
             degraded.mode = self.config.mode
+            if unavailable.loop is not None:
+                # 工具循环里已经执行过的 SQL（读过业务数据，或者被权限拒掉）照样进审计，记成 explore；
+                # 重放出来的步骤仍是 answer（见 `summarize_result`）
+                degraded.loop = unavailable.loop.summary()
+                degraded.explored_sqls = list(unavailable.loop.explored)
+                degraded.denied_tables = list(unavailable.loop.denied_tables)
             return degraded
         if loop_outcome is None:
             return self._finish(query, prepared, cot_result, step_logs)

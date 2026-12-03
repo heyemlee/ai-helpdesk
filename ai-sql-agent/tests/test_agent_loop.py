@@ -567,6 +567,92 @@ class FailureTest(_LoopCase):
         self.assertTrue(result.degraded)
         self.assertEqual(result.mode, "loop")
 
+    def test_sql_run_before_the_model_fails_still_reaches_the_audit(self):
+        policy = DataPolicy(deny_columns=("erp_db.supplier.on_time_rate",))
+        allowed_sql = "SELECT supplier_name, category FROM supplier"
+        model = self.script(
+            reply(
+                call("run_sql", database="erp_db", sql=allowed_sql, purpose="先看看有哪些供应商"),
+                call("run_sql", database="erp_db", sql=SUPPLIER_SQL, purpose="用了没权限的列"),
+            ),
+            ModelServerError("upstream 503", component="agent_loop", model="scripted", status_code=503),
+        )
+        with mock.patch.object(self.pipeline, "_degrade", wraps=self.pipeline._degrade) as degrade:
+            result = self.pipeline.run(SUPPLIER_QUERY, access=policy)
+        model.assert_exhausted()
+
+        self.assertEqual(degrade.call_args.kwargs["failed_stage"], "agent_loop")
+        self.assertEqual((result.degraded, result.degrade_reason, result.step_logs), (True, "model_unavailable", []))
+        self.assertEqual(result.explored_sqls, [
+            {"database": "erp_db", "sql": allowed_sql},
+            {"database": "erp_db", "sql": SUPPLIER_SQL},
+        ])
+        (denied,) = result.denied_tables
+        self.assertIn("on_time_rate", denied)
+        self.assertEqual((result.loop["stop"], result.loop["delivered"]), ("model_unavailable", []))
+        self.assertEqual(
+            [(entry["outcome"], entry["kind"]) for entry in self.entries(result, "run_sql")],
+            [("ok", "explore"), ("denied", "explore")],
+        )
+        self.assertEqual(result.loop["trajectory"][-1]["outcome"], "model_unavailable")
+        self.assertEqual(set(vars(self.pipeline.agent_loop)), {"pipeline", "budget", "client"},
+                         "部分状态跟着异常走，不留在共用的循环对象上")
+
+        summary = summary_of(result)
+        self.assertTrue(summary.degraded)
+        self.assertEqual(
+            [(item["sql"], item["kind"]) for item in summary.audit_sqls],
+            [(allowed_sql, "explore"), (SUPPLIER_SQL, "explore")],
+        )
+        self.assertEqual(summary.denied_tables, [denied])
+
+    def test_replayed_steps_stay_answers_next_to_the_explored_sql(self):
+        explored_sql = "SELECT supplier_name, category FROM supplier"
+        model = self.script(
+            reply(call("run_sql", database="erp_db", sql=explored_sql, purpose="先看看有哪些供应商")),
+            ModelServerError("upstream 503", component="agent_loop", model="scripted", status_code=503),
+        )
+        history = mock.Mock(return_value=[("erp_db", SUPPLIER_SQL)])
+        with mock.patch.object(self.pipeline, "sql_history_lookup", history):
+            result = self.pipeline.run(SUPPLIER_QUERY, user_id="u1")
+        model.assert_exhausted()
+
+        history.assert_called_once_with("u1", SUPPLIER_QUERY)
+        self.assertEqual(result.degrade_reason, "model_unavailable_replayed_sql")
+        self.assertEqual([log.final_sql for log in result.step_logs], [SUPPLIER_SQL])
+        self.assertEqual(result.explored_sqls, [{"database": "erp_db", "sql": explored_sql}])
+        summary = summary_of(result)
+        self.assertEqual(
+            [(item["sql"], item["kind"]) for item in summary.audit_sqls],
+            [(SUPPLIER_SQL, "answer"), (explored_sql, "explore")],
+        )
+        self.assertEqual(_parse_steps([], summary.audit_sqls), [("erp_db", SUPPLIER_SQL)],
+                         "下次重放只用重放出来的步骤，探索的那条不算")
+
+    def test_model_failing_after_delivery_keeps_the_delivered_sql_as_explore(self):
+        model = self.script(
+            reply(call("run_sql", database="pm_db", sql=PROJECT_SQL, purpose="超预算的项目")),
+            reply(call("run_sql", database="erp_db", sql=PO_SQL, purpose="这些项目的采购总额", final=True)),
+        )
+        error = ModelServerError("upstream 503", component="semantic_check", model="scripted", status_code=503)
+        with mock.patch.object(self.pipeline.result_validator, "validate", side_effect=error), \
+                mock.patch.object(self.pipeline, "_degrade", wraps=self.pipeline._degrade) as degrade:
+            result = self.pipeline.run(CROSS_QUERY)
+        model.assert_exhausted()
+
+        self.assertEqual(degrade.call_args.kwargs["failed_stage"], "agent_loop")
+        self.assertTrue(result.degraded)
+        self.assertEqual(result.step_logs, [])
+        self.assertEqual([item["database"] for item in result.explored_sqls], ["pm_db", "erp_db"], "按执行顺序")
+        project, purchase = (item["sql"] for item in result.explored_sqls)
+        self.assertEqual(project, PROJECT_SQL)
+        self.assertRegex(purchase, r"IN \('J\d+'")
+        self.assertEqual((result.loop["stop"], result.loop["delivered"]), ("model_unavailable", []))
+        self.assertEqual([entry["kind"] for entry in self.entries(result, "run_sql")], ["explore", "explore"])
+        self.assertTrue(result.loop["trajectory"][-1]["after_delivery"])
+        summary = summary_of(result)
+        self.assertEqual([item["kind"] for item in summary.audit_sqls], ["explore", "explore"])
+
     def test_cancelling_mid_loop_stops_at_the_next_stage(self):
         run = RunContext(run_id="loop-cancel")
 
