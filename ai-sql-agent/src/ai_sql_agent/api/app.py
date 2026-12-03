@@ -12,6 +12,7 @@ from starlette.concurrency import run_in_threadpool
 
 from ai_sql_agent import __version__
 from ai_sql_agent.audit import AuditRecord, create_audit_store
+from ai_sql_agent.audit.objects import is_answer_sql
 from ai_sql_agent.auth import ApiKeyRecord
 from ai_sql_agent.catalog import DataCatalog
 from ai_sql_agent.feedback import (
@@ -244,6 +245,7 @@ async def lifespan(app: FastAPI):
         max_execution_seconds=settings.max_execution_seconds,
         max_result_bytes=settings.max_result_bytes,
         max_value_bytes=settings.max_value_bytes,
+        mode=settings.agent_mode,
     )
 
     log_event(
@@ -268,6 +270,7 @@ async def lifespan(app: FastAPI):
         max_execution_seconds=pipeline_config.max_execution_seconds,
         max_result_bytes=pipeline_config.max_result_bytes,
         max_value_bytes=pipeline_config.max_value_bytes,
+        agent_mode=pipeline_config.mode,
     )
 
     for section, key in (("chat", "problem"), ("embedding", "embedding_problem")):
@@ -1239,9 +1242,8 @@ def submit_feedback(
         query=str(audited.get("query") or ""),
         databases=list(audited.get("databases") or []),
         tables=list(audited.get("tables") or []),
-        sqls=[
-            item for item in (audited.get("sqls") or []) if isinstance(item, dict)
-        ],
+        # 只存答案步骤：工具循环审计里的探索和探查（kind 是 explore / probe）不当认证范例
+        sqls=[item for item in (audited.get("sqls") or []) if is_answer_sql(item)],
         comment=request.comment.strip(),
         caller=principal.caller,
         route=str(audited.get("route") or ""),

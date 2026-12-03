@@ -356,6 +356,111 @@ class EmittedStageSetTest(unittest.TestCase):
 
 
 @unittest.skipIf(CONTRACT is None, SKIP_REASON)
+class LoopModeEmittedStageSetTest(EmittedStageSetTest):
+    """
+    E 组的同一组断言，在工具循环模式下再跑一遍（设计稿 sql-agent-loop.md §5.5、§7.3）。
+
+    循环的每一轮投影成 generation、每次 run_sql 投影成 execution、交付的每一步投影成 validation；
+    内部的 schema_search 不在 `_STAGE_MAP` 里，不发。契约不用改：「步号严格递增」只约束 repair，
+    循环不发 repair。循环模式的 artifact 照样要过 artifact-data-part.schema.json。
+
+    服务按 `agent_mode=loop`（`AI_SQL_AGENT_MODE`）启动；循环的模型换成脚本化假模型，每条流一份
+    脚本（先 search_schema，再 run_sql 交付），跑完核对脚本正好用完——没走循环就会在这里失败。
+    """
+
+    SQL = "SELECT supplier_name FROM supplier WHERE on_time_rate < 0.9"
+
+    @classmethod
+    def setUpClass(cls):
+        from ai_sql_agent.api.app import app
+
+        settings = get_settings()
+        cls._mode_before = settings.agent_mode
+        settings.agent_mode = "loop"
+        try:
+            super().setUpClass()
+        except BaseException:
+            settings.agent_mode = cls._mode_before
+            raise
+        cls.pipeline = app.state.pipeline
+
+    @classmethod
+    def tearDownClass(cls):
+        try:
+            super().tearDownClass()
+        finally:
+            get_settings().agent_mode = cls._mode_before
+
+    def setUp(self):
+        from fakes.scripted_tool_model import call, reply
+
+        self._install(
+            reply(call("search_schema", query="供应商 准时率", database="erp_db")),
+            reply(call("run_sql", database="erp_db", sql=self.SQL, purpose="准时率低于 0.9 的供应商", final=True)),
+        )
+
+    def tearDown(self):
+        self.model.assert_exhausted()
+
+    def _install(self, *script) -> None:
+        from fakes.scripted_tool_model import ScriptedToolModel
+
+        from ai_sql_agent.pipeline.agent_loop import AgentLoop, AgentLoopModelClient
+
+        self.model = ScriptedToolModel(list(script))
+        self.pipeline.agent_loop = AgentLoop(self.pipeline, client=AgentLoopModelClient(transport=self.model))
+
+    def _stream_artifact(self) -> Dict[str, Any]:
+        body = {"jsonrpc": "2.0", "id": "loop-artifact", "method": "message/stream",
+                "params": {"message": {"kind": "message", "role": "user",
+                                       "messageId": "m",
+                                       "contextId": f"loop_{uuid.uuid4().hex[:8]}",
+                                       "parts": [{"kind": "text",
+                                                  "text": "查询准时率低于0.9的供应商名称"}],
+                                       "metadata": {"user_id": "u_loop"}}}}
+        with self.client.stream("POST", "/a2a", json=body,
+                                headers={"Accept": "text/event-stream"}) as response:
+            response.read()
+            events = [
+                json.loads(line[5:].strip())["result"]
+                for line in response.text.splitlines()
+                if line.startswith("data:")
+            ]
+        (artifact,) = [event for event in events if event.get("kind") == "artifact-update"]
+        return next(part["data"] for part in artifact["artifact"]["parts"] if part["kind"] == "data")
+
+    def _assert_data_part_valid(self, data: Dict[str, Any]) -> None:
+        validator = _validator("schema/artifact-data-part.schema.json")
+        self.assertTrue(validator.is_valid(data), [error.message for error in validator.iter_errors(data)])
+
+    def test_loop_turns_and_sql_runs_are_projected_onto_contract_stages(self):
+        self.assertEqual(self.pipeline.config.mode, "loop", "服务按 agent_mode 启动")
+        events = self._progress_events()
+        emitted = [event["metadata"]["stage"] for event in events]
+        for name in ("generation", "execution", "validation"):
+            self.assertIn(name, emitted)
+        self.assertNotIn("schema_search", emitted, "循环的内部 stage 不发（§5.5）")
+        generation_steps = [
+            event["metadata"].get("step") for event in events if event["metadata"]["stage"] == "generation"
+        ]
+        self.assertEqual(generation_steps, [1, 2], "每一轮一个 generation，step 是第几轮")
+
+    def test_loop_artifact_matches_the_data_part_schema(self):
+        data = self._stream_artifact()
+        self._assert_data_part_valid(data)
+        self.assertEqual([step["final_sql"] for step in data["steps"]], [self.SQL])
+
+    def test_a_loop_that_delivers_nothing_still_emits_a_valid_artifact(self):
+        from fakes.scripted_tool_model import reply
+
+        self._install(reply(text="先不查。"), reply(text="还是不查。"))
+        data = self._stream_artifact()
+        self._assert_data_part_valid(data)
+        (step,) = data["steps"]
+        self.assertFalse(step["success"])
+
+
+@unittest.skipIf(CONTRACT is None, SKIP_REASON)
 class TerminalFrameTest(unittest.TestCase):
     """
     F 组（契约 v1.13）：我方真正发出去的终态帧要过 `schema/terminal-event.schema.json`。

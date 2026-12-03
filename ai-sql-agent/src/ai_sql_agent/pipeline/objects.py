@@ -110,6 +110,20 @@ class PipelineConfig:
     # False 时使用进程内执行器，便于离线快速运行
     use_mcp_protocol: bool = False
 
+    mode: str = "pipeline"
+    """
+    查询模式：`pipeline`（默认：规划 + 逐步生成执行）或 `loop`（工具循环，设计稿
+    sql-agent-loop.md §5）。API 服务按 `AI_SQL_AGENT_MODE` 填（`api/app.py` 的 `lifespan`）。
+    只替换「规划 + 逐步」那一段，准备阶段和降级出口两种模式共用。
+    """
+
+    loop_budget: Optional[Any] = None
+    """
+    工具循环的预算（`ai_sql_agent.pipeline.loop_tools.LoopBudget`）。None 时按
+    `AI_SQL_LOOP_MAX_TURNS` / `AI_SQL_LOOP_MAX_SQL_RUNS` / `AI_SQL_LOOP_WALL_CLOCK_S` 取。
+    类型写成 Any 的理由同 `semantic_layer`：objects 不反向依赖循环的模块。
+    """
+
 
 @dataclass
 class StepExecutionLog:
@@ -189,6 +203,29 @@ class PipelineResult:
 
     degrade_reason: str = ""
     """降级原因，如 model_unavailable / model_unavailable_replayed_sql。"""
+
+    mode: str = "pipeline"
+    """这次查询走的模式（`PipelineConfig.mode`）。"""
+
+    loop: Dict[str, Any] = field(default_factory=dict)
+    """
+    工具循环的摘要（`LoopOutcome.summary()`）：停止原因、轮数、SQL 次数、每次工具调用的轨迹
+    （设计稿附录 A）。评测报告的 `loop_trace` 取这里的 trajectory。流水线模式为空。
+    """
+
+    explored_sqls: List[Dict[str, str]] = field(default_factory=list)
+    """
+    工具循环里执行过（或被权限拒掉）、但没有交付的 SQL：`{"database", "sql"}`。
+
+    交付的步骤在 `step_logs` 里；这些不是答案步骤，审计里记成 `kind: explore`（设计稿 §5.4），
+    降级重放和认证范例都跳过它们。流水线模式为空。
+    """
+
+    denied_tables: List[str] = field(default_factory=list)
+    """
+    工具循环里 run_sql 被权限拒掉的表或列。流水线把被拒那一步留在 `step_logs` 里，审计从报错里
+    取名字；循环里被拒的那条不会被交付，所以单独带出来。流水线模式为空。
+    """
 
     def to_dict(self) -> Dict[str, Any]:
         """转换为字典。"""

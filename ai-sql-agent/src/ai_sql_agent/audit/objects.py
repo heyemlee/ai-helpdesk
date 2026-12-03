@@ -9,6 +9,26 @@ def utc_now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
+SQL_KIND_ANSWER = "answer"
+SQL_KIND_EXPLORE = "explore"
+SQL_KIND_PROBE = "probe"
+NON_ANSWER_SQL_KINDS = frozenset({SQL_KIND_EXPLORE, SQL_KIND_PROBE})
+"""
+审计 `sqls` 每一项的 `kind`（工具循环的设计稿 sql-agent-loop.md §5.4）。只有工具循环的记录带它：
+交付的步骤是 answer，探索时跑过、没交付的是 explore，交付前检查自己跑的探查是 probe（PR5）。
+流水线的记录不带 `kind`，每一项都是答案步骤。
+"""
+
+
+def is_answer_sql(item: Any) -> bool:
+    """
+    审计 `sqls` 的这一项是不是答案步骤。降级重放（`audit.store._parse_steps`）和认证范例
+    （`/feedback` → `feedback.store._to_certified`）只能用答案步骤：探索查询照着重放会被当成
+    步骤跑，收进范例库就成了「确认答对了」的写法。
+    """
+    return isinstance(item, dict) and str(item.get("kind") or SQL_KIND_ANSWER) not in NON_ANSWER_SQL_KINDS
+
+
 @dataclass
 class AuditRecord:
     """
@@ -35,7 +55,12 @@ class AuditRecord:
     databases: List[str] = field(default_factory=list)
     tables: List[str] = field(default_factory=list)
     sqls: List[Dict[str, str]] = field(default_factory=list)
-    """每步实际执行的 {database, sql}；跨库查询各步的库不同，不能只存 SQL。"""
+    """
+    每步实际执行的 {database, sql}；跨库查询各步的库不同，不能只存 SQL。
+
+    工具循环的记录每一项另带 `kind`（answer / explore / probe，见 `is_answer_sql`）：
+    探索和探查也读了业务数据，审计要覆盖，但它们不是答案步骤。
+    """
     denied_tables: List[str] = field(default_factory=list)
 
     success: bool = True

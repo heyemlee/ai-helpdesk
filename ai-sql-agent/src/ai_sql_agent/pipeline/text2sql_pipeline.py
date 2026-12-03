@@ -17,6 +17,7 @@ from ai_sql_agent.auth import (
 from ai_sql_agent.auth.identifiers import bind_dialect
 from ai_sql_agent.core.errors import ModelCallError
 from ai_sql_agent.core.run_context import check_cancelled
+from ai_sql_agent.core.tool_calls import AGENT_LOOP_COMPONENT
 from ai_sql_agent.core import (
     get_logger,
     get_settings,
@@ -44,6 +45,7 @@ from ai_sql_agent.execution.objects import MCPExecutionResult
 from ai_sql_agent.execution.dialects import get_dialect
 
 from . import backfill_use, provenance
+from .agent_loop import AgentLoop, LoopBudget
 from ai_sql_agent.retrieval.access import ALLOW_ALL, SchemaAccessFilter
 from ai_sql_agent.retrieval.hierarchical_service import (
     DatabaseSource,
@@ -247,6 +249,9 @@ def column_budget_for(embedding_client) -> tuple:
 
 _logger = get_logger("pipeline")
 
+PIPELINE_MODES = ("pipeline", "loop")
+"""`PipelineConfig.mode` 的取值：流水线（默认）和工具循环（设计稿 sql-agent-loop.md §5）。"""
+
 
 class _ModelUnavailable(Exception):
     """规划 / 生成 / 修复时模型不可用：交给 `_run` 走降级出口（`_degrade`）。"""
@@ -292,6 +297,10 @@ class Text2SQLPipeline:
         certified_lookup: Optional[Callable[..., Sequence[object]]] = None,
     ):
         self.config = config or PipelineConfig()
+        if self.config.mode not in PIPELINE_MODES:
+            raise ValueError(
+                f"不认识的查询模式 {self.config.mode!r}：只有 {' / '.join(PIPELINE_MODES)}"
+            )
         self.sql_history_lookup = sql_history_lookup
         """
         (user_id, query) -> [(database, sql)]，取该用户同一问题上次成功执行的 SQL。
@@ -370,6 +379,27 @@ class Text2SQLPipeline:
             ),
             max_attempts=self.config.max_repair_attempts,
         )
+        self._agent_loop: Optional[AgentLoop] = None
+        self._agent_loop_lock = threading.Lock()
+
+    @property
+    def agent_loop(self) -> AgentLoop:
+        """
+        工具循环（`mode="loop"` 时用）。第一次用到才建：建循环的模型连接会在熔断表里登记
+        `agent_loop` 一项，`/health` 和管理接口的快照都看得见，流水线模式不该多出这一项。
+        测试和金标轨迹冒烟直接赋值，换上脚本化的模型。
+        """
+        with self._agent_loop_lock:
+            if self._agent_loop is None:
+                self._agent_loop = AgentLoop(
+                    self, budget=self.config.loop_budget or LoopBudget.from_settings()
+                )
+            return self._agent_loop
+
+    @agent_loop.setter
+    def agent_loop(self, loop: AgentLoop) -> None:
+        with self._agent_loop_lock:
+            self._agent_loop = loop
 
     def run(
         self,
@@ -423,6 +453,9 @@ class Text2SQLPipeline:
 
         顺序由代码固定：准备（归一化 → 抽词 → 检索）→ 规划 → 逐步（生成 → 执行 → 修复 → 校验）
         → 收尾。规划、生成、修复里模型不可用时，统一从这里走降级出口（`_degrade`）。
+
+        `mode="loop"` 时「规划 + 逐步」换成工具循环（设计稿 sql-agent-loop.md §5.1），准备、
+        收尾和降级出口不变；循环里模型不可用同样走 `_degrade`，失败阶段记 `agent_loop`。
         """
         access = access or ALLOW_ALL
         prepared = self._prepare(
@@ -432,13 +465,23 @@ class Text2SQLPipeline:
             history_queries=history_queries,
             access=access,
         )
+        loop_outcome = None
         try:
-            cot_result = self._plan(prepared)
-            step_logs = self._run_steps(
-                query, prepared, cot_result, access=access, user_id=user_id
-            )
+            if self.config.mode == "loop":
+                try:
+                    loop_outcome = self.agent_loop.run(
+                        query, prepared, access=access, user_id=user_id
+                    )
+                    cot_result, step_logs = self.agent_loop.to_pipeline(loop_outcome)
+                except ModelCallError as exc:
+                    raise _ModelUnavailable(AGENT_LOOP_COMPONENT, exc) from exc
+            else:
+                cot_result = self._plan(prepared)
+                step_logs = self._run_steps(
+                    query, prepared, cot_result, access=access, user_id=user_id
+                )
         except _ModelUnavailable as unavailable:
-            return self._degrade(
+            degraded = self._degrade(
                 query=query,
                 keywords=prepared.keywords,
                 schema_context=prepared.schema_context,
@@ -448,7 +491,23 @@ class Text2SQLPipeline:
                 failed_stage=unavailable.failed_stage,
                 error=unavailable.error,
             )
-        return self._finish(query, prepared, cot_result, step_logs)
+            degraded.mode = self.config.mode
+            return degraded
+        if loop_outcome is None:
+            return self._finish(query, prepared, cot_result, step_logs)
+
+        result = self._finish(
+            query,
+            prepared,
+            cot_result,
+            step_logs,
+            extra_prompt_columns=loop_outcome.shown_columns,
+        )
+        result.mode = "loop"
+        result.loop = loop_outcome.summary()
+        result.explored_sqls = list(loop_outcome.explored)
+        result.denied_tables = list(loop_outcome.denied_tables)
+        return result
 
     def _prepare(
         self,
@@ -1179,8 +1238,14 @@ class Text2SQLPipeline:
         prepared: "_PreparedQuery",
         cot_result,
         step_logs: List[StepExecutionLog],
+        extra_prompt_columns: Optional[Sequence[str] | set] = None,
     ) -> PipelineResult:
-        """完成日志与结果组装。"""
+        """
+        完成日志与结果组装。
+
+        `extra_prompt_columns` 是预取之外模型还看过的列（工具循环里 search_schema 给的），
+        并进 `prompt_columns`，字段召回率仍按「模型实际看到的」算。流水线模式不传。
+        """
         retrieval_result = prepared.retrieval_result
         normalization = prepared.normalization
         resolved_keywords = prepared.keywords
@@ -1206,10 +1271,17 @@ class Text2SQLPipeline:
             usage=usage_summary(),
         )
 
+        prompt_columns = columns_in_prompt(schema_context)
+        if extra_prompt_columns:
+            known = set(prompt_columns)
+            prompt_columns += sorted(
+                column for column in extra_prompt_columns if column not in known
+            )
+
         return PipelineResult(
             query=query,
             retrieved_columns=retrieved_columns,
-            prompt_columns=columns_in_prompt(schema_context),
+            prompt_columns=prompt_columns,
             normalization=normalization.to_dict(),
             keywords=resolved_keywords,
             schema_context=schema_context,
