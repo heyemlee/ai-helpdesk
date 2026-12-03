@@ -17,17 +17,19 @@ from __future__ import annotations
 import logging
 import time
 from dataclasses import dataclass, field, replace
-from typing import Any, Dict, List, Optional, Sequence, Set, Tuple
+from typing import Any, Dict, List, Mapping, Optional, Sequence, Set, Tuple
 
 from ai_sql_agent.auth import extract_referenced_tables
 from ai_sql_agent.core import get_logger, log_event, stage
 from ai_sql_agent.core.errors import ModelCallError, ModelCredentialUnavailableError
-from ai_sql_agent.core.metrics import RESULT_ANOMALIES
+from ai_sql_agent.core.metrics import LOOP_PROBES, LOOP_REFUSALS, LOOP_RUNS, LOOP_TURNS, RESULT_ANOMALIES
 from ai_sql_agent.core.model_client import FollowsModelSettings
 from ai_sql_agent.core.run_context import current_run
+from ai_sql_agent.core.run_context import emit as emit_run_event
 from ai_sql_agent.core.tool_calls import (
     AGENT_LOOP_COMPONENT,
     STOP_LENGTH,
+    ToolCall,
     ToolChoice,
     ToolSpec,
     ToolTurn,
@@ -45,6 +47,7 @@ from .loop_tools import (
     LoopBudget,
     LoopTools,
     ToolResult,
+    _clip_args,
     tool_specs,
 )
 from .objects import StepExecutionLog
@@ -62,6 +65,7 @@ __all__ = [
     "LoopModelUnavailable",
     "LoopOutcome",
     "ToolResult",
+    "report_finished",
 ]
 
 _logger = get_logger("pipeline.loop")
@@ -72,6 +76,8 @@ STOP_NO_ANSWER = "no_answer"
 STOP_MODEL_UNAVAILABLE = "model_unavailable"
 """模型中途不可用：循环的结果没用上，查询走降级（`LoopModelUnavailable`、`LoopOutcome.interrupted`）。"""
 _DELIVERING_STOPS = (STOP_SUBMITTED, STOP_FORCED)
+_SQL_OUTCOMES = ("ok", "error", "denied")
+"""run_sql 的这几种结果执行过 SQL（或被权限拒掉），进审计；别的（去重、检查没过、参数错）没碰业务库。"""
 
 _DIALECT_LABELS = {"sqlite": "SQLite", "postgres": "PostgreSQL", "postgresql": "PostgreSQL", "mysql": "MySQL"}
 
@@ -209,6 +215,10 @@ class LoopOutcome:
     """交付前检查每一项退回了几次。"""
     probe_runs: int = 0
     """交付前检查实际跑了几次探查。"""
+    error_category: str = ""
+    """stop 是 model_unavailable 时，模型报错的类别（`ModelCallError.category`）。"""
+    after_delivery: bool = False
+    """已经交付、转成步骤时（语义自检）模型才不可用（`interrupted`）。"""
 
     def summary(self) -> Dict[str, Any]:
         """进 `PipelineResult.loop` 的摘要；评测报告的 `loop_trace` 取其中的 trajectory。"""
@@ -246,6 +256,8 @@ class LoopOutcome:
             trajectory=trajectory,
             local_schemas={},
             flagged=[],
+            error_category=error_category,
+            after_delivery=True,
         )
 
 
@@ -322,7 +334,8 @@ class AgentLoop:
                 "error_category": exc.category,
             })
             outcome = self._outcome(
-                state, query, prepared, STOP_MODEL_UNAVAILABLE, f"模型不可用，循环停在第 {state.turns} 轮"
+                state, query, prepared, STOP_MODEL_UNAVAILABLE, f"模型不可用，循环停在第 {state.turns} 轮",
+                error_category=exc.category,
             )
             raise LoopModelUnavailable(exc, outcome) from exc
         return self._outcome(state, query, prepared, stop, reason)
@@ -421,9 +434,9 @@ class AgentLoop:
         for index, tool_call in enumerate(reply.tool_calls):
             if state.tools.delivered:
                 # 已经交付，对话到此为止：后面的调用不执行，也不用回结果
-                state.trajectory.append(
-                    {"turn": turn, "call_id": tool_call.id, "tool": tool_call.name, "outcome": "skipped"}
-                )
+                skipped = {"turn": turn, "call_id": tool_call.id, "tool": tool_call.name, "outcome": "skipped"}
+                state.trajectory.append(skipped)
+                emit_run_event("loop.tool", step=turn, **tool_event(skipped, tool_call))
                 continue
             if index >= self.budget.max_calls_per_turn:
                 result = ToolResult(
@@ -443,6 +456,7 @@ class AgentLoop:
                 result = state.tools.call(tool_call, turn=turn)
             state.messages.append(tool_result_message(tool_call.id, result.content, is_error=result.is_error))
             state.trajectory.append(result.record)
+            emit_run_event("loop.tool", step=turn, **tool_event(result.record, tool_call))
 
     @staticmethod
     def _say(state: _LoopState, text: str) -> None:
@@ -462,12 +476,17 @@ class AgentLoop:
         reason: str,
         *,
         no_visible_tables: bool = False,
+        error_category: str = "",
     ) -> LoopOutcome:
+        """
+        循环的结果。日志、`loop.finished` 事件和指标不在这里发：交付之后转成步骤时还可能断
+        （`interrupted`），停止原因要等 `Text2SQLPipeline._run` 确定了再报（`report_finished`）。
+        """
         tools = state.tools
         delivered = list(tools.delivered) if stop in _DELIVERING_STOPS else []
         delivered_ids = {handle.id for handle in delivered}
         for entry in state.trajectory:
-            if entry.get("tool") == RUN_SQL and entry.get("outcome") in ("ok", "error", "denied"):
+            if entry.get("tool") == RUN_SQL and entry.get("outcome") in _SQL_OUTCOMES:
                 entry["kind"] = "answer" if entry.get("handle") in delivered_ids else "explore"
         selected = list(getattr(prepared.retrieval_result, "selected_databases", []) or [])
         database = tools.last_database or next(iter(selected), "") or next(iter(self.pipeline.dialects), "")
@@ -489,20 +508,7 @@ class AgentLoop:
             flagged=list(tools.flagged) if delivered else [],
             refusals=dict(tools.checks.refusals),
             probe_runs=tools.checks.probe_runs,
-        )
-        log_event(
-            _logger,
-            logging.INFO,
-            "agent_loop.finished",
-            stop=stop,
-            reason=reason,
-            turns=state.turns,
-            sql_runs=tools.sql_runs,
-            delivered=[handle.id for handle in delivered],
-            explored=len(outcome.explored),
-            refusals={name: count for name, count in outcome.refusals.items() if count},
-            probe_runs=outcome.probe_runs,
-            flagged=[item.check for item in outcome.flagged],
+            error_category=error_category,
         )
         return outcome
 
@@ -701,3 +707,94 @@ def _audit_entry(entry: Dict[str, Any]) -> Dict[str, str]:
     if entry.get("kind"):
         audited["kind"] = entry["kind"]
     return audited
+
+
+# ----------------------------------------------------------------------
+# 可观测（§5.4）：loop.tool / loop.finished 事件和指标
+# ----------------------------------------------------------------------
+
+
+def tool_event(record: Mapping[str, Any], tool_call: ToolCall) -> Dict[str, Any]:
+    """
+    一次工具调用的 `loop.tool` 事件字段：就是这条轨迹（附录 A），补齐控制台要用的几个固定字段
+    （handle、depends_on、refusal、kind、is_error、duration_ms，没有的是 null / 空列表）。
+
+    - SQL 照 `tool.sql` 的口径放在顶层 `sql`：模型写的原样（带 `{{rK.列}}`，执行的那条展开后的在
+      `tool.sql` 里），事件日志按 8192 字截；不留在 args 里（轨迹的 args 是给评测报告的，按 2000 字截过）。
+    - kind：执行过（或被权限拒掉）的 run_sql 是 `run_sql`，同这条 SQL 的 `tool.sql`；别的是 null。
+      执行的时候还不知道会不会被交付：answer / explore 看 `loop.finished` 的 delivered。
+    - 交付之后没执行的调用（skipped）、超过每轮上限的、收尾轮不许用的，轨迹里没有参数，这里照模型
+      发的补上，看得出它想干什么。
+    """
+    arguments = tool_call.arguments if isinstance(tool_call.arguments, Mapping) else {}
+    args = dict(record["args"]) if isinstance(record.get("args"), Mapping) else _clip_args(arguments)
+    tool = record.get("tool")
+    event = {
+        **record,
+        "args": args,
+        "handle": record.get("handle"),
+        "depends_on": list(record.get("depends_on") or []),
+        "refusal": record.get("refusal"),
+        "kind": RUN_SQL if tool == RUN_SQL and record.get("outcome") in _SQL_OUTCOMES else None,
+        "is_error": bool(record.get("is_error", False)),
+        "duration_ms": record.get("duration_ms"),
+    }
+    if tool == RUN_SQL:
+        sql = arguments.get("sql")
+        args.pop("sql", None)
+        event["sql"] = sql if isinstance(sql, str) else None
+    return event
+
+
+def report_finished(outcome: LoopOutcome) -> None:
+    """
+    循环结束：一条日志 `agent_loop.finished`、一条运行事件 `loop.finished`、几项指标，口径相同。
+
+    由 `Text2SQLPipeline._run` 在停止原因确定的地方调，每次循环恰好一次：交付或 no_answer（转成步骤
+    之后）、模型中途不可用（`LoopModelUnavailable`）、交付之后转成步骤时模型不可用
+    （`LoopOutcome.interrupted`，after_delivery=true）。取消（`RunCancelled`）不算结束，不报。
+
+    指标的标签只有停止原因和检查名（取值有限），不带 SQL、问题和用户。
+    """
+    delivered = [handle.id for handle in outcome.delivered]
+    flagged = [item.check for item in outcome.flagged]
+    log_event(
+        _logger,
+        logging.INFO,
+        "agent_loop.finished",
+        stop=outcome.stop,
+        reason=outcome.reason,
+        turns=outcome.turns,
+        sql_runs=outcome.sql_runs,
+        delivered=delivered,
+        explored=len(outcome.explored),
+        refusals={name: count for name, count in outcome.refusals.items() if count},
+        probe_runs=outcome.probe_runs,
+        flagged=flagged,
+        after_delivery=outcome.after_delivery,
+        error_category=outcome.error_category,
+    )
+    emit_run_event(
+        "loop.finished",
+        stop=outcome.stop,
+        reason=outcome.reason,
+        turns=outcome.turns,
+        sql_runs=outcome.sql_runs,
+        refused=sum(outcome.refusals.values()),
+        refusals=dict(outcome.refusals),
+        probe_runs=outcome.probe_runs,
+        delivered=delivered,
+        answer=delivered[-1] if delivered else None,
+        flagged=flagged,
+        explored=len(outcome.explored),
+        after_delivery=outcome.after_delivery,
+        error_category=outcome.error_category or None,
+        no_visible_tables=outcome.no_visible_tables,
+    )
+    LOOP_TURNS.observe(outcome.turns)
+    LOOP_RUNS.inc(stop=outcome.stop)
+    for check, count in outcome.refusals.items():
+        if count:
+            LOOP_REFUSALS.inc(count, check=check)
+    if outcome.probe_runs:
+        LOOP_PROBES.inc(outcome.probe_runs)

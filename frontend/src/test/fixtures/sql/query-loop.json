@@ -1,0 +1,332 @@
+{
+  "run_id": "9c177ee7de804aafa07a2a1d0560f97f",
+  "response": {
+    "evidence": [
+      {
+        "evidence_id": "ev_d071eaba4a5e81640aafb3d965bbddd3484a0024a520939802ab0bb988e96c98",
+        "entity": {
+          "kind": "query_row",
+          "query_hash": "8cbf0b4301b33c90902eb3db914586ce955585b1482d8fe80bc2ed87a63fff82",
+          "row_index": 0
+        },
+        "field": "project_code",
+        "value": "J24001",
+        "unit": null,
+        "as_of": "2026-12-03T18:37:55.757Z",
+        "as_of_source": "query_time",
+        "database": "pm_db",
+        "step_index": 0,
+        "row_index": 0,
+        "query_hash": "8cbf0b4301b33c90902eb3db914586ce955585b1482d8fe80bc2ed87a63fff82",
+        "source_records": [],
+        "issues": []
+      },
+      {
+        "evidence_id": "ev_b80554fa343d1c13295649b8cf882b625d10e1ba02ee956bf909c8ce8d66104d",
+        "entity": {
+          "kind": "query_row",
+          "query_hash": "8cbf0b4301b33c90902eb3db914586ce955585b1482d8fe80bc2ed87a63fff82",
+          "row_index": 1
+        },
+        "field": "project_code",
+        "value": "J24003",
+        "unit": null,
+        "as_of": "2026-12-03T18:37:55.757Z",
+        "as_of_source": "query_time",
+        "database": "pm_db",
+        "step_index": 0,
+        "row_index": 1,
+        "query_hash": "8cbf0b4301b33c90902eb3db914586ce955585b1482d8fe80bc2ed87a63fff82",
+        "source_records": [],
+        "issues": []
+      },
+      {
+        "evidence_id": "ev_695b83ab1467782d287b980e73069fb17384ac9dfdbaa46ee86082a88ca38e34",
+        "entity": {
+          "kind": "query_row",
+          "query_hash": "8cbf0b4301b33c90902eb3db914586ce955585b1482d8fe80bc2ed87a63fff82",
+          "row_index": 2
+        },
+        "field": "project_code",
+        "value": "J24006",
+        "unit": null,
+        "as_of": "2026-12-03T18:37:55.757Z",
+        "as_of_source": "query_time",
+        "database": "pm_db",
+        "step_index": 0,
+        "row_index": 2,
+        "query_hash": "8cbf0b4301b33c90902eb3db914586ce955585b1482d8fe80bc2ed87a63fff82",
+        "source_records": [],
+        "issues": []
+      },
+      {
+        "evidence_id": "ev_9b9611a7764c7406abbb69681e3423dfd2395f451f007e80a333b6c9df4ac922",
+        "entity": {
+          "kind": "query_row",
+          "query_hash": "3c6fc90802aca8e7f291ba9a258df80a3651d195188aade4a76c326bc97e852b",
+          "row_index": 0
+        },
+        "field": "job_no",
+        "value": "J24001",
+        "unit": null,
+        "as_of": "2026-12-03T18:37:55.772Z",
+        "as_of_source": "query_time",
+        "database": "erp_db",
+        "step_index": 1,
+        "row_index": 0,
+        "query_hash": "3c6fc90802aca8e7f291ba9a258df80a3651d195188aade4a76c326bc97e852b",
+        "source_records": [],
+        "issues": []
+      },
+      {
+        "evidence_id": "ev_b1f903df68d7cdda245f3b8c8319d0f1d3b3c28d33bb1c40cca073add62166ff",
+        "entity": {
+          "kind": "query_row",
+          "query_hash": "3c6fc90802aca8e7f291ba9a258df80a3651d195188aade4a76c326bc97e852b",
+          "row_index": 0
+        },
+        "field": "received_amt",
+        "value": 636000.0,
+        "unit": "CNY",
+        "as_of": "2026-12-03T18:37:55.772Z",
+        "as_of_source": "query_time",
+        "database": "erp_db",
+        "step_index": 1,
+        "row_index": 0,
+        "query_hash": "3c6fc90802aca8e7f291ba9a258df80a3651d195188aade4a76c326bc97e852b",
+        "source_records": [],
+        "issues": []
+      },
+      {
+        "evidence_id": "ev_267d709595dde980882bd45ed962d1d098ca013450daa79bb49a3ff123b2e8e7",
+        "entity": {
+          "kind": "query_row",
+          "query_hash": "3c6fc90802aca8e7f291ba9a258df80a3651d195188aade4a76c326bc97e852b",
+          "row_index": 1
+        },
+        "field": "job_no",
+        "value": "J24003",
+        "unit": null,
+        "as_of": "2026-12-03T18:37:55.772Z",
+        "as_of_source": "query_time",
+        "database": "erp_db",
+        "step_index": 1,
+        "row_index": 1,
+        "query_hash": "3c6fc90802aca8e7f291ba9a258df80a3651d195188aade4a76c326bc97e852b",
+        "source_records": [],
+        "issues": []
+      },
+      {
+        "evidence_id": "ev_1b735ffd9d2ffde0d80389a1552fbc906789bc6cfe130bf64bd892b39fd84bee",
+        "entity": {
+          "kind": "query_row",
+          "query_hash": "3c6fc90802aca8e7f291ba9a258df80a3651d195188aade4a76c326bc97e852b",
+          "row_index": 1
+        },
+        "field": "received_amt",
+        "value": 186000.0,
+        "unit": "CNY",
+        "as_of": "2026-12-03T18:37:55.772Z",
+        "as_of_source": "query_time",
+        "database": "erp_db",
+        "step_index": 1,
+        "row_index": 1,
+        "query_hash": "3c6fc90802aca8e7f291ba9a258df80a3651d195188aade4a76c326bc97e852b",
+        "source_records": [],
+        "issues": []
+      }
+    ],
+    "observed_at": "2026-12-03T18:37:55.757000+00:00",
+    "trace_id": "f37a8ed758254ed0",
+    "degraded": false,
+    "degrade_reason": "",
+    "route": "database_query",
+    "confidence": 0.9,
+    "reason": "问题包含查询、统计、筛选或指标计算意图",
+    "answer": "已完成数据库查询。查询结果：[{\"database\": \"pm_db\", \"sql\": \"SELECT project_code FROM project WHERE actual_cost > budget_amt\", \"success\": true, \"columns\": [\"project_code\"], \"rows\": [{\"project_code\": \"J24001\"}, {\"project_code\": \"J24003\"}, {\"project_code\": \"J24006\"}], \"row_count\": 3, \"error\": null, \"truncated\": false, \"row_limit\": 1000, \"as_of\": \"2026-12-03T18:37:55.757Z\", \"as_of_source\": \"query_time\"}, {\"database\": \"erp_db\", \"sql\": \"SELECT job_no, SUM(po_amt) AS received_amt FROM purchase_order WHERE job_no IN ('J24001', 'J24003', 'J24006') AND po_status = 'received' GROUP BY job_no\", \"success\": true, \"columns\": [\"job_no\", \"received_amt\"], \"rows\": [{\"job_no\": \"J24001\", \"received_amt\": 636000.0}, {\"job_no\": \"J24003\", \"received_amt\": 186000.0}], \"row_count\": 2, \"error\": null, \"truncated\": false, \"row_limit\": 1000, \"as_of\": \"2026-12-03T18:37:55.772Z\", \"as_of_source\": \"query_time\"}]",
+    "queried_database": true,
+    "selected_databases": [
+      "pm_db",
+      "erp_db"
+    ],
+    "steps": [
+      {
+        "database": "pm_db",
+        "sql": "SELECT project_code FROM project WHERE actual_cost > budget_amt",
+        "final_sql": "SELECT project_code FROM project WHERE actual_cost > budget_amt",
+        "success": true,
+        "row_count": 3,
+        "truncated": false,
+        "rows": [
+          {
+            "project_code": "J24001"
+          },
+          {
+            "project_code": "J24003"
+          },
+          {
+            "project_code": "J24006"
+          }
+        ],
+        "error": null,
+        "repair_attempts": [],
+        "risk_findings": [],
+        "row_limit": 1000,
+        "observed_at": "2026-12-03T18:37:55.757Z",
+        "as_of": "2026-12-03T18:37:55.757Z",
+        "as_of_source": "query_time",
+        "column_units": {},
+        "column_metadata": {
+          "project_code": {
+            "database": "pm_db",
+            "table": "project",
+            "column": "project_code",
+            "description": "项目编号。与 ERP 域的 job_no 指同一工程，两库间无外键，靠命名约定关联。",
+            "business_usage": "跨库关联键：按命名约定对应 erp_db 的 job_no。",
+            "semantic_role": "join_key",
+            "output_field": "project_code",
+            "schema_revision": "69efd1470b1b72336bc70124afd36ba081890f66b1a1c169086a934c7ccfeb7c",
+            "query_hash": "8cbf0b4301b33c90902eb3db914586ce955585b1482d8fe80bc2ed87a63fff82"
+          }
+        },
+        "source_records": []
+      },
+      {
+        "database": "erp_db",
+        "sql": "SELECT job_no, SUM(po_amt) AS received_amt FROM purchase_order WHERE job_no IN ('J24001', 'J24003', 'J24006') AND po_status = 'received' GROUP BY job_no",
+        "final_sql": "SELECT job_no, SUM(po_amt) AS received_amt FROM purchase_order WHERE job_no IN ('J24001', 'J24003', 'J24006') AND po_status = 'received' GROUP BY job_no",
+        "success": true,
+        "row_count": 2,
+        "truncated": false,
+        "rows": [
+          {
+            "job_no": "J24001",
+            "received_amt": 636000.0
+          },
+          {
+            "job_no": "J24003",
+            "received_amt": 186000.0
+          }
+        ],
+        "error": null,
+        "repair_attempts": [],
+        "risk_findings": [],
+        "row_limit": 1000,
+        "observed_at": "2026-12-03T18:37:55.772Z",
+        "as_of": "2026-12-03T18:37:55.772Z",
+        "as_of_source": "query_time",
+        "column_units": {
+          "received_amt": "CNY"
+        },
+        "column_metadata": {
+          "job_no": {
+            "database": "erp_db",
+            "table": "purchase_order",
+            "column": "job_no",
+            "description": "工程号，标明这笔采购归属哪个工程。",
+            "business_usage": "按工程归集采购成本；跨库对应 project.project_code。",
+            "semantic_role": "join_key",
+            "output_field": "job_no",
+            "schema_revision": "131c22e4c28106b083d9a57d9ec264265804bbf4c7511f29aeba86b644eb81fd",
+            "query_hash": "3c6fc90802aca8e7f291ba9a258df80a3651d195188aade4a76c326bc97e852b"
+          }
+        },
+        "source_records": []
+      }
+    ],
+    "step_logs": [
+      {
+        "database": "pm_db",
+        "sql": "SELECT project_code FROM project WHERE actual_cost > budget_amt",
+        "final_sql": "SELECT project_code FROM project WHERE actual_cost > budget_amt",
+        "success": true,
+        "row_count": 3,
+        "truncated": false,
+        "rows": [
+          {
+            "project_code": "J24001"
+          },
+          {
+            "project_code": "J24003"
+          },
+          {
+            "project_code": "J24006"
+          }
+        ],
+        "error": null,
+        "repair_attempts": [],
+        "risk_findings": [],
+        "row_limit": 1000,
+        "observed_at": "2026-12-03T18:37:55.757Z",
+        "as_of": "2026-12-03T18:37:55.757Z",
+        "as_of_source": "query_time",
+        "column_units": {},
+        "column_metadata": {
+          "project_code": {
+            "database": "pm_db",
+            "table": "project",
+            "column": "project_code",
+            "description": "项目编号。与 ERP 域的 job_no 指同一工程，两库间无外键，靠命名约定关联。",
+            "business_usage": "跨库关联键：按命名约定对应 erp_db 的 job_no。",
+            "semantic_role": "join_key",
+            "output_field": "project_code",
+            "schema_revision": "69efd1470b1b72336bc70124afd36ba081890f66b1a1c169086a934c7ccfeb7c",
+            "query_hash": "8cbf0b4301b33c90902eb3db914586ce955585b1482d8fe80bc2ed87a63fff82"
+          }
+        },
+        "source_records": []
+      },
+      {
+        "database": "erp_db",
+        "sql": "SELECT job_no, SUM(po_amt) AS received_amt FROM purchase_order WHERE job_no IN ('J24001', 'J24003', 'J24006') AND po_status = 'received' GROUP BY job_no",
+        "final_sql": "SELECT job_no, SUM(po_amt) AS received_amt FROM purchase_order WHERE job_no IN ('J24001', 'J24003', 'J24006') AND po_status = 'received' GROUP BY job_no",
+        "success": true,
+        "row_count": 2,
+        "truncated": false,
+        "rows": [
+          {
+            "job_no": "J24001",
+            "received_amt": 636000.0
+          },
+          {
+            "job_no": "J24003",
+            "received_amt": 186000.0
+          }
+        ],
+        "error": null,
+        "repair_attempts": [],
+        "risk_findings": [],
+        "row_limit": 1000,
+        "observed_at": "2026-12-03T18:37:55.772Z",
+        "as_of": "2026-12-03T18:37:55.772Z",
+        "as_of_source": "query_time",
+        "column_units": {
+          "received_amt": "CNY"
+        },
+        "column_metadata": {
+          "job_no": {
+            "database": "erp_db",
+            "table": "purchase_order",
+            "column": "job_no",
+            "description": "工程号，标明这笔采购归属哪个工程。",
+            "business_usage": "按工程归集采购成本；跨库对应 project.project_code。",
+            "semantic_role": "join_key",
+            "output_field": "job_no",
+            "schema_revision": "131c22e4c28106b083d9a57d9ec264265804bbf4c7511f29aeba86b644eb81fd",
+            "query_hash": "3c6fc90802aca8e7f291ba9a258df80a3651d195188aade4a76c326bc97e852b"
+          }
+        },
+        "source_records": []
+      }
+    ],
+    "has_risk": false,
+    "execution_status": "success",
+    "succeeded_steps": 2,
+    "failed_steps": 0,
+    "repaired_steps": 0,
+    "result_truncated": false,
+    "as_of": "2026-12-03T18:37:55.757000+00:00",
+    "as_of_source": "query_time",
+    "currency": "CNY"
+  }
+}

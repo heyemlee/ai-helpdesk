@@ -13,7 +13,7 @@ import { conclusion, summaryText } from '@/lib/sql/ask-summary'
 import { domainTitleOf, sourceLabel } from '@/lib/sql/catalog'
 import { explainSqlError } from '@/lib/sql/errors'
 import { formatDuration, formatRange, formatTime, recordDates } from '@/lib/sql/format'
-import { hasKey } from '@/lib/sql/labels'
+import { closedSet, hasKey } from '@/lib/sql/labels'
 import { classify, splitSteps, type Classification, type QueryResult, type ResultStep } from '@/lib/sql/model'
 import { anomalyHelp, anomalyLabel, failureReason, stepColumns } from '@/lib/sql/steps'
 import { href } from '@/lib/route'
@@ -49,8 +49,11 @@ function AnswerHead({ children, aside }: { children: ReactNode; aside?: ReactNod
   )
 }
 
-/** 状态标签。每种状态都是"文字 + 色调"，颜色只是第二重提示 */
-function StatusChips({ view }: { view: Classification }) {
+/**
+ * 状态标签。每种状态都是"文字 + 色调"，颜色只是第二重提示。mode 是这次实际用的查询模式（运行记录里的），
+ * 没取就不显示
+ */
+function StatusChips({ view, mode = '' }: { view: Classification; mode?: string }) {
   const { t } = useT()
   const map: Record<Classification['kind'], ['success' | 'info' | 'caution' | 'danger' | 'neutral', Key]> = {
     success: ['success', 'sq.ask.status.success'],
@@ -66,6 +69,11 @@ function StatusChips({ view }: { view: Classification }) {
       {view.needsReview && <Chip tone="caution">{t('sq.ask.status.review')}</Chip>}
       {view.truncated && <Chip tone="caution">{t('sq.ask.status.truncated')}</Chip>}
       {view.degraded && <Chip tone="caution">{t('sq.ask.status.degraded')}</Chip>}
+      {mode && (
+        <span className="sq-mode-chip" data-mode={mode}>
+          <Chip tone={mode === 'loop' ? 'info' : 'neutral'}>{t('sq.mode.chip', { mode: closedSet('sq.mode', mode, t) })}</Chip>
+        </span>
+      )}
     </span>
   )
 }
@@ -306,7 +314,7 @@ function ResultAnswer({ turn, catalog, service, learning, actions }: {
 
   return (
     <div className="sq-answer">
-      <AnswerHead aside={elapsed}><StatusChips view={view} /></AnswerHead>
+      <AnswerHead aside={elapsed}><StatusChips view={view} mode={turn.mode} /></AnswerHead>
       <div className="sq-answer-body">
         {turn.rerun && (
           <Notice tone="info" title={t('sq.ask.origin.rerun.title')}>

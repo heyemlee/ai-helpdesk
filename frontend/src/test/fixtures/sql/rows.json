@@ -118,9 +118,9 @@
   "stable_order": true,
   "search_columns": [],
   "search_columns_limited": false,
-  "as_of": "2026-11-05T21:31:21.756Z",
+  "as_of": "2026-12-03T18:37:55.673Z",
   "as_of_source": "query_time",
   "dialect": "sqlite",
   "sql": "SELECT SUBSTR(\"order_no\", 1, 2001) AS \"order_no\", SUBSTR(\"job_no\", 1, 2001) AS \"job_no\", SUBSTR(\"customer_name\", 1, 2001) AS \"customer_name\", \"order_amt\", \"sign_date\", SUBSTR(\"order_status\", 1, 2001) AS \"order_status\" FROM \"sales_order\" ORDER BY \"sales_order\".\"order_no\" ASC LIMIT ? OFFSET ?",
-  "trace_id": "5ea39d5eb7b64964"
+  "trace_id": "a1c58c7db6ac48b0"
 }

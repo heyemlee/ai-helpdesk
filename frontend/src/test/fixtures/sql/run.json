@@ -1,6 +1,6 @@
 {
-  "run_id": "234e32cff5c5483b96e1a941cc2464a7",
-  "trace_id": "eb9bae566ffc4b6b",
+  "run_id": "ee88925185654f2aa0a00f1bd21f0c3e",
+  "trace_id": "658288ba12934f8d",
   "entry": "http_query",
   "caller": "console",
   "user_id": "console",
@@ -9,9 +9,9 @@
   "status": "completed",
   "cancel_reason": null,
   "error": null,
-  "created_at": "2026-11-05T21:31:21.776Z",
-  "updated_at": "2026-11-05T21:31:21.796Z",
-  "finished_at": "2026-11-05T21:31:21.796Z",
+  "created_at": "2026-12-03T18:37:55.693Z",
+  "updated_at": "2026-12-03T18:37:55.714Z",
+  "finished_at": "2026-12-03T18:37:55.714Z",
   "last_seq": 19,
   "usage": {
     "calls": 0,
@@ -22,6 +22,7 @@
   },
   "outcome": {
     "route": "database_query",
+    "mode": "pipeline",
     "degraded": false,
     "degrade_reason": "",
     "execution_status": "success",

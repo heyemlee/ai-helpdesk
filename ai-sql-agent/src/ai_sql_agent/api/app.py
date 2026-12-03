@@ -49,6 +49,7 @@ from .result_summary import (
     run_outcome,
     summarize_result,
 )
+from .query_mode import requested_mode
 from .schema_watcher import SchemaWatcher
 from .security import AuthGuard, require_admin, require_api_key
 
@@ -64,6 +65,14 @@ class QueryRequest(BaseModel):
     session_id: str = Field(min_length=1)
     query: str = Field(min_length=1)
     enable_long_term: bool = False
+    mode: Optional[Literal["pipeline", "loop"]] = Field(
+        default=None,
+        description=(
+            "这一次的查询模式：pipeline（流水线）或 loop（工具循环，试用）。只对 AI_SQL_AGENT_MODE_CALLERS "
+            "里的管理员 Key（控制台）生效；别的调用方带了也不理，照服务端默认（AI_SQL_AGENT_MODE）跑。"
+            "实际跑的模式在运行记录的 outcome.mode 里（GET /runs/{run_id}），不在响应体里。"
+        ),
+    )
 
 
 # StepLogResponse 挪到了 result_summary：/query、A2A send、A2A stream 三处共用同一份（契约 §4.4）
@@ -1024,6 +1033,8 @@ def _answer_query(request: QueryRequest, principal, run) -> QueryResponse:
         run_id=run.run_id if run is not None else "",
     )
 
+    # 按请求切模式（§5.3 灰度）：只认名单里的管理员 Key，别人带了照服务端默认跑。A2A 入口不传
+    mode = requested_mode(principal, request.mode)
     with runs.running(run) if runs is not None and run is not None else nullcontext():
         try:
             result = app.state.service.run(
@@ -1032,6 +1043,7 @@ def _answer_query(request: QueryRequest, principal, run) -> QueryResponse:
                 query=request.query,
                 enable_long_term=request.enable_long_term,
                 access=principal.policy,
+                **({"mode": mode} if mode is not None else {}),
             )
         except RunCancelled as exc:
             # 取消不是故障：审计照写（配额照计，契约 §5.5），状态码用 499（客户端关闭请求）
