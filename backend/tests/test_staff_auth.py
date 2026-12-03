@@ -113,13 +113,23 @@ async def test_expiry_revoke_logout_and_ownership(staff):
 
 async def test_shared_login_rate_limit_unknown_and_wrong_password(staff):
     auth, _, _, _ = staff
-    for _ in range(6):
-        with pytest.raises(HTTPException) as err:
-            await auth.login("unknown", "wrong", "peer")
-        assert err.value.status_code == 401
-    with pytest.raises(HTTPException) as err:
-        await StaffAuth(auth.db, "staff").login("unknown", "wrong", "peer")
-    assert err.value.status_code == 429
+    # The limiter counts in fixed windows of the database clock's minute. A trial that
+    # straddles a minute boundary starts counting again, so it is repeated with a fresh
+    # login and peer: a trial takes seconds, so the repeat fits inside the new minute.
+    minute = "SELECT floor(extract(epoch FROM clock_timestamp())/60)::bigint"
+    for trial in range(3):
+        started = await auth.db.fetchval(minute)
+        statuses = []
+        # The seventh attempt comes through a second StaffAuth: the count lives in the database.
+        for service in [auth] * 6 + [StaffAuth(auth.db, "staff")]:
+            with pytest.raises(HTTPException) as err:
+                await service.login(f"unknown-{trial}", "wrong", f"peer-{trial}")
+            statuses.append(err.value.status_code)
+        if await auth.db.fetchval(minute) == started:
+            break
+    else:
+        pytest.fail("every trial straddled a minute boundary")
+    assert statuses == [401] * 6 + [429]
 
 
 async def test_cancelled_hashes_keep_real_capacity_bounded():
