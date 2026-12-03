@@ -61,3 +61,6 @@ class VectorIndex:
             (int(index), float(scores[index]))
             for index in top_indices
         ]
+
+    def close(self) -> None:
+        """与 PgVectorIndex 同接口：内存索引没有连接要关。"""

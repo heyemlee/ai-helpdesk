@@ -263,6 +263,7 @@ class PipelineWiringTest(unittest.TestCase):
         from ai_sql_agent.pipeline import Text2SQLPipeline
 
         cls.pipeline = Text2SQLPipeline()
+        cls.addClassCleanup(cls.pipeline.close)
 
     def test_every_database_is_registered_at_startup(self):
         for database in self.pipeline.databases:
