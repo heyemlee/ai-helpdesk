@@ -123,10 +123,11 @@ def simple_erp_runner(
     from ai_sql_agent.pipeline.objects import PipelineConfig
     from ai_sql_agent.semantic import load_semantic_dir
 
-    check_mode(mode)  # 还不能跑的模式先拒绝，别白建一套库
+    check_mode(mode)  # 不认识的模式先拒绝，别白建一套库
     with _without_pgvector(), tempfile.TemporaryDirectory(prefix=prefix) as tmp:
         config = PipelineConfig(
-            semantic_layer=load_semantic_dir(build_simple_erp(Path(tmp)))
+            semantic_layer=load_semantic_dir(build_simple_erp(Path(tmp))),
+            mode=mode,
         )
         if enable_repair is not None:
             config.enable_repair = enable_repair

@@ -17,6 +17,7 @@ from pydantic import BaseModel
 
 from ai_sql_agent.api.business_evidence import BusinessEvidence, cells
 from ai_sql_agent.audit import AuditRecord
+from ai_sql_agent.audit.objects import SQL_KIND_ANSWER, SQL_KIND_EXPLORE
 from ai_sql_agent.core import log_event, usage_summary
 from ai_sql_agent.core.logging_setup import get_logger
 
@@ -196,12 +197,19 @@ def summarize_result(result) -> ResultSummary:
     selected: List[str] = []
     tables: List[str] = []
     audit_sqls: List[Dict[str, str]] = []
+    loop_denied: List[str] = []
     if result.pipeline_result is not None:
         selected = list(result.pipeline_result.selected_databases)
+        # 工具循环的记录每一项带 kind（设计稿 sql-agent-loop.md §5.4）：交付的步骤是 answer，
+        # 探索时跑过、没交付的是 explore。流水线的记录不带，和以前一字不差
+        loop_mode = getattr(result.pipeline_result, "mode", "pipeline") == "loop"
         for log in result.pipeline_result.step_logs:
             execution = log.execution_result
             if log.final_sql or log.sql:
-                audit_sqls.append({"database": log.database, "sql": log.final_sql or log.sql})
+                entry = {"database": log.database, "sql": log.final_sql or log.sql}
+                if loop_mode:
+                    entry["kind"] = SQL_KIND_ANSWER
+                audit_sqls.append(entry)
             elif execution.get("held_reason") and execution.get("success"):
                 audit_sqls.append({"database": log.database, "sql": ""})
             truncated = bool(execution.get("truncated"))
@@ -226,6 +234,13 @@ def summarize_result(result) -> ResultSummary:
                 source_records=list(getattr(log, "source_records", []) or []),
             ))
         tables = sorted({t for ts in result.pipeline_result.selected_tables.values() for t in ts})
+        if loop_mode:
+            audit_sqls.extend(
+                {"database": item["database"], "sql": item["sql"], "kind": SQL_KIND_EXPLORE}
+                for item in result.pipeline_result.explored_sqls
+            )
+            # 被权限拒掉的那条不会被交付，名字单独带出来（流水线从失败步骤的报错里取）
+            loop_denied = list(result.pipeline_result.denied_tables)
 
     failed = sum(1 for s in step_logs if not s.success)
     succeeded = len(step_logs) - failed
@@ -251,7 +266,7 @@ def summarize_result(result) -> ResultSummary:
         sqls=[{"database": s.database, "sql": s.final_sql} for s in step_logs if s.final_sql],
         audit_sqls=audit_sqls,
         denied_tables=sorted({t for s in step_logs if not s.success and s.error and "没有访问权限" in s.error
-                              for t in parse_denied_tables(s.error)}),
+                              for t in parse_denied_tables(s.error)} | set(loop_denied)),
         failed_steps=failed, repaired_steps=repaired,
         has_risk=any(s.risk_findings for s in step_logs),
         degraded=degraded,

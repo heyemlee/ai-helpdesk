@@ -31,7 +31,15 @@ from benchmark.runner import (
 # 离线冒烟子集：Mock 模型可以正确处理的样例（单库 + 跨库各一条）。
 # 完整 150 条评测需要配置模型凭证（OPENAI_API_KEY / ANTHROPIC_API_KEY）走真实模型。
 SMOKE_IDS = ["q003", "q010", "q046", "q101"]
-"""离线冒烟子集：Mock 模型能正确处理的样例，覆盖单表 / 多表 join / 跨库三类。"""
+"""
+离线冒烟子集：Mock 模型能正确处理的样例，覆盖单表 / 多表 join / 跨库三类。
+
+`--smoke --mode loop` 跑的也是这四条，但循环没有 Mock：按 `benchmark.golden_loop` 的金标轨迹回放，
+每条都有一份脚本（加题要同时加脚本，有测试盯着）。
+"""
+
+EXIT_GOLDEN_FAILED = 1
+"""金标轨迹有题没答对：循环没调模型，错的只能是管道。"""
 
 
 def _report_incomplete(report, *, output, completed_rounds=None, rounds_planned=1, mode="pipeline") -> int:
@@ -82,6 +90,7 @@ def _write_run_report(args, suite, reports, started_at) -> None:
         dataset = " + ".join(relative_dataset(path) for path in HARD_CASE_FILES)
     else:
         dataset = relative_dataset(args.dataset) if args.dataset else _default_dataset(suite)
+    golden = _golden(args)
     payload = build_run_report(
         suite=suite,
         mode=args.mode,
@@ -95,11 +104,53 @@ def _write_run_report(args, suite, reports, started_at) -> None:
             "categories": args.category or [],
             "limit": args.limit,
         },
+        golden_replay=golden,
     )
-    target = write_report(
-        payload, args.output, suite=suite, mode=args.mode, variant="smoke" if args.smoke else ""
-    )
+    variant = "golden" if golden else ("smoke" if args.smoke else "")
+    target = write_report(payload, args.output, suite=suite, mode=args.mode, variant=variant)
     print(f"\n报告已写入 {target}")
+
+
+def _golden(args) -> bool:
+    """这次是不是金标轨迹回放（`--smoke --mode loop`）。"""
+    return bool(getattr(args, "smoke", False)) and getattr(args, "mode", "pipeline") == "loop"
+
+
+def _golden_verdict(reports) -> int:
+    """
+    金标轨迹每一轮都要把有脚本的题正好回放一遍、而且全答对；否则以非零退出——循环没调模型，
+    错的只能是管道。一题都没跑不算通过：题被筛光时 `wrong` 是空的，以前会照样报「全部答对」。
+    """
+    from benchmark.golden_loop import GOLDEN_SCRIPTS
+
+    expected = set(GOLDEN_SCRIPTS)
+    problems = [] if reports else ["一轮都没有跑"]
+    for trial, report in enumerate(reports, start=1):
+        replayed = {item.item_id for item in report.items}
+        where = f"第 {trial} 轮" if len(reports) > 1 else ""
+        missing = sorted(expected - replayed)
+        extra = sorted(replayed - expected)
+        if missing:
+            problems.append(f"{where}少了 {'、'.join(missing)}")
+        if extra:
+            problems.append(f"{where}多了没有金标轨迹的 {'、'.join(extra)}")
+    if problems:
+        print(
+            f"[金标轨迹] 每一轮都要正好回放这 {len(expected)} 题（{'、'.join(sorted(expected))}）："
+            f"{'；'.join(problems)}，不能算通过。",
+            file=sys.stderr,
+        )
+        return EXIT_GOLDEN_FAILED
+    wrong = sorted({item.item_id for report in reports for item in report.items if not item.correct})
+    if not wrong:
+        print("金标轨迹全部答对：循环从工具到打分的管道是通的（分数不代表模型水平）。")
+        return 0
+    print(
+        f"[金标轨迹] {'、'.join(wrong)} 没答对：工具循环按脚本回放、没调模型，这是管道的问题，"
+        "看上面的失败样例和报告里的 loop_trace。",
+        file=sys.stderr,
+    )
+    return EXIT_GOLDEN_FAILED
 
 
 def _default_dataset(suite: str) -> str:
@@ -180,7 +231,7 @@ def _run_repeated(runner, args, suite="benchmark") -> int:
     ):
         print(line)
     _write_run_report(args, suite, reports, started_at)
-    return 0
+    return _golden_verdict(reports) if _golden(args) else 0
 
 
 def main() -> int:
@@ -188,7 +239,10 @@ def main() -> int:
     parser.add_argument(
         "--smoke",
         action="store_true",
-        help="只跑离线冒烟子集（无 API Key 时使用）",
+        help=(
+            "只跑离线冒烟子集（无 API Key 时使用）。和 --mode loop 一起用时回放金标轨迹："
+            "工具循环不调模型，只验管道，分数不代表模型水平。"
+        ),
     )
     parser.add_argument(
         "--category",
@@ -219,8 +273,8 @@ def main() -> int:
         choices=MODES,
         default="pipeline",
         help=(
-            "查询模式，记进报告。pipeline 是现在的流水线；loop 是工具循环模式，"
-            "还没接上（设计稿 PR4），现在会被拒绝。"
+            "查询模式，记进报告。pipeline 是流水线；loop 是工具循环（同 AI_SQL_AGENT_MODE=loop），"
+            "要调真实模型、没有离线 Mock：没有模型凭证时只能加 --smoke，回放金标轨迹。"
         ),
     )
     parser.add_argument(
@@ -265,6 +319,18 @@ def main() -> int:
         parser.error("--customer 自带题集和业务库，不能和 --smoke / --dataset / --category 一起用")
     if args.hard and (args.customer or args.smoke or args.dataset):
         parser.error("--hard 自带题集，不能和 --customer / --smoke / --dataset 一起用")
+    if _golden(args) and (args.dataset or args.category or args.limit is not None):
+        # 题被筛掉的话，回放的就不是全部金标题（筛光了还会一题不跑就报通过）
+        parser.error(
+            "--smoke --mode loop 回放的是 benchmark/dataset.json 冒烟题的金标轨迹，每次全部回放，"
+            "不能和 --dataset / --category / --limit 一起用"
+        )
+    if args.mode == "loop" and not args.smoke and not get_settings().has_model_credentials:
+        # 循环没有离线 Mock：没凭证时每一题都走 _degrade，跑出来是一份全错的报告，不如直接说清楚
+        parser.error(
+            "--mode loop 要调真实模型（工具循环没有离线 Mock），当前没有模型凭证。"
+            "配好凭证再跑；离线只能用 --smoke --mode loop 回放金标轨迹（只验管道，分数不代表模型水平）。"
+        )
 
     # 用 Settings 判断而不是 os.getenv：凭证可能配在 .env 里，
     # os.getenv 读不到会误报「未检测到 Key」并让门禁悄悄降级成冒烟模式。
@@ -286,6 +352,12 @@ def main() -> int:
 
         with hard_runner(enable_repair=not args.no_repair, mode=args.mode) as runner:
             return _run(runner, args, "hard")
+
+    if _golden(args):
+        from benchmark.golden_loop import GOLDEN_BANNER, golden_runner
+
+        print(GOLDEN_BANNER, flush=True)
+        return _run(golden_runner(enable_repair=not args.no_repair), args, "benchmark")
 
     runner = BenchmarkRunner(
         enable_repair=not args.no_repair,
@@ -311,7 +383,10 @@ def _run(runner, args, suite="benchmark") -> int:
         return _report_incomplete(report, output=args.output, mode=args.mode)
 
     print("=" * 60)
-    print(f"模式：{'关闭回溯' if args.no_repair else '开启回溯'}  --mode {args.mode}")
+    print(
+        f"模式：{'关闭回溯' if args.no_repair else '开启回溯'}  --mode {args.mode}"
+        + ("（金标轨迹回放，不调模型）" if _golden(args) else "")
+    )
     print(f"总计：{report.correct}/{report.total}  执行准确率={report.accuracy:.2%}")
     if report.total_columns:
         columns = (
@@ -368,7 +443,7 @@ def _run(runner, args, suite="benchmark") -> int:
     ):
         print(line)
     _write_run_report(args, suite, [report], started_at)
-    return 0
+    return _golden_verdict([report]) if _golden(args) else 0
 
 
 if __name__ == "__main__":

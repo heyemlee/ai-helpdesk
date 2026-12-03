@@ -354,6 +354,11 @@ jobs:
       - name: 评测冒烟
         run: python -m benchmark.run_benchmark --smoke
 
+      - name: 循环模式金标轨迹冒烟（不调模型，只验管道）
+        # 工具循环没有离线 Mock：--smoke --mode loop 按 benchmark/golden_loop.py 的脚本回放，
+        # 验证从工具、执行、校验到打分的整条管道，有一题没答对就以非零退出。门禁冒烟照旧只跑流水线。
+        run: python -m benchmark.run_benchmark --smoke --mode loop
+
       - name: 发布门禁（冒烟样本）
         # --smoke 是**显式**的：CI 没有模型凭证，不加这个标记 gate 会直接失败，
         # 而不是像以前那样静默降级成冒烟再报「通过发布门禁」。

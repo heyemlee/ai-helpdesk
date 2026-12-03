@@ -16,6 +16,8 @@ BASE / CANDIDATE 可以是：
 - 一个目录，里面是 `round1.json`、`round2.json`……（`benchmark/baseline/<日期>/` 的存法）。
 
 没跑完的报告（标着 incomplete）不比：只跑了一部分的那一组，配对出来的差是假的。
+金标轨迹回放的报告（`golden_replay: true`，`run_benchmark --smoke --mode loop`）也不比：工具循环
+按脚本回放、没调模型，分数不代表模型水平，拿它和别的报告配对只会得出假的结论。
 
 bootstrap：按用例 id 整题重抽（一题的几轮一起抽，轮与轮之间不独立），默认抽 2000 次，
 种子固定（`--seed`），同样的两份报告每次算出来的区间一样。
@@ -119,6 +121,11 @@ def load_run(path: str | Path) -> Run:
     data = _read_json(source)
     if data.get("incomplete"):
         raise ReportError(f"{source} 没跑完（incomplete），不能拿来比")
+    if data.get("golden_replay") is True:
+        raise ReportError(
+            f"{source} 是金标轨迹回放（golden_replay，--smoke --mode loop）的报告：工具循环按脚本回放、"
+            "没调模型，分数不代表模型水平，不能拿来比"
+        )
     if data.get("kind") == REPORT_KIND:
         rounds = {
             int(entry.get("round") or number): _round_items(entry, f"{source} 第 {number} 轮")

@@ -386,6 +386,28 @@ class SqlAgentSettings(BaseSettings):
     """配置后 Schema 向量索引与长期记忆向量索引都切到 PostgreSQL + pgvector。"""
     memory_db_path: str = "runtime_data/memory.db"
 
+    # ---- 查询模式（工具循环，设计稿 sql-agent-loop.md §5.3） ----
+    agent_mode: Literal["pipeline", "loop"] = "pipeline"
+    """
+    检索之后怎么查：`pipeline`（默认）先规划、再逐步生成和执行 SQL；`loop` 是工具循环，
+    写 SQL 的模型（`coder_model`，组件名 `agent_loop`）自己调 search_schema / run_sql / submit，
+    交付结果句柄。API 启动时经 `PipelineConfig.mode` 生效，`api.startup` 日志里有。
+
+    循环模式没有离线 Mock：没有模型 Key 时这类查询走降级（重放历史 SQL 或给降级答复）。
+    """
+
+    loop_max_turns: int = Field(default=6, ge=2, le=30)
+    """工具循环里每次查询最多调几次模型，最后一次是只能 submit 的收尾轮，所以至少 2。"""
+
+    loop_max_sql_runs: int = Field(default=8, ge=1, le=50)
+    """工具循环里每次查询最多真执行几条 SQL；去重命中、检查没过、被权限拒掉的不算。"""
+
+    loop_wall_clock_s: float = Field(default=60.0, gt=10.0, le=600.0)
+    """
+    工具循环部分的墙钟上限（秒），保护服务自己（契约 §5.3）。剩余时间不到 10 秒就进收尾轮，
+    所以必须大于 10，否则每次都直接收尾、一条 SQL 也跑不了。
+    """
+
     # ---- SQL 执行治理 ----
     max_rows: int = Field(default=1000, ge=1)
     """
