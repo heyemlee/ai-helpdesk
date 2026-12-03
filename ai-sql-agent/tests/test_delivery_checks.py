@@ -138,7 +138,9 @@ class _ChecksCase(unittest.TestCase):
     def setUpClass(cls):
         _offline_only()
         cls.pipeline = Text2SQLPipeline(PipelineConfig(mode="loop"))
+        cls.addClassCleanup(cls.pipeline.close)
         cls.truncating = Text2SQLPipeline(PipelineConfig(mode="loop", max_rows=2))
+        cls.addClassCleanup(cls.truncating.close)
 
     def script(self, *steps, budget: Optional[LoopBudget] = None, pipeline=None) -> ScriptedToolModel:
         pipeline = pipeline or self.pipeline
@@ -225,6 +227,7 @@ class RefuseOnceTest(_ChecksCase):
     def test_findings_are_kept_with_validation_switched_off(self):
         # 消融时关掉软异常校验，模型坚持交付的发现照样记：同流水线的回填发现，不跟着校验一起回到静默
         pipeline = Text2SQLPipeline(PipelineConfig(mode="loop", enable_validation=False))
+        self.addCleanup(pipeline.close)
         model = self.script(final(FANOUT_SQL), resubmit(), pipeline=pipeline)
         result = pipeline.run(FANOUT_QUERY)
         model.assert_exhausted()
