@@ -234,7 +234,8 @@ def summarize_result(result) -> ResultSummary:
                 source_records=list(getattr(log, "source_records", []) or []),
             ))
         tables = sorted({t for ts in result.pipeline_result.selected_tables.values() for t in ts})
-        if loop_mode:
+        # 流水线的降级结果也可能有：模型不可用之前已经执行过、被拒的步骤（`Text2SQLPipeline._degrade`）
+        if loop_mode or result.pipeline_result.degraded:
             audit_sqls.extend(
                 {"database": item["database"], "sql": item["sql"], "kind": SQL_KIND_EXPLORE}
                 for item in result.pipeline_result.explored_sqls
