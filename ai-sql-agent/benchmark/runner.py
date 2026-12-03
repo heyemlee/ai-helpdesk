@@ -74,21 +74,18 @@ hard_large_intermediate 只写在 HARD_CASES_BIZDB 里：演示库最大的表�
 """
 
 MODES = ("pipeline", "loop")
-"""`--mode` 的取值：pipeline 是现在的流水线，loop 是工具循环（设计稿 §5）。"""
+"""
+`--mode` 的取值：pipeline 是流水线，loop 是工具循环（设计稿 §5，同 `AI_SQL_AGENT_MODE`）。
 
-AVAILABLE_MODES = ("pipeline",)
-"""现在能跑的模式。loop 在 PR4 接上，之前一律拒绝，免得跑出一份标着 loop、实际是流水线的报告。"""
+loop 要调真实模型，没有离线 Mock：没有模型凭证时入口直接报用法错误，离线只能跑
+`run_benchmark --smoke --mode loop`（金标轨迹回放，见 `benchmark.golden_loop`）。
+"""
 
 
 def check_mode(mode: str) -> str:
-    """校验 `--mode`，不认识或还不能跑时抛 ValueError（入口转成用法错误，退出码 2）。"""
+    """校验 `--mode`，不认识时抛 ValueError（入口转成用法错误，退出码 2）。"""
     if mode not in MODES:
         raise ValueError(f"不认识的 --mode：{mode}（可选 {' / '.join(MODES)}）")
-    if mode not in AVAILABLE_MODES:
-        raise ValueError(
-            f"--mode {mode} 还不能跑：工具循环模式还没接进流水线（设计稿 §8 的 PR4）。"
-            "现在只能用 --mode pipeline。"
-        )
     return mode
 
 
@@ -308,8 +305,8 @@ class BenchmarkItemResult:
 
     loop_trace: Optional[List[Dict[str, Any]]] = None
     """
-    循环模式的轨迹摘要：每次工具调用一条（设计稿附录 A 的字段）。流水线模式没有，为 None；
-    PR4 接上循环之后由它来填。
+    循环模式的轨迹摘要：每次工具调用一条（设计稿附录 A 的字段），外加没有工具调用的那几轮。
+    流水线模式没有，为 None。
     """
 
     case_file: str = ""
@@ -734,7 +731,8 @@ class BenchmarkRunner:
         mode: str = "pipeline",
     ):
         """
-        mode 是要跑的模式（`MODES`），记进报告；还不能跑的模式（loop，PR4 之前）直接抛 ValueError。
+        mode 是要跑的模式（`MODES`），记进报告，自己建流水线时也按它建。给了 pipeline 的话，
+        它的 `config.mode` 必须和 mode 一致，不然抛 ValueError：免得跑出一份标着 loop、实际是流水线的报告。
 
         enable_repair 显式传 False 时关闭回溯回路，用于测「回溯增益」：
         同一评测集分别开/关跑一次，两次准确率之差即增益。
@@ -758,10 +756,14 @@ class BenchmarkRunner:
             from ai_sql_agent.pipeline import Text2SQLPipeline
             from ai_sql_agent.pipeline.objects import PipelineConfig
 
-            config = PipelineConfig()
+            config = PipelineConfig(mode=self.mode)
             if enable_repair is not None:
                 config.enable_repair = enable_repair
             pipeline = Text2SQLPipeline(config)
+        else:
+            built_mode = getattr(getattr(pipeline, "config", None), "mode", None)
+            if isinstance(built_mode, str) and built_mode != self.mode:
+                raise ValueError(f"评测记的是 --mode {self.mode}，给的流水线却是 {built_mode} 模式")
 
         self.pipeline = pipeline
 
@@ -961,6 +963,9 @@ class BenchmarkRunner:
                 failure = exc
 
         result = self._judge(item, gold_variants, pipeline_result, failure, route, route_signals)
+        if self.mode == "loop" and pipeline_result is not None:
+            # 降级的那一题没进循环，loop 是空的：轨迹记成空列表（流水线模式是 None）
+            result.loop_trace = list((getattr(pipeline_result, "loop", None) or {}).get("trajectory") or [])
         result.cost = meter.record()
         if self.router is not None:
             result.route_cost = route_meter.record()
