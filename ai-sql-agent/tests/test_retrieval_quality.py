@@ -19,6 +19,7 @@ class IndexTextMergeTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.pipeline = Text2SQLPipeline()
+        cls.addClassCleanup(cls.pipeline.close)
 
     def test_hand_written_column_is_still_retrievable(self):
         result = self.pipeline.run("查询板材类供应商的采购金额")
@@ -41,6 +42,7 @@ class PerTableFloorTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.pipeline = Text2SQLPipeline()
+        cls.addClassCleanup(cls.pipeline.close)
 
     def test_join_query_retrieves_columns_from_both_tables(self):
         result = self.pipeline.run("查询库存低于安全库存的物料名称")

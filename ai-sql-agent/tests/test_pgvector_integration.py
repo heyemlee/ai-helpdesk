@@ -133,6 +133,34 @@ class PgVectorSchemaIndexTest(unittest.TestCase):
 
 
 @requires_pgvector
+class PipelineCloseTest(unittest.TestCase):
+    """
+    流水线每个检索命名空间各占一条 pgvector 连接（演示配置 6 条）。挂在测试类上、或者进了引用环的
+    流水线不关的话，这些连接要占到进程结束或下一次垃圾回收；CI 的 Postgres 只有 100 个连接。
+    """
+
+    def test_close_releases_every_vector_index_connection(self):
+        from ai_sql_agent.core import reload_settings
+        from ai_sql_agent.pipeline import Text2SQLPipeline
+        from ai_sql_agent.retrieval.pgvector_index import PgVectorIndex
+
+        reload_settings()
+        pipeline = Text2SQLPipeline()
+        service = pipeline.schema_retrieval_service
+        indexes = [
+            service.db_vector_index,
+            service.table_vector_index,
+            *(column.vector_index for column in service.column_services.values()),
+        ]
+        self.assertTrue(all(isinstance(index, PgVectorIndex) for index in indexes))
+
+        pipeline.close()
+        pipeline.close()  # 重复关没关系
+
+        self.assertEqual([index.conn.closed for index in indexes], [True] * len(indexes))
+
+
+@requires_pgvector
 class PgVectorLongTermMemoryTest(unittest.TestCase):
     def setUp(self):
         from ai_sql_agent.memory.vector_store import (

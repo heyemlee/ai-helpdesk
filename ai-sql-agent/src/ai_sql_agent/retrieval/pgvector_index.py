@@ -208,3 +208,7 @@ class PgVectorIndex:
             rows = cursor.fetchall()
 
         return [(int(doc_index), float(score)) for doc_index, score in rows]
+
+    def close(self) -> None:
+        """关掉这份索引的连接；关了之后不能再检索。重复调用没关系。"""
+        self.conn.close()

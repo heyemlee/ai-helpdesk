@@ -2292,6 +2292,18 @@ class Text2SQLPipeline:
             **{f"embedding_{key}": value for key, value in self.embedding_status.items()},
         )
 
+    def close(self) -> None:
+        """
+        关掉这条流水线自己开的连接：检索索引的 pgvector 连接、执行器的连接池。关了之后不能再用。
+
+        建了又丢掉流水线的地方（关停的服务、测试、脚本）要调：不调的话连接一直占到对象被回收，
+        对象在循环引用里还要等到垃圾回收。
+        """
+        for resource in (self.schema_retrieval_service, *self.mcp_router.executors.values()):
+            close = getattr(resource, "close", None)
+            if callable(close):
+                close()
+
     def _build_schema_retrieval_service(self, embedding_client=None) -> ThreeTierSchemaRetrievalService:
         """
         构建三层 Schema 检索服务。
