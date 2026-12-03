@@ -232,6 +232,13 @@ class ThreeTierSchemaRetrievalService:
         self._build_database_tier()
         self._build_table_tier()
 
+    def close(self) -> None:
+        """关掉三层向量索引的连接（pgvector 后端时每个命名空间一条）；关了之后不能再检索。"""
+        self.db_vector_index.close()
+        self.table_vector_index.close()
+        for service in self.column_services.values():
+            service.close()
+
     # ------------------------------------------------------------------
     # 索引构建
     # ------------------------------------------------------------------
