@@ -2,15 +2,18 @@
 交付前检查（设计稿 sql-agent-loop.md §4.6，`pipeline.delivery_checks`）的离线测试：内置演示库 + 脚本化假模型。
 
 四项检查各退回一次，原样再交照收（发现记进答案步骤，门禁算「已标记」），改了 SQL 可以再退回；几项一起
-退回；空结果和扇出的探查；探查次数用完、时间不够、探查出错、SQL 解析不了时当成没探；收尾轮不退回；
-探查进审计（kind=probe）、不算 run_sql 次数、不登记句柄，降级路径上也一样。A2A 那一侧（探查不发契约外的
-stage、带新 anomaly 的 artifact 过 schema）在 test_contract_fixtures 的 `LoopModeEmittedStageSetTest`。
+退回；空结果和扇出的探查（有 HAVING、LIMIT、OFFSET 时空结果先探基线，有 GROUP BY 时扇出按组比）；探查
+次数用完、时间不够、探查出错、SQL 解析不了时当成没探；收尾轮不退回；探查进审计（kind=probe）、不算
+run_sql 次数、不登记句柄，降级路径上也一样。A2A 那一侧（探查不发契约外的 stage、带新 anomaly 的
+artifact 过 schema）在 test_contract_fixtures 的 `LoopModeEmittedStageSetTest`。
 
-演示库 erp_db：supplier 5 行（主键 supplier_id），purchase_order 12 行（主键 po_no），采购单状态只有
-ordered / partial / received，SUP-01 有 6 张采购单，五金类（SUP-02）有 3 张。
+演示库 erp_db：supplier 5 行（主键 supplier_id，一个品类一家），purchase_order 12 行（主键 po_no），
+采购单状态只有 ordered / partial / received（received 9 张），SUP-01 有 6 张采购单，五金类（SUP-02）
+有 3 张；同一个工单里一家供应商最多一张采购单。
 """
 from __future__ import annotations
 
+import contextlib
 import sys
 import time
 import unittest
@@ -25,6 +28,7 @@ from sqlglot import exp
 from ai_sql_agent.a2a.server import _STAGE_MAP
 from ai_sql_agent.audit.objects import SQL_KIND_PROBE
 from ai_sql_agent.audit.store import _parse_steps
+from ai_sql_agent.auth import DataPolicy
 from ai_sql_agent.core import get_settings
 from ai_sql_agent.core.errors import ModelServerError
 from ai_sql_agent.core.run_context import RunContext, use_run
@@ -40,7 +44,10 @@ from ai_sql_agent.pipeline.delivery_checks import (
     MAX_PROBED_CONDITIONS,
     PROBE_STAGE,
     _counting,
+    _fanout_probe,
+    _Keyed,
     _render,
+    _sources,
     _Statement,
 )
 from ai_sql_agent.pipeline.loop_tools import LoopBudget
@@ -59,6 +66,13 @@ TRUNCATED_SQL = "SELECT supplier_name FROM supplier"
 EMPTY_QUERY = "查询供应商SUP-01已发货的采购单号"
 EMPTY_SQL = "SELECT po_no FROM purchase_order WHERE po_status = 'shipped' AND supplier_id = 'SUP-01'"
 """0 行：去掉 po_status 那个条件有 6 行，去掉 supplier_id 那个还是 0 行。"""
+
+HAVING_QUERY = "查询已收货采购总额超过1亿元的供应商"
+HAVING_SQL = (
+    "SELECT supplier_id, SUM(po_amt) AS total FROM purchase_order WHERE po_status = 'received' "
+    "GROUP BY supplier_id HAVING SUM(po_amt) > 100000000"
+)
+"""0 行，是 HAVING 筛空的：WHERE 筛得出 9 张已收货的采购单，只是没有哪家的合计过 1 亿。WHERE 条件没错。"""
 
 AGGREGATION_QUERY = "查询供应商SUP-01的采购金额"
 AGGREGATION_SQL = "SELECT SUM(po_amt) AS total FROM purchase_order WHERE supplier_id = 'SUP-01'"
@@ -350,6 +364,127 @@ class EmptyProbeTest(_ChecksCase):
         self.assertEqual(ran["probe"][0]["dropped"], "(po_status = 'shipped' OR po_status = 'lost')")
 
 
+class EmptyBaselineTest(_ChecksCase):
+    """
+    探查只数 WHERE 筛出的行。SQL 里有 HAVING、LIMIT、OFFSET 这类 WHERE 之后还会筛掉行的子句时，先探一次
+    条件都留着的基线：基线有行就不怪任何 WHERE 条件，基线是 0 行才逐个探，基线没探成就都不探。
+    """
+
+    def test_emptied_by_having_blames_no_where_condition(self):
+        model = self.script(final(HAVING_SQL), resubmit())
+        result = self.pipeline.run(HAVING_QUERY)
+        model.assert_exhausted()
+
+        (refused,) = model.requests[1].tool_results()
+        content = refused["content"]
+        self.assertIn(
+            "r1 是 0 行。WHERE 的条件都留着有 9 行，是之后的 HAVING 把结果筛空的，不是哪个 WHERE 条件。", content
+        )
+        self.assertIn("建议：核对 HAVING 的写法和取值", content)
+        self.assertNotIn("是这个条件", content, "不能把 po_status 说成元凶：模型会删掉本来对的条件")
+        (ran,) = self.entries(result, "run_sql")
+        self.assertEqual((ran["refusal"], ran["probe"]), (CHECK_EMPTY, [{"baseline": True, "count": 9}]))
+        self.assertEqual(
+            self.probe_sqls(result), ["SELECT COUNT(*) AS probe_count FROM purchase_order WHERE po_status = 'received'"]
+        )
+        finding = self.assert_flagged(result, "empty_result")
+        self.assertIn("交付前探查：WHERE 的条件都留着有 9 行，是之后的 HAVING 把结果筛空的", finding["detail"])
+
+    def test_having_with_the_culprit_in_where(self):
+        sql = (
+            "SELECT supplier_id, SUM(po_amt) AS total FROM purchase_order "
+            "WHERE po_status = 'shipped' AND po_amt > 0 GROUP BY supplier_id HAVING SUM(po_amt) > 1000"
+        )
+        model = self.script(final(sql), resubmit())
+        result = self.pipeline.run("查询已发货采购总额超过1000元的供应商")
+        model.assert_exhausted()
+
+        (refused,) = model.requests[1].tool_results()
+        self.assertIn(
+            "r1 是 0 行。WHERE 本身就筛不出行（探查都没算 HAVING）；"
+            "去掉 po_status = 'shipped' 有 12 行，是这个条件把 WHERE 筛空的（",
+            refused["content"],
+        )
+        self.assertIn("库里 po_status 的取值范围：ordered / partial / received", refused["content"])
+        (ran,) = self.entries(result, "run_sql")
+        self.assertEqual(ran["probe"], [
+            {"baseline": True, "count": 0},
+            {"dropped": "po_status = 'shipped'", "count": 12},
+            {"dropped": "po_amt > 0", "count": 0},
+        ])
+        self.assertEqual(self.probe_sqls(result), [
+            "SELECT COUNT(*) AS probe_count FROM purchase_order WHERE po_status = 'shipped' AND po_amt > 0",
+            "SELECT COUNT(*) AS probe_count FROM purchase_order WHERE po_amt > 0",
+            "SELECT COUNT(*) AS probe_count FROM purchase_order WHERE po_status = 'shipped'",
+        ])
+        self.assertEqual(result.loop["probe_runs"], 3, "基线也算探查次数")
+
+    def test_emptied_by_limit_or_offset(self):
+        cases = {
+            "OFFSET 越过了所有行": (
+                "SELECT po_no FROM purchase_order WHERE supplier_id = 'SUP-01' ORDER BY po_no LIMIT 5 OFFSET 10",
+                "OFFSET",
+            ),
+            "LIMIT 0": ("SELECT po_no FROM purchase_order WHERE supplier_id = 'SUP-01' LIMIT 0", "LIMIT"),
+        }
+        for label, (sql, later) in cases.items():
+            with self.subTest(label):
+                model = self.script(final(sql), resubmit())
+                result = self.pipeline.run("查询供应商SUP-01的采购单号")
+                model.assert_exhausted()
+
+                (ran,) = self.entries(result, "run_sql")
+                self.assertEqual((ran["refusal"], ran["probe"]), (CHECK_EMPTY, [{"baseline": True, "count": 6}]))
+                self.assertIn(
+                    f"WHERE 的条件都留着有 6 行，是之后的 {later} 把结果筛空的",
+                    model.requests[1].tool_results()[0]["content"],
+                )
+
+    def test_a_positive_limit_needs_no_baseline(self):
+        model = self.script(final(f"{EMPTY_SQL} LIMIT 5"), resubmit())
+        result = self.pipeline.run(EMPTY_QUERY)
+        model.assert_exhausted()
+
+        (ran,) = self.entries(result, "run_sql")
+        self.assertEqual(
+            [probe.get("dropped") for probe in ran["probe"]], ["po_status = 'shipped'", "supplier_id = 'SUP-01'"],
+            "LIMIT 5 筛不空有行的结果",
+        )
+        self.assertIn("是这个条件把结果筛空的", model.requests[1].tool_results()[0]["content"])
+
+    def test_no_condition_is_probed_without_a_baseline(self):
+        execute = self.pipeline._execute_with_access_check
+
+        def failing_probes(*args, **kwargs):
+            if "probe_" in str(kwargs.get("sql", "")):
+                raise RuntimeError("探查的连接断了")
+            return execute(*args, **kwargs)
+
+        cases = {
+            "次数用完了": (LoopBudget(max_probe_runs=0), False, {"skipped": "budget"}, "探查次数用完了"),
+            "探查出错": (None, True, {"error": "RuntimeError: 探查的连接断了"}, "探查出错"),
+        }
+        for label, (budget, failing, outcome, reason) in cases.items():
+            with self.subTest(label):
+                model = self.script(final(HAVING_SQL), resubmit(), budget=budget)
+                patch = (
+                    mock.patch.object(self.pipeline, "_execute_with_access_check", side_effect=failing_probes)
+                    if failing else contextlib.nullcontext()
+                )
+                with patch:
+                    result = self.pipeline.run(HAVING_QUERY)
+                model.assert_exhausted()
+
+                (ran,) = self.entries(result, "run_sql")
+                self.assertEqual(ran["refusal"], CHECK_EMPTY, "没探成照样退回")
+                self.assertEqual(ran["probe"], [{"baseline": True, **outcome}], "分不清是谁筛空的，就不逐个条件探")
+                self.assertIn(
+                    f"WHERE 之后还有 HAVING，没探成 WHERE 本身筛不筛得出行（{reason}），没法指出是哪个条件",
+                    model.requests[1].tool_results()[0]["content"],
+                )
+                self.assertNotIn("交付前探查", self.assert_flagged(result, "empty_result")["detail"])
+
+
 class FanoutProbeTest(_ChecksCase):
     def test_the_probe_compares_rows_with_distinct_keys(self):
         model = self.script(final(FANOUT_SQL), resubmit())
@@ -428,6 +563,107 @@ class FanoutProbeTest(_ChecksCase):
         self.assertEqual(ran["submit"], "accepted")
         self.assertNotIn("probe", ran)
         self.assertEqual(result.loop["probe_runs"], 0)
+
+
+BY_JOB_SQL = (
+    "SELECT p.job_no, SUM(s.on_time_rate) AS rate_sum FROM supplier s "
+    "JOIN purchase_order p ON s.supplier_id = p.supplier_id GROUP BY p.job_no"
+)
+"""按 JOIN 进来的表的列分组：整体看 supplier 重复了（12 行、5 家），但一个工单里一家最多一行，组内没有重复。"""
+
+BY_CATEGORY_SQL = (
+    "SELECT s.category, SUM(s.on_time_rate) AS rate_sum FROM supplier s "
+    "JOIN purchase_order p ON s.supplier_id = p.supplier_id GROUP BY s.category"
+)
+"""一个品类一家供应商，它有几张采购单就在组里重复几行：各组合计 12 行、组内不同的 supplier_id 合计 5 个。"""
+
+
+def per_group_probe(group_by: str) -> str:
+    """扇出探查按组比时的 SQL：内层按原来的分组数，外层把各组加起来。"""
+    return (
+        "SELECT SUM(probe_rows_1) AS probe_rows_1, SUM(probe_keys_1) AS probe_keys_1 FROM "
+        "(SELECT COUNT(s.supplier_id) AS probe_rows_1, COUNT(DISTINCT s.supplier_id) AS probe_keys_1 "
+        "FROM supplier AS s JOIN purchase_order AS p ON s.supplier_id = p.supplier_id "
+        f"GROUP BY {group_by}) AS probe_groups"
+    )
+
+
+class FanoutPerGroupTest(_ChecksCase):
+    """有 GROUP BY 时按原来的分组在组内比：只有组内的重复才算扇出，倍数也按组内算。"""
+
+    def test_a_sum_grouped_by_a_joined_tables_column_is_not_reported(self):
+        model = self.script(final(BY_JOB_SQL))
+        result = self.pipeline.run("查询每个工单的供应商准时率合计")
+        model.assert_exhausted()
+
+        (ran,) = self.entries(result, "run_sql")
+        self.assertEqual((ran["submit"], ran.get("refusal")), ("accepted", None))
+        self.assertEqual(ran["probe"], [{
+            "fanout": [{"table": "supplier", "key": "supplier_id", "rows": 12, "distinct": 12}], "per_group": True,
+        }])
+        self.assertEqual(self.probe_sqls(result), [per_group_probe("p.job_no")])
+        self.assertNotIn("cardinality_deviation", [finding["anomaly"] for finding in answer_findings(result)])
+
+    def test_duplication_within_a_group_is_still_reported(self):
+        model = self.script(final(BY_CATEGORY_SQL), resubmit())
+        result = self.pipeline.run("查询每个品类的供应商准时率合计")
+        model.assert_exhausted()
+
+        (refused,) = model.requests[1].tool_results()
+        self.assertIn(
+            "supplier 的行在组内重复了约 2.4 倍（按原来的分组，各组合计 12 行，组内不同的 supplier_id 合计只有 5 个）",
+            refused["content"],
+        )
+        self.assertIn("求和会被放大", refused["content"])
+        (ran,) = self.entries(result, "run_sql")
+        self.assertEqual(ran["refusal"], CHECK_FANOUT)
+        self.assertEqual(self.probe_sqls(result), [per_group_probe("s.category")])
+        self.assertIn("在组内重复了约 2.4 倍", self.assert_flagged(result, "cardinality_deviation")["detail"])
+
+    def test_positional_and_alias_groupings_are_resolved_first(self):
+        # 不先换回原来的表达式，内层的 GROUP BY 1 会指到 COUNT 上，GROUP BY cat 会找不到列：探查报错，扇出不判
+        joined = "FROM supplier s JOIN purchase_order p ON s.supplier_id = p.supplier_id"
+        cases = {
+            "GROUP BY 1，组内有重复": (
+                f"SELECT s.category, SUM(s.on_time_rate) AS rate_sum {joined} GROUP BY 1", "s.category", 5
+            ),
+            "GROUP BY 1，组内没有重复": (
+                f"SELECT p.job_no, SUM(s.on_time_rate) AS rate_sum {joined} GROUP BY 1", "p.job_no", 12
+            ),
+            "按输出别名分组": (
+                f"SELECT s.category AS cat, SUM(s.on_time_rate) AS rate_sum {joined} GROUP BY cat", "s.category", 5
+            ),
+        }
+        for label, (sql, group_by, distinct) in cases.items():
+            with self.subTest(label):
+                duplicated = distinct < 12
+                model = self.script(*([final(sql), resubmit()] if duplicated else [final(sql)]))
+                result = self.pipeline.run("查询每组的供应商准时率合计")
+                model.assert_exhausted()
+
+                (ran,) = self.entries(result, "run_sql")
+                self.assertEqual(self.probe_sqls(result), [per_group_probe(group_by)])
+                self.assertEqual(
+                    ran["probe"][0]["fanout"],
+                    [{"table": "supplier", "key": "supplier_id", "rows": 12, "distinct": distinct}],
+                )
+                self.assertEqual(ran.get("refusal"), CHECK_FANOUT if duplicated else None)
+
+    def test_the_per_group_probe_passes_the_access_pre_check(self):
+        # 外层查的是子查询的列，不是哪张表的：表白名单、列黑名单之下照样跑得了
+        policy = DataPolicy(
+            allow_tables=("erp_db.supplier", "erp_db.purchase_order"),
+            deny_columns=("erp_db.supplier.supplier_name",),
+        )
+        model = self.script(final(BY_CATEGORY_SQL), resubmit())
+        result = self.pipeline.run("查询每个品类的供应商准时率合计", access=policy)
+        model.assert_exhausted()
+
+        (ran,) = self.entries(result, "run_sql")
+        self.assertEqual(
+            ran["probe"][0]["fanout"], [{"table": "supplier", "key": "supplier_id", "rows": 12, "distinct": 5}]
+        )
+        self.assertEqual(ran["refusal"], CHECK_FANOUT)
 
 
 class ProbeDegradationTest(_ChecksCase):
@@ -660,6 +896,46 @@ class ProbeRewriteTest(unittest.TestCase):
     def test_mysql(self):
         sql = "SELECT `po_no` FROM `purchase_order` WHERE `status` = 'x' GROUP BY `po_no` HAVING COUNT(*) > 1 LIMIT 5"
         self.assertEqual(self.counting(sql, "mysql"), "SELECT COUNT(*) AS n FROM `purchase_order` WHERE `status` = 'x'")
+
+    @staticmethod
+    def fanout(sql: str, dialect: str) -> Optional[str]:
+        statement = _Statement.parse(sql, dialect)
+        qualifier, _ = _sources(statement.select)["s"]
+        keyed = [_Keyed(qualifier=qualifier, table="supplier", key="supplier_id", kinds=("SUM",))]
+        columns = {"supplier": {"supplier_id", "category"}, "purchase_order": {"po_no", "supplier_id", "job_no"}}
+        probe = _fanout_probe(statement.select, keyed, columns)
+        return None if probe is None else _render(probe, statement.read)
+
+    def test_per_group_fanout(self):
+        joined = "FROM supplier s JOIN purchase_order p ON s.supplier_id = p.supplier_id"
+        cases = {
+            "postgres": (
+                f'SELECT s."Category" AS c, SUM(s.x) AS t {joined} GROUP BY 1 HAVING SUM(s.x) > 1',
+                's."Category"',
+            ),
+            "mysql": (
+                f"SELECT s.`category` AS c, SUM(s.x) AS t {joined} GROUP BY c ORDER BY t LIMIT 3", "s.`category`"
+            ),
+        }
+        for dialect, (sql, group_by) in cases.items():
+            with self.subTest(dialect):
+                self.assertEqual(self.fanout(sql, dialect), per_group_probe(group_by))
+
+    def test_groupings_the_fanout_probe_does_not_rewrite(self):
+        joined = "FROM supplier s JOIN purchase_order p ON s.supplier_id = p.supplier_id"
+        cases = {
+            "ROLLUP": ("postgres", f"SELECT s.category, SUM(s.x) {joined} GROUP BY ROLLUP (s.category)"),
+            "WITH ROLLUP": ("mysql", f"SELECT s.category, SUM(s.x) {joined} GROUP BY s.category WITH ROLLUP"),
+            "CUBE": ("postgres", f"SELECT s.category, SUM(s.x) {joined} GROUP BY CUBE (s.category)"),
+            "GROUPING SETS": (
+                "postgres", f"SELECT s.category, SUM(s.x) {joined} GROUP BY GROUPING SETS ((s.category))"
+            ),
+            "位置越界": ("sqlite", f"SELECT s.category, SUM(s.x) {joined} GROUP BY 3"),
+            "位置上或之前有 *": ("sqlite", f"SELECT *, SUM(s.x) {joined} GROUP BY 2"),
+        }
+        for label, (dialect, sql) in cases.items():
+            with self.subTest(label):
+                self.assertIsNone(self.fanout(sql, dialect))
 
     def test_what_is_not_rewritten(self):
         cases = {

@@ -4,11 +4,14 @@
 
 - `result_truncated`：答案句柄被截断。不用探查。再交时记成 `RESULT_TRUNCATED`。
 - `empty_result`：0 行，且最外层 WHERE 里有条件。最多探 4 个顶层 AND 条件，每次去掉一个跑 `COUNT(*)`，
-  指出是哪个条件把结果筛空的。记成 `EMPTY_RESULT`。
+  指出是哪个条件把结果筛空的。SQL 里有 HAVING、QUALIFY、LIMIT、OFFSET 这类 WHERE 之后还会筛掉行的子句时，
+  先探一次条件都留着的基线：基线有行，就是之后那一步把结果筛空的，不怪任何 WHERE 条件；基线是 0 行才逐个探。
+  记成 `EMPTY_RESULT`。
 - `aggregation_unrequested`：`check_unrequested_aggregation(问题, SQL)` 有发现。不用探查。
   记成 `AGGREGATION_UNREQUESTED`。
 - `join_fanout`：有 JOIN，对某张表的列做 SUM / AVG，这张表的单列主键已知。在同样的 FROM / JOIN / WHERE 下
-  比较这张表的行数和主键个数，行数多就是被 JOIN 重复了。记成 `CARDINALITY_DEVIATION`。
+  比较这张表的行数和主键个数，行数多就是被 JOIN 重复了；有 GROUP BY 时按原来的分组在组内比，只有组内的
+  重复才算。记成 `CARDINALITY_DEVIATION`。
 
 **每项检查对同一条 SQL 只退回一次。** 记账的键是 (检查名, 库, SQL)，SQL 按句柄去重那套规范化
 （`normalize_sql`：带注释的按原文比较）。模型原样再交就接受，发现记进答案步骤的 `validation.findings`
@@ -19,12 +22,12 @@
 记下的发现由循环在 `ResultValidator.validate` 之后并进去（`merge_findings`）：校验器「语义自检通过
 就去掉 EMPTY_RESULT」那条规则管不到它们；校验器自己也出了同一种发现时只留一条，探查结果并进它的说明。
 
-**探查**用 sqlglot 按方言改写答案的 SQL（SELECT 换成计数，去掉 DISTINCT、GROUP BY、HAVING、ORDER BY、
-LIMIT），走流水线同一个执行入口 `_execute_with_access_check`：权限预判、执行器里的授权关卡和只读校验
-照旧。不登记句柄、不算 run_sql 次数；整次查询合计不超过 `LoopBudget.max_probe_runs`，剩余时间不到
-`reserve_s` 的一半就不探。每次探查包在一个内部 stage `delivery_probe` 里：不在 A2A 的 `_STAGE_MAP`
-里，不发（同 schema_search，§5.5），取消和 deadline 照旧生效。探查的 SQL 都进审计，kind=probe
-（§5.4：探查也读了业务数据）。
+**探查**用 sqlglot 按方言改写答案的 SQL（SELECT 换成计数，去掉 DISTINCT、HAVING、ORDER BY、LIMIT
+之类；GROUP BY 只有扇出探查留着），走流水线同一个执行入口 `_execute_with_access_check`：权限预判、
+执行器里的授权关卡和只读校验照旧。不登记句柄、不算 run_sql 次数；整次查询合计不超过
+`LoopBudget.max_probe_runs`，剩余时间不到 `reserve_s` 的一半就不探。每次探查包在一个内部 stage
+`delivery_probe` 里：不在 A2A 的 `_STAGE_MAP` 里，不发（同 schema_search，§5.5），取消和 deadline
+照旧生效。探查的 SQL 都进审计，kind=probe（§5.4：探查也读了业务数据）。
 
 SQL 解析不了、结构超出范围（UNION、WITH、FROM 里是子查询之类）、探查次数用完、时间不够、探查报错，
 都当成没探：空结果照样退回，只是不带探查结果；扇出不判，不据此退回。
@@ -64,7 +67,7 @@ PROBE_STAGE = "delivery_probe"
 """探查的内部 stage：不在 A2A 的 `_STAGE_MAP` 里，进度 sink 直接丢掉（同 schema_search，§5.5）。"""
 
 MAX_PROBED_CONDITIONS = 4
-"""空结果最多探几个顶层 AND 条件，每个一次探查。"""
+"""空结果最多探几个顶层 AND 条件，每个一次探查（有 HAVING、LIMIT 这类子句时，前面另有一次基线）。"""
 
 _COUNT = "probe_count"
 _ERROR_CHARS = 200
@@ -204,64 +207,44 @@ class DeliveryChecks:
         self, answer: ResultHandle, statement: "_Statement", *, turn: int, probes: List[Dict[str, Any]]
     ) -> DeliveryFinding:
         """
-        0 行：每次去掉一个顶层 AND 条件跑一次 COUNT(*)，去掉之后有行的那个条件，单独就能把结果筛空。
+        0 行：每次去掉一个顶层 AND 条件跑一次 COUNT(*)，去掉之后有行的那个条件，单独就能把 WHERE 筛空。
+
+        探查只数 WHERE 筛出来的行，不过 HAVING、QUALIFY、LIMIT、OFFSET；SQL 里有这些子句时，结果也可能是
+        它们筛空的。所以先探一次条件都留着的基线（也算探查次数）：基线有行，就是之后那一步筛空的，不怪
+        任何 WHERE 条件；基线是 0 行，才逐个条件探；基线没探成就都不探——分不清是 WHERE 还是之后那一步
+        筛空的，逐个探出来的「元凶」可能是冤枉的，模型会因此删掉本来对的条件。
 
         `results` 是探出来的事实，既告诉模型，也并进记下的发现；`coverage` 说明没探全的原因，只告诉模型。
         """
         results: List[str] = []
         coverage = ""
+        advice = "核对筛选条件的写法和取值（大小写、全角半角、日期格式、编码），改好再查；"
         select = statement.select
         if select is None:
             coverage = "这条 SQL 的结构探查不了（解析不了，或者有 UNION、WITH、FROM 里的子查询），没法指出是哪个条件"
         else:
-            conditions = _conditions(select)
-            cleared = 0
-            failed = 0
-            stopped = ""
-            for index, condition in enumerate(conditions[:MAX_PROBED_CONDITIONS]):
-                text = _text(condition, statement.read)
-                if isinstance(condition, exp.Connector):
-                    text = f"({text})"  # 「去掉 a OR b」读起来像去掉两个条件
-                kept = [item.copy() for position, item in enumerate(conditions) if position != index]
-                probe = _counting(select, [exp.alias_(exp.Count(this=exp.Star()), _COUNT)])
-                probe.set("where", exp.Where(this=exp.and_(*kept)) if kept else None)
-                record: Dict[str, Any] = {"dropped": text}
+            later = _later_filters(select)
+            baseline: Optional[int] = 0
+            record: Dict[str, Any] = {"baseline": True}
+            if later:
                 probes.append(record)
-                row = self._probe(answer, _render(probe, statement.read), turn=turn, check=CHECK_EMPTY, record=record)
-                count = _count_value(row, _COUNT) if row is not None else None
-                if count is None:
-                    if record.get("skipped"):
-                        # 次数和时间都只会越来越少：后面的条件也探不了
-                        stopped = "探查次数用完了" if record["skipped"] == "budget" else "剩余时间不够"
-                        break
-                    record.setdefault("error", "探查结果读不出来")
-                    failed += 1
-                    continue
-                record["count"] = count
-                if not count:
-                    cleared += 1
-                    continue
-                culprit = f"去掉 {text} 有 {count} 行，是这个条件把结果筛空的"
-                samples = self._samples(answer, condition)
-                results.append(f"{culprit}（{samples}）" if samples else culprit)
-            if not results and cleared == len(conditions):
+                probe = _counting(select, [exp.alias_(exp.Count(this=exp.Star()), _COUNT)])
+                baseline = self._count(answer, probe, statement.read, turn=turn, record=record)
+            if baseline is None:
+                coverage = (
+                    f"WHERE 之后还有 {later}，没探成 WHERE 本身筛不筛得出行（{_unprobed(record)}），"
+                    "没法指出是哪个条件"
+                )
+            elif baseline > 0:
                 results.append(
-                    "去掉任何一个条件都还是 0 行：不是哪一个条件单独筛空的，"
-                    "可能是几个条件合在一起，或者 JOIN 本身就没有匹配的行"
+                    f"WHERE 的条件都留着有 {baseline} 行，是之后的 {later} 把结果筛空的，不是哪个 WHERE 条件"
                 )
-            elif not results and cleared:
-                results.append(f"去掉探过的 {cleared} 个条件里的任何一个都还是 0 行")
-            reasons = [
-                reason
-                for reason in (
-                    f"最多探前 {MAX_PROBED_CONDITIONS} 个" if len(conditions) > MAX_PROBED_CONDITIONS else "",
-                    stopped,
-                    f"{failed} 次探查出错" if failed else "",
-                )
-                if reason
-            ]
-            if reasons:
-                coverage = f"WHERE 里有 {len(conditions)} 个条件，没有都探到（{'；'.join(reasons)}）"
+                advice = f"核对 {later} 的写法和取值，改好再查；"
+            else:
+                if later:
+                    results.append(f"WHERE 本身就筛不出行（探查都没算 {later}）")
+                found, coverage = self._blame(answer, select, statement.read, later, turn=turn, probes=probes)
+                results.extend(found)
         found = "；".join(results)
         note = f"交付前探查：{found}。" if found else ""
         told = "；".join(part for part in (found, coverage) if part)
@@ -269,34 +252,95 @@ class DeliveryChecks:
             check=CHECK_EMPTY,
             anomaly=AnomalyType.EMPTY_RESULT,
             finding=f"{answer.id} 是 0 行。" + (f"{told}。" if told else ""),
-            advice="核对筛选条件的写法和取值（大小写、全角半角、日期格式、编码），改好再查；"
-            "确实没有符合条件的记录的话，原样再交。",
+            advice=f"{advice}确实没有符合条件的记录的话，原样再交。",
             detail="查询返回 0 行：可能确实没有符合条件的记录，也可能是筛选条件写错了。" + (f" {note}" if note else ""),
             note=note,
         )
 
+    def _blame(
+        self,
+        answer: ResultHandle,
+        select: exp.Select,
+        read: Optional[str],
+        later: str,
+        *,
+        turn: int,
+        probes: List[Dict[str, Any]],
+    ) -> Tuple[List[str], str]:
+        """
+        WHERE 本身就是 0 行：逐个去掉顶层 AND 条件探 COUNT(*)。返回 (探出来的事实, 没探全的原因)。
+        `later` 非空时行数都没过这些子句，元凶说成「把 WHERE 筛空的」。
+        """
+        results: List[str] = []
+        conditions = _conditions(select)
+        emptied = " WHERE " if later else "结果"
+        cleared = 0
+        failed = 0
+        stopped = ""
+        for index, condition in enumerate(conditions[:MAX_PROBED_CONDITIONS]):
+            text = _text(condition, read)
+            if isinstance(condition, exp.Connector):
+                text = f"({text})"  # 「去掉 a OR b」读起来像去掉两个条件
+            kept = [item.copy() for position, item in enumerate(conditions) if position != index]
+            probe = _counting(select, [exp.alias_(exp.Count(this=exp.Star()), _COUNT)])
+            probe.set("where", exp.Where(this=exp.and_(*kept)) if kept else None)
+            record: Dict[str, Any] = {"dropped": text}
+            probes.append(record)
+            count = self._count(answer, probe, read, turn=turn, record=record)
+            if count is None:
+                if record.get("skipped"):
+                    stopped = _unprobed(record)  # 次数和时间都只会越来越少：后面的条件也探不了
+                    break
+                failed += 1
+                continue
+            if not count:
+                cleared += 1
+                continue
+            culprit = f"去掉 {text} 有 {count} 行，是这个条件把{emptied}筛空的"
+            samples = self._samples(answer, condition)
+            results.append(f"{culprit}（{samples}）" if samples else culprit)
+        if not results and cleared == len(conditions):
+            results.append(
+                "去掉任何一个条件都还是 0 行：不是哪一个条件单独筛空的，"
+                "可能是几个条件合在一起，或者 JOIN 本身就没有匹配的行"
+            )
+        elif not results and cleared:
+            results.append(f"去掉探过的 {cleared} 个条件里的任何一个都还是 0 行")
+        reasons = [
+            reason
+            for reason in (
+                f"最多探前 {MAX_PROBED_CONDITIONS} 个" if len(conditions) > MAX_PROBED_CONDITIONS else "",
+                stopped,
+                f"{failed} 次探查出错" if failed else "",
+            )
+            if reason
+        ]
+        coverage = f"WHERE 里有 {len(conditions)} 个条件，没有都探到（{'；'.join(reasons)}）" if reasons else ""
+        return results, coverage
+
     def _fanout(
         self, answer: ResultHandle, statement: "_Statement", *, turn: int, probes: List[Dict[str, Any]]
     ) -> Optional[DeliveryFinding]:
-        """有 JOIN、又对某张表的列做 SUM / AVG：这张表的行有没有被 JOIN 重复（一次探查，几张表一起数）。"""
+        """
+        有 JOIN、又对某张表的列做 SUM / AVG：这张表的行有没有被 JOIN 重复（一次探查，几张表一起数）。
+        有 GROUP BY 时按组比（见 `_fanout_probe`），轨迹里记 `per_group`。
+        """
         select = statement.select
         if select is None or not select.args.get("joins"):
             return None
-        keyed = self._aggregated_tables(answer, select)
+        sources = _sources(select)
+        columns = self._columns_by_table(answer.database, {table for _, table in sources.values()})
+        keyed = self._aggregated_tables(answer, select, sources, columns)
         if not keyed:
             return None
-        expressions: List[exp.Expression] = []
-        for index, item in enumerate(keyed, start=1):
-            # 数的是这张表主键非空的行：外连接里没匹配上的那一侧是 NULL，不算重复
-            column = exp.Column(this=_identifier(item.key), table=item.qualifier.copy())
-            expressions.append(exp.alias_(exp.Count(this=column), f"probe_rows_{index}"))
-            expressions.append(
-                exp.alias_(exp.Count(this=exp.Distinct(expressions=[column.copy()])), f"probe_keys_{index}")
-            )
+        grouped = select.args.get("group") is not None
         record: Dict[str, Any] = {"fanout": [{"table": item.table, "key": item.key} for item in keyed]}
+        if grouped:
+            record["per_group"] = True
         probes.append(record)
+        probe = _fanout_probe(select, keyed, columns)
         row = self._probe(
-            answer, _render(_counting(select, expressions), statement.read), turn=turn, check=CHECK_FANOUT,
+            answer, _render(probe, statement.read) if probe is not None else None, turn=turn, check=CHECK_FANOUT,
             record=record,
         )
         if row is None:
@@ -312,10 +356,17 @@ class DeliveryChecks:
                 duplicated.append((item, rows, keys))
         if not duplicated:
             return None
-        found = "；".join(
-            f"{item.table} 的行重复了约 {_ratio(rows, keys)} 倍（{rows} 行里只有 {keys} 个不同的 {item.key}）"
-            for item, rows, keys in duplicated
-        )
+        if grouped:
+            found = "；".join(
+                f"{item.table} 的行在组内重复了约 {_ratio(rows, keys)} 倍"
+                f"（按原来的分组，各组合计 {rows} 行，组内不同的 {item.key} 合计只有 {keys} 个）"
+                for item, rows, keys in duplicated
+            )
+        else:
+            found = "；".join(
+                f"{item.table} 的行重复了约 {_ratio(rows, keys)} 倍（{rows} 行里只有 {keys} 个不同的 {item.key}）"
+                for item, rows, keys in duplicated
+            )
         kinds = {kind for item, _, _ in duplicated for kind in item.kinds}
         effect = "、".join(
             text for kind, text in (("SUM", "求和会被放大"), ("AVG", "求平均会偏向重复得多的行")) if kind in kinds
@@ -385,6 +436,25 @@ class DeliveryChecks:
             return None
         return result.rows[0]
 
+    def _count(
+        self,
+        answer: ResultHandle,
+        probe: exp.Select,
+        read: Optional[str],
+        *,
+        turn: int,
+        record: Dict[str, Any],
+    ) -> Optional[int]:
+        """跑一条空结果的 COUNT(*) 探查，行数也记进 `record`；没探成返回 None，原因在 `record` 里。"""
+        row = self._probe(answer, _render(probe, read), turn=turn, check=CHECK_EMPTY, record=record)
+        count = _count_value(row, _COUNT) if row is not None else None
+        if count is None:
+            if not record.get("skipped"):
+                record.setdefault("error", "探查结果读不出来")
+            return None
+        record["count"] = count
+        return count
+
     def _samples(self, answer: ResultHandle, condition: exp.Expression) -> str:
         """筛空结果的那个条件里的列，在语义层里的样例值和取值范围（先查列权限，同 run_sql 的 0 行提示）。"""
         parts: List[str] = []
@@ -398,11 +468,15 @@ class DeliveryChecks:
                 parts.append(text)
         return "；".join(parts)
 
-    def _aggregated_tables(self, answer: ResultHandle, select: exp.Select) -> List["_Keyed"]:
+    def _aggregated_tables(
+        self,
+        answer: ResultHandle,
+        select: exp.Select,
+        sources: Mapping[str, Tuple[exp.Identifier, str]],
+        columns: Mapping[str, Set[str]],
+    ) -> List["_Keyed"]:
         """被 SUM / AVG 的列属于哪几张表，只留单列主键已知、调用方看得到主键的那几张。"""
         database = answer.database
-        sources = _sources(select)
-        columns = self._columns_by_table(database, {table for _, table in sources.values()})
         kinds: Dict[str, Set[str]] = {}
         for aggregate in _own_aggregates(select):
             if isinstance(aggregate.this, exp.Distinct):
@@ -555,6 +629,35 @@ def _conditions(select: exp.Select) -> List[exp.Expression]:
     return found
 
 
+def _later_filters(select: exp.Select) -> str:
+    """
+    WHERE 之后还可能把有行的结果筛空的子句：HAVING、QUALIFY、LIMIT（FETCH）、OFFSET，用顿号连起来；没有就是空串。
+    LIMIT 是正整数、OFFSET 是 0 的不算，它们筛不空有行的结果。
+    """
+    found: List[str] = []
+    if select.args.get("having") is not None:
+        found.append("HAVING")
+    if select.args.get("qualify") is not None:
+        found.append("QUALIFY")
+    limit = select.args.get("limit")
+    if limit is not None:
+        fetch = isinstance(limit, exp.Fetch)
+        count = _int_literal(limit.args.get("count") if fetch else limit.expression)
+        if count is None or count <= 0:
+            found.append("FETCH" if fetch else "LIMIT")
+    offset = select.args.get("offset")
+    if offset is not None and _int_literal(offset.expression) != 0:
+        found.append("OFFSET")
+    return "、".join(found)
+
+
+def _int_literal(node: Optional[exp.Expression]) -> Optional[int]:
+    """整数字面量的值；别的写法（参数、表达式、字符串）是 None。"""
+    if isinstance(node, exp.Literal) and node.is_int:
+        return int(node.name)
+    return None
+
+
 def _counting(select: exp.Select, expressions: Sequence[exp.Expression]) -> exp.Select:
     """答案 SQL 换成计数：SELECT 换成 `expressions`，去掉 DISTINCT、GROUP BY、HAVING、ORDER BY、LIMIT 之类。"""
     probe = select.copy()
@@ -562,6 +665,42 @@ def _counting(select: exp.Select, expressions: Sequence[exp.Expression]) -> exp.
         probe.set(arg, None)
     probe.set("expressions", list(expressions))
     return probe
+
+
+def _fanout_probe(
+    select: exp.Select, keyed: Sequence[_Keyed], columns: Mapping[str, Set[str]]
+) -> Optional[exp.Select]:
+    """
+    扇出探查：每张表数主键非空的行（`probe_rows_i`）和不同的主键（`probe_keys_i`）。数主键非空的行，是因为
+    外连接里没匹配上的那一侧是 NULL，不算重复。
+
+    没有 GROUP BY 就在同样的 FROM / JOIN / WHERE 下整体数一次。有 GROUP BY 就按原来的分组在组内数，外层再把
+    各组加起来：只有组内的重复才会放大那一组的汇总值，按 JOIN 进来的表的列分组时，同一行落进不同的组不算重复。
+    按位置（GROUP BY 1）和按输出别名写的分组，SELECT 换掉以后就指不到原来的东西了，先换回原来的表达式。
+    HAVING、ORDER BY、LIMIT 照样去掉，所有组都数：哪些组进结果，本身就是按（可能被放大的）汇总值挑的。
+
+    ROLLUP、CUBE、GROUPING SETS 这类分组，和换不回原来表达式的分组（位置越界、指到 `*` 上），不探：返回 None。
+    """
+    expressions: List[exp.Expression] = []
+    for index, item in enumerate(keyed, start=1):
+        column = exp.Column(this=_identifier(item.key), table=item.qualifier.copy())
+        expressions.append(exp.alias_(exp.Count(this=column), f"probe_rows_{index}"))
+        expressions.append(
+            exp.alias_(exp.Count(this=exp.Distinct(expressions=[column.copy()])), f"probe_keys_{index}")
+        )
+    probe = _counting(select, expressions)
+    group = select.args.get("group")
+    if group is None:
+        return probe
+    if any(value for arg, value in group.args.items() if arg != "expressions"):
+        return None
+    outputs = list(select.expressions)
+    resolved = [_output_reference(item, outputs, columns) for item in group.expressions]
+    if not resolved or any(item is None for item in resolved):
+        return None
+    probe.set("group", exp.Group(expressions=[item.copy() for item in resolved if item is not None]))
+    totals = [exp.alias_(exp.Sum(this=exp.column(item.alias)), item.alias) for item in expressions]
+    return exp.select(*totals).from_(probe.subquery("probe_groups"))
 
 
 def _render(probe: exp.Expression, read: Optional[str]) -> Optional[str]:
@@ -618,22 +757,37 @@ def _grouped_columns(select: exp.Select, sources: Mapping[str, Tuple[exp.Identif
     if group is None:
         return set()
     outputs = list(select.expressions)
-    aliases = {item.alias.lower(): item.this for item in outputs if isinstance(item, exp.Alias)}
     found: Set[Tuple[str, str]] = set()
     for item in group.expressions:
-        node: Optional[exp.Expression] = item
-        if isinstance(node, exp.Literal) and node.is_int:
-            position = int(node.name) - 1
-            node = outputs[position] if 0 <= position < len(outputs) else None
-            if isinstance(node, exp.Alias):
-                node = node.this
-        elif isinstance(node, exp.Column) and not node.table and _owner(node, sources, columns) is None:
-            node = aliases.get(node.name.lower(), node)
+        node = _output_reference(item, outputs, columns)
         if isinstance(node, exp.Column):
             owner = _owner(node, sources, columns)
             if owner is not None:
                 found.add((owner, node.name.lower()))
     return found
+
+
+def _output_reference(
+    item: exp.Expression, outputs: Sequence[exp.Expression], columns: Mapping[str, Set[str]]
+) -> Optional[exp.Expression]:
+    """
+    GROUP BY 里的一项指的是什么。按位置写的（GROUP BY 1）换成 SELECT 里那一项的表达式；按输出别名写的
+    换成别名对应的表达式——不带表名、又不是 FROM 里哪张表的列才算别名（三种方言都先认表里的列）；
+    别的原样返回。位置越界，或者那个位置上、之前有 `*`（展开以后位置就对不上了），返回 None。
+    """
+    if isinstance(item, exp.Literal) and item.is_int:
+        position = int(item.name) - 1
+        if not 0 <= position < len(outputs) or any(output.is_star for output in outputs[: position + 1]):
+            return None
+        output = outputs[position]
+        return output.this if isinstance(output, exp.Alias) else output
+    if isinstance(item, exp.Column) and not item.table:
+        name = item.name.lower()
+        if not any(name in known for known in columns.values()):
+            for output in outputs:
+                if isinstance(output, exp.Alias) and output.alias.lower() == name:
+                    return output.this
+    return item
 
 
 def _identifier(name: str) -> exp.Identifier:
@@ -661,6 +815,14 @@ def _ratio(rows: int, keys: int) -> str:
 def _clip(text: str) -> str:
     text = " ".join(str(text).split())
     return text if len(text) <= _ERROR_CHARS else text[:_ERROR_CHARS] + "…"
+
+
+def _unprobed(record: Mapping[str, Any]) -> str:
+    """一次探查为什么没探成，写给模型看。"""
+    skipped = record.get("skipped")
+    if skipped:
+        return "探查次数用完了" if skipped == "budget" else "剩余时间不够"
+    return _REWRITE_FAILED if record.get("error") == _REWRITE_FAILED else "探查出错"
 
 
 def _truncated(answer: ResultHandle) -> DeliveryFinding:
