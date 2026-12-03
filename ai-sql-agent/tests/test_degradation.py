@@ -1,4 +1,5 @@
 import contextlib
+import os
 import tempfile
 import unittest
 from unittest import mock
@@ -7,7 +8,7 @@ from ai_sql_agent.audit import AuditRecord, SQLiteAuditStore
 from ai_sql_agent.audit.objects import is_answer_sql
 from ai_sql_agent.audit.store import _parse_steps
 from ai_sql_agent.auth import DataPolicy
-from ai_sql_agent.core import get_settings
+from ai_sql_agent.core import get_settings, reload_settings
 from ai_sql_agent.core.errors import ModelServerError, ModelTimeoutError
 from ai_sql_agent.feedback.store import _to_certified
 from ai_sql_agent.generation.objects import SqlGenerationResult
@@ -169,6 +170,14 @@ class ExecutedBeforeDegradeTest(unittest.TestCase):
     def setUpClass(cls):
         if get_settings().has_model_credentials:
             raise unittest.SkipTest("配着模型凭证：抽词和语义自检会发真实请求，这组只在离线环境跑")
+        # 不连 pgvector（同 test_backfill_truncation 的 _OfflinePipeline）：流水线的向量索引每个命名空间一条
+        # 连接（演示配置 4 个库的字段级，加库级、表级，共 6 条），挂在类上会一直占到整轮跑完；CI 的 Postgres
+        # 只有 100 个连接，后面真要连 Postgres 的用例会拿不到。这组不测向量检索，内存索引就够。
+        offline = mock.patch.dict(os.environ, {"AI_SQL_PGVECTOR_DSN": ""})
+        offline.start()
+        cls.addClassCleanup(reload_settings)
+        cls.addClassCleanup(offline.stop)
+        reload_settings()
         cls.pipeline = Text2SQLPipeline()
 
     @staticmethod
