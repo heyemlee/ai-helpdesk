@@ -254,7 +254,12 @@ PIPELINE_MODES = ("pipeline", "loop")
 
 
 class _ModelUnavailable(Exception):
-    """规划 / 生成 / 修复 / 工具循环里模型不可用：交给 `_run` 走降级出口（`_degrade`）。"""
+    """
+    规划 / 生成 / 修复 / 工具循环里模型不可用：交给 `_run` 走降级出口（`_degrade`）。
+
+    到出错为止已经执行过的 SQL 跟着异常带出去，降级结果照样记进审计（不是答案）。挂在异常上、
+    不存在流水线对象上：流水线对象在并发的请求之间共用。
+    """
 
     def __init__(self, failed_stage: str, error: ModelCallError, *, loop: Optional[LoopOutcome] = None):
         super().__init__(str(error))
@@ -262,6 +267,27 @@ class _ModelUnavailable(Exception):
         self.error = error
         self.loop = loop
         """工具循环到出错为止的结果（没有交付）：降级结果照样把循环里执行过、被拒的 SQL 记进审计。"""
+        self.executed: List[Dict[str, str]] = []
+        """
+        流水线到出错为止做完的步骤（执行过的、被权限拒掉的都算）：`{"database", "sql"}`，按步骤顺序，
+        每步一条，和没降级时审计里记的一样（最终 SQL）。修复时出错的那一步也在内，记原来那条。
+        由 `_run_steps` 和 `_run_step` 填，工具循环用 `loop`。
+        """
+        self.denied_tables: List[str] = []
+        """流水线里那几步被权限拒掉的表或列。"""
+
+    def add_steps(self, step_logs: Sequence[StepExecutionLog]) -> None:
+        """
+        出错之前做完的那几步，排在出错那一步前面。取法和没降级时的审计一样（`summarize_result`），
+        没生成 SQL 的步骤（依赖的步骤没交出取值、Schema 不足）不记。
+        """
+        self.executed[:0] = [
+            {"database": log.database, "sql": log.final_sql or log.sql}
+            for log in step_logs
+            if log.final_sql or log.sql
+        ]
+        denied = [name for log in step_logs for name in log.denied_tables]
+        self.denied_tables = list(dict.fromkeys(denied + self.denied_tables))
 
 
 @dataclass
@@ -454,7 +480,8 @@ class Text2SQLPipeline:
         `run()` 的实现体，用量上下文由 `run()` 负责。
 
         顺序由代码固定：准备（归一化 → 抽词 → 检索）→ 规划 → 逐步（生成 → 执行 → 修复 → 校验）
-        → 收尾。规划、生成、修复里模型不可用时，统一从这里走降级出口（`_degrade`）。
+        → 收尾。规划、生成、修复里模型不可用时，统一从这里走降级出口（`_degrade`）；在那之前已经
+        执行过、被拒的步骤照样进降级结果和审计（explore），比如跨库第 1 步跑完、第 2 步生成时出错。
 
         `mode="loop"` 时「规划 + 逐步」换成工具循环（设计稿 sql-agent-loop.md §5.1），准备、
         收尾和降级出口不变；循环里模型不可用同样走 `_degrade`，失败阶段记 `agent_loop`，
@@ -506,6 +533,8 @@ class Text2SQLPipeline:
                 user_id=user_id,
                 failed_stage=unavailable.failed_stage,
                 error=unavailable.error,
+                executed=unavailable.executed,
+                denied_tables=unavailable.denied_tables,
             )
             degraded.mode = self.config.mode
             if unavailable.loop is not None:
@@ -767,18 +796,24 @@ class Text2SQLPipeline:
                 # 取值、当成「上一步结果」抄进 IN 列表（依赖说法没认出来时就会这样）
                 backfill = _Backfill()
             else:
-                step_log, execution_result = self._run_step(
-                    query,
-                    prepared.effective_query,
-                    cot_step,
-                    cot_result,
-                    step_index=step_index,
-                    schema_stores=schema_stores,
-                    previous_results=backfill.text,
-                    backfill=backfill,
-                    access=access,
-                    user_id=user_id,
-                )
+                try:
+                    step_log, execution_result = self._run_step(
+                        query,
+                        prepared.effective_query,
+                        cot_step,
+                        cot_result,
+                        step_index=step_index,
+                        schema_stores=schema_stores,
+                        previous_results=backfill.text,
+                        backfill=backfill,
+                        access=access,
+                        user_id=user_id,
+                    )
+                except _ModelUnavailable as unavailable:
+                    # 前面几步已经执行过（读过业务数据，或者被权限拒掉）：跟着异常带出去，
+                    # 降级结果照样记进审计
+                    unavailable.add_steps(step_logs)
+                    raise
                 step_logs.append(step_log)
                 if execution_result is not None:
                     backfill = self._serialize_step_result(execution_result, step=step_index)
@@ -1156,7 +1191,11 @@ class Text2SQLPipeline:
                 # HTTP 层变成 500——规划、生成阶段遇到同一个错误都是走降级的，
                 # 修复不该是例外。
                 SQL_REPAIRS.inc(result="model_unavailable")
-                raise _ModelUnavailable("repair", exc) from exc
+                unavailable = _ModelUnavailable("repair", exc)
+                # 这一步的 SQL 已经交给执行、失败了才修复：和前面几步一起进降级结果的审计，
+                # 记的和没降级时一样（没修好，就是原来那条）
+                unavailable.executed.append({"database": sql_cot_step.database, "sql": sql_result.sql})
+                raise unavailable from exc
             if outcome.repaired and outcome.final_result is not None:
                 execution_result = outcome.final_result
                 final_sql = outcome.final_sql
@@ -1251,6 +1290,7 @@ class Text2SQLPipeline:
             column_units=units,
             source_records=records,
             column_metadata=metadata,
+            denied_tables=list(denied),
         )
         return step_log, execution_result
 
@@ -1612,6 +1652,8 @@ class Text2SQLPipeline:
         user_id: str,
         failed_stage: str,
         error: ModelCallError,
+        executed: Sequence[Dict[str, str]] = (),
+        denied_tables: Sequence[str] = (),
     ) -> PipelineResult:
         """
         模型调用失败后的降级出口。
@@ -1619,6 +1661,11 @@ class Text2SQLPipeline:
         优先重放该用户同一问题上次成功的 SQL——SQL 是缓存的，
         数据仍然实时查；重放前照样过一遍数据权限（权限可能已经收紧）。
         没有可重放的历史就返回明确的降级结果，而不是抛 5xx。
+
+        `executed`、`denied_tables` 是模型不可用之前已经执行过（或被权限拒掉）的步骤和被拒的名字
+        （`_ModelUnavailable.executed`）。它们读过业务数据、审计要覆盖，但不是答案：放进
+        `explored_sqls`、`denied_tables`，审计里记成 explore，不进 `step_logs`，回答、查询结果和
+        A2A 不变。重放出来的步骤才是答案。
         """
         log_event(
             _logger,
@@ -1657,6 +1704,8 @@ class Text2SQLPipeline:
             },
             degraded=True,
             degrade_reason=reason,
+            explored_sqls=[dict(item) for item in executed],
+            denied_tables=list(denied_tables),
         )
 
     def _replay_history(

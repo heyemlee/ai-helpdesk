@@ -166,6 +166,13 @@ class StepExecutionLog:
     trace_id + final_sql。
     """
 
+    denied_tables: List[str] = field(default_factory=list)
+    """
+    这一步被权限拒掉的表或列（`Text2SQLPipeline._check_table_access`），没被拒时为空。
+    查询后面的步骤模型不可用、走了降级时，降级结果靠它把被拒的名字记进审计；没降级时
+    审计照旧从这一步的报错里取（`api.result_summary.summarize_result`）。
+    """
+
 
 @dataclass
 class PipelineResult:
@@ -218,13 +225,15 @@ class PipelineResult:
     工具循环里执行过（或被权限拒掉）、但没有交付的 SQL：`{"database", "sql"}`。
 
     交付的步骤在 `step_logs` 里；这些不是答案步骤，审计里记成 `kind: explore`（设计稿 §5.4），
-    降级重放和认证范例都跳过它们。流水线模式为空。
+    降级重放和认证范例都跳过它们。流水线模式只有降级结果会有：模型不可用之前已经执行过
+    （或被权限拒掉）的步骤，每步一条（`Text2SQLPipeline._run_steps`）；没降级时为空。
     """
 
     denied_tables: List[str] = field(default_factory=list)
     """
     工具循环里 run_sql 被权限拒掉的表或列。流水线把被拒那一步留在 `step_logs` 里，审计从报错里
-    取名字；循环里被拒的那条不会被交付，所以单独带出来。流水线模式为空。
+    取名字；循环里被拒的那条不会被交付，所以单独带出来。流水线模式只有降级结果会有：模型不可用
+    之前被拒的那几步不在降级结果的 `step_logs` 里，名字也单独带出来；没降级时为空。
     """
 
     def to_dict(self) -> Dict[str, Any]:
