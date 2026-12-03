@@ -14,9 +14,10 @@ SQL_KIND_EXPLORE = "explore"
 SQL_KIND_PROBE = "probe"
 NON_ANSWER_SQL_KINDS = frozenset({SQL_KIND_EXPLORE, SQL_KIND_PROBE})
 """
-审计 `sqls` 每一项的 `kind`（工具循环的设计稿 sql-agent-loop.md §5.4）。只有工具循环的记录带它：
+审计 `sqls` 每一项的 `kind`（工具循环的设计稿 sql-agent-loop.md §5.4）。工具循环的记录每一项都带它：
 交付的步骤是 answer，探索时跑过、没交付的是 explore，交付前检查自己跑的探查是 probe（PR5）。
-流水线的记录不带 `kind`，每一项都是答案步骤。
+流水线的记录不带 `kind`、每一项都是答案步骤；只有降级记录例外：模型不可用之前已经执行过的步骤记成
+explore（`Text2SQLPipeline._degrade`），重放出来的步骤照旧不带。
 """
 
 
