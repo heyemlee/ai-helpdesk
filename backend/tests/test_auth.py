@@ -1,5 +1,6 @@
 """用户令牌与限流的行为测试。不发真实网络请求。"""
 import time
+from types import SimpleNamespace
 
 import pytest
 
@@ -76,6 +77,16 @@ def test_issue_requires_secret():
 
 
 # ── RateLimiter（进程内退化路径）──────────────────────────────────────────────
+# 计数按 time.time() 切 60 秒固定窗口，几次 check 之间碰上整分钟计数就清零。
+# 要在同一个窗口里超限的用例都把时钟钉住，不看真实时钟落在哪一秒。
+
+@pytest.fixture
+def clock(monkeypatch):
+    """把 time.time() 钉在某个整分钟后 30 秒；改 clock.now 就是拨表。"""
+    frozen = SimpleNamespace(now=1_800_000_030.0)
+    monkeypatch.setattr(time, "time", lambda: frozen.now)
+    return frozen
+
 
 async def test_rate_limiter_disabled_by_default():
     limiter = RateLimiter(limit_per_window=0)
@@ -84,6 +95,7 @@ async def test_rate_limiter_disabled_by_default():
         assert await limiter.check("alice")
 
 
+@pytest.mark.usefixtures("clock")
 async def test_rate_limiter_blocks_over_limit():
     limiter = RateLimiter(limit_per_window=3, window_s=60)
     assert await limiter.check("alice")
@@ -92,6 +104,7 @@ async def test_rate_limiter_blocks_over_limit():
     assert not await limiter.check("alice")  # 第 4 次拒绝
 
 
+@pytest.mark.usefixtures("clock")
 async def test_rate_limiter_isolates_users():
     limiter = RateLimiter(limit_per_window=1, window_s=60)
     assert await limiter.check("alice")
@@ -99,13 +112,11 @@ async def test_rate_limiter_isolates_users():
     assert await limiter.check("bob")  # Bob 不受 Alice 影响
 
 
-async def test_rate_limiter_resets_after_window(monkeypatch):
+async def test_rate_limiter_resets_after_window(clock):
     limiter = RateLimiter(limit_per_window=1, window_s=60)
     assert await limiter.check("alice")
     assert not await limiter.check("alice")
-    # 时间推进到下一个窗口
-    real_time = time.time
-    monkeypatch.setattr(time, "time", lambda: real_time() + 61)
+    clock.now += 60  # 时间推进到下一个窗口
     assert await limiter.check("alice")
 
 
@@ -114,6 +125,7 @@ class _BrokenRedis:
         raise ConnectionError("redis down")
 
 
+@pytest.mark.usefixtures("clock")
 async def test_rate_limiter_degrades_when_redis_fails():
     """Redis 挂了限流退化为进程内计数，语义降级但不失效。"""
     limiter = RateLimiter(redis_client=_BrokenRedis(), limit_per_window=2, window_s=60)
