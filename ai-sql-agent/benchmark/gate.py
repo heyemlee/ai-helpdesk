@@ -149,8 +149,8 @@ def main() -> int:
         choices=MODES,
         default="pipeline",
         help=(
-            "查询模式，记进报告。pipeline 是现在的流水线；loop 是工具循环模式，"
-            "还没接上（设计稿 PR4），现在会被拒绝。"
+            "查询模式，记进报告。pipeline 是流水线；loop 是工具循环（同 AI_SQL_AGENT_MODE=loop），"
+            "要调真实模型：没有模型凭证时直接失败，--smoke 和 --allow-degrade 也一样。"
         ),
     )
     parser.add_argument(
@@ -169,6 +169,15 @@ def main() -> int:
     # 必须用 Settings，否则配在 .env 里的凭证会被漏掉，
     # 门禁只跑 4 条冒烟就放行，给出虚假信心。
     has_credentials = get_settings().has_model_credentials
+    if args.mode == "loop" and not has_credentials:
+        # 工具循环没有离线 Mock：没凭证时每一题都走 _degrade，冒烟也一样，降级成冒烟也救不了
+        print(
+            "[gate] --mode loop 要调真实模型（工具循环没有离线 Mock），当前没有模型凭证，"
+            "--smoke 和 --allow-degrade 也不行。\n"
+            "[gate] 离线只能验管道：python -m benchmark.run_benchmark --smoke --mode loop（金标轨迹回放）。",
+            file=sys.stderr,
+        )
+        return 2
     if not args.smoke and not has_credentials:
         if not args.allow_degrade:
             # 这里以前是「自动降级为冒烟门禁」并继续。降级本身不是问题，

@@ -17,6 +17,7 @@ from ai_sql_agent.auth import (
 from ai_sql_agent.auth.identifiers import bind_dialect
 from ai_sql_agent.core.errors import ModelCallError
 from ai_sql_agent.core.run_context import check_cancelled
+from ai_sql_agent.core.tool_calls import AGENT_LOOP_COMPONENT
 from ai_sql_agent.core import (
     get_logger,
     get_settings,
@@ -44,6 +45,7 @@ from ai_sql_agent.execution.objects import MCPExecutionResult
 from ai_sql_agent.execution.dialects import get_dialect
 
 from . import backfill_use, provenance
+from .agent_loop import AgentLoop, LoopBudget, LoopModelUnavailable, LoopOutcome
 from ai_sql_agent.retrieval.access import ALLOW_ALL, SchemaAccessFilter
 from ai_sql_agent.retrieval.hierarchical_service import (
     DatabaseSource,
@@ -247,14 +249,19 @@ def column_budget_for(embedding_client) -> tuple:
 
 _logger = get_logger("pipeline")
 
+PIPELINE_MODES = ("pipeline", "loop")
+"""`PipelineConfig.mode` 的取值：流水线（默认）和工具循环（设计稿 sql-agent-loop.md §5）。"""
+
 
 class _ModelUnavailable(Exception):
-    """规划 / 生成 / 修复时模型不可用：交给 `_run` 走降级出口（`_degrade`）。"""
+    """规划 / 生成 / 修复 / 工具循环里模型不可用：交给 `_run` 走降级出口（`_degrade`）。"""
 
-    def __init__(self, failed_stage: str, error: ModelCallError):
+    def __init__(self, failed_stage: str, error: ModelCallError, *, loop: Optional[LoopOutcome] = None):
         super().__init__(str(error))
         self.failed_stage = failed_stage
         self.error = error
+        self.loop = loop
+        """工具循环到出错为止的结果（没有交付）：降级结果照样把循环里执行过、被拒的 SQL 记进审计。"""
 
 
 @dataclass
@@ -292,6 +299,10 @@ class Text2SQLPipeline:
         certified_lookup: Optional[Callable[..., Sequence[object]]] = None,
     ):
         self.config = config or PipelineConfig()
+        if self.config.mode not in PIPELINE_MODES:
+            raise ValueError(
+                f"不认识的查询模式 {self.config.mode!r}：只有 {' / '.join(PIPELINE_MODES)}"
+            )
         self.sql_history_lookup = sql_history_lookup
         """
         (user_id, query) -> [(database, sql)]，取该用户同一问题上次成功执行的 SQL。
@@ -370,6 +381,27 @@ class Text2SQLPipeline:
             ),
             max_attempts=self.config.max_repair_attempts,
         )
+        self._agent_loop: Optional[AgentLoop] = None
+        self._agent_loop_lock = threading.Lock()
+
+    @property
+    def agent_loop(self) -> AgentLoop:
+        """
+        工具循环（`mode="loop"` 时用）。第一次用到才建：建循环的模型连接会在熔断表里登记
+        `agent_loop` 一项，`/health` 和管理接口的快照都看得见，流水线模式不该多出这一项。
+        测试和金标轨迹冒烟直接赋值，换上脚本化的模型。
+        """
+        with self._agent_loop_lock:
+            if self._agent_loop is None:
+                self._agent_loop = AgentLoop(
+                    self, budget=self.config.loop_budget or LoopBudget.from_settings()
+                )
+            return self._agent_loop
+
+    @agent_loop.setter
+    def agent_loop(self, loop: AgentLoop) -> None:
+        with self._agent_loop_lock:
+            self._agent_loop = loop
 
     def run(
         self,
@@ -423,6 +455,10 @@ class Text2SQLPipeline:
 
         顺序由代码固定：准备（归一化 → 抽词 → 检索）→ 规划 → 逐步（生成 → 执行 → 修复 → 校验）
         → 收尾。规划、生成、修复里模型不可用时，统一从这里走降级出口（`_degrade`）。
+
+        `mode="loop"` 时「规划 + 逐步」换成工具循环（设计稿 sql-agent-loop.md §5.1），准备、
+        收尾和降级出口不变；循环里模型不可用同样走 `_degrade`，失败阶段记 `agent_loop`，
+        循环里已经执行过、被拒的 SQL 照样进降级结果和审计（explore）。
         """
         access = access or ALLOW_ALL
         prepared = self._prepare(
@@ -432,13 +468,36 @@ class Text2SQLPipeline:
             history_queries=history_queries,
             access=access,
         )
+        loop_outcome = None
         try:
-            cot_result = self._plan(prepared)
-            step_logs = self._run_steps(
-                query, prepared, cot_result, access=access, user_id=user_id
-            )
+            if self.config.mode == "loop":
+                try:
+                    loop_outcome = self.agent_loop.run(
+                        query, prepared, access=access, user_id=user_id
+                    )
+                    cot_result, step_logs = self.agent_loop.to_pipeline(loop_outcome)
+                except LoopModelUnavailable as unavailable:
+                    # 循环中途：到出错为止执行过、被拒的 SQL 跟着异常带出来
+                    raise _ModelUnavailable(
+                        AGENT_LOOP_COMPONENT, unavailable.error, loop=unavailable.outcome
+                    ) from unavailable.error
+                except ModelCallError as exc:
+                    # 交付之后转成步骤（语义自检）时：交付的句柄也没进结果，一并记成 explore
+                    partial = (
+                        loop_outcome.interrupted(
+                            "交付之后转成步骤时模型不可用", error_category=exc.category
+                        )
+                        if loop_outcome is not None
+                        else None
+                    )
+                    raise _ModelUnavailable(AGENT_LOOP_COMPONENT, exc, loop=partial) from exc
+            else:
+                cot_result = self._plan(prepared)
+                step_logs = self._run_steps(
+                    query, prepared, cot_result, access=access, user_id=user_id
+                )
         except _ModelUnavailable as unavailable:
-            return self._degrade(
+            degraded = self._degrade(
                 query=query,
                 keywords=prepared.keywords,
                 schema_context=prepared.schema_context,
@@ -448,7 +507,29 @@ class Text2SQLPipeline:
                 failed_stage=unavailable.failed_stage,
                 error=unavailable.error,
             )
-        return self._finish(query, prepared, cot_result, step_logs)
+            degraded.mode = self.config.mode
+            if unavailable.loop is not None:
+                # 工具循环里已经执行过的 SQL（读过业务数据，或者被权限拒掉）照样进审计，记成 explore；
+                # 重放出来的步骤仍是 answer（见 `summarize_result`）
+                degraded.loop = unavailable.loop.summary()
+                degraded.explored_sqls = list(unavailable.loop.explored)
+                degraded.denied_tables = list(unavailable.loop.denied_tables)
+            return degraded
+        if loop_outcome is None:
+            return self._finish(query, prepared, cot_result, step_logs)
+
+        result = self._finish(
+            query,
+            prepared,
+            cot_result,
+            step_logs,
+            extra_prompt_columns=loop_outcome.shown_columns,
+        )
+        result.mode = "loop"
+        result.loop = loop_outcome.summary()
+        result.explored_sqls = list(loop_outcome.explored)
+        result.denied_tables = list(loop_outcome.denied_tables)
+        return result
 
     def _prepare(
         self,
@@ -1029,45 +1110,13 @@ class Text2SQLPipeline:
             step=step_index,
             database=sql_cot_step.database,
         ) as execution_stage:
-            denied = self._check_table_access(
+            execution_result, denied = self._execute_with_access_check(
                 database=sql_cot_step.database,
                 sql=sql_result.sql,
                 access=access,
+                dialect=step_dialect,
+                execution_stage=execution_stage,
             )
-            if denied:
-                execution_result = MCPExecutionResult(
-                    database=sql_cot_step.database,
-                    sql=sql_result.sql,
-                    success=False,
-                    error=(
-                        f"没有访问权限：{', '.join(denied)}。"
-                        "请联系管理员申请该表的查询权限。"
-                    ),
-                )
-                ACCESS_DENIED.inc(database=sql_cot_step.database)
-                SQL_EXECUTIONS.inc(
-                    database=sql_cot_step.database, status="denied"
-                )
-                execution_stage.set(
-                    success=False,
-                    row_count=0,
-                    denied_tables=denied,
-                    error=execution_result.error,
-                )
-            else:
-                execution_result = self._execute_unless_self_comparison(
-                    execution_request["database"], execution_request["sql"], step_dialect
-                )
-                SQL_EXECUTIONS.inc(
-                    database=sql_cot_step.database,
-                    status="ok" if execution_result.success else "error",
-                )
-                execution_stage.set(
-                    success=execution_result.success,
-                    row_count=execution_result.row_count,
-                    truncated=execution_result.truncated,
-                    error=execution_result.error,
-                )
 
         final_sql = sql_result.sql
         repair_attempts: List[dict] = []
@@ -1211,8 +1260,14 @@ class Text2SQLPipeline:
         prepared: "_PreparedQuery",
         cot_result,
         step_logs: List[StepExecutionLog],
+        extra_prompt_columns: Optional[Sequence[str] | set] = None,
     ) -> PipelineResult:
-        """完成日志与结果组装。"""
+        """
+        完成日志与结果组装。
+
+        `extra_prompt_columns` 是预取之外模型还看过的列（工具循环里 search_schema 给的），
+        并进 `prompt_columns`，字段召回率仍按「模型实际看到的」算。流水线模式不传。
+        """
         retrieval_result = prepared.retrieval_result
         normalization = prepared.normalization
         resolved_keywords = prepared.keywords
@@ -1238,10 +1293,17 @@ class Text2SQLPipeline:
             usage=usage_summary(),
         )
 
+        prompt_columns = columns_in_prompt(schema_context)
+        if extra_prompt_columns:
+            known = set(prompt_columns)
+            prompt_columns += sorted(
+                column for column in extra_prompt_columns if column not in known
+            )
+
         return PipelineResult(
             query=query,
             retrieved_columns=retrieved_columns,
-            prompt_columns=columns_in_prompt(schema_context),
+            prompt_columns=prompt_columns,
             normalization=normalization.to_dict(),
             keywords=resolved_keywords,
             schema_context=schema_context,
@@ -1272,15 +1334,7 @@ class Text2SQLPipeline:
         只重试一次：这是格式性错误，模型拿到明确提示通常一次就能改对；
         重试更多次的收益远低于延迟与成本。改不对就放行，交给执行与修复回路。
         """
-        available = self._tables_of(cot_step.database)
-        if not available:
-            return sql_result
-
-        foreign = [
-            table
-            for table in sorted(extract_referenced_tables(sql_result.sql))
-            if table not in available
-        ]
+        foreign = self._foreign_tables(cot_step.database, sql_result.sql)
         if not foreign:
             return sql_result
 
@@ -1320,12 +1374,24 @@ class Text2SQLPipeline:
         except ModelCallError:
             return sql_result
 
-        still_foreign = [
+        still_foreign = self._foreign_tables(cot_step.database, retried.sql)
+        return sql_result if still_foreign else retried
+
+    def _foreign_tables(self, database: str, sql: str) -> List[str]:
+        """
+        SQL 引用了、却不在这个库里的表，按名字排序。
+
+        这个库没有业务元数据时判不出来，返回空列表（放行，交给执行器）。流水线的跨库重生成
+        （`_enforce_step_database`）和工具循环的单库检查（`loop_tools`）都按这一条判。
+        """
+        available = self._tables_of(database)
+        if not available:
+            return []
+        return [
             table
-            for table in sorted(extract_referenced_tables(retried.sql))
+            for table in sorted(extract_referenced_tables(sql))
             if table not in available
         ]
-        return sql_result if still_foreign else retried
 
     def _certified_examples(
         self,
@@ -1989,21 +2055,74 @@ class Text2SQLPipeline:
         行数正常、内容全错的结果好：修复带着这句报错重写，修不好用户也看得见。
         首次生成和每一次修复都走这里。
         """
+        error = self._self_comparison_error(sql, dialect)
+        if error:
+            return MCPExecutionResult(database=database, sql=sql, success=False, error=error)
+        return self.mcp_router.execute({"database": database, "sql": sql})
+
+    @staticmethod
+    def _self_comparison_error(sql: str, dialect: str) -> str:
+        """筛选条件里有「字段和它自己比较」时的报错；没有时是空串。工具循环在权限检查之前单独调它。"""
         from ai_sql_agent.generation.self_comparison import find_self_comparisons
 
         found = find_self_comparisons(sql, dialect)
-        if found:
-            return MCPExecutionResult(
+        if not found:
+            return ""
+        return (
+            f"筛选条件把字段和它自己比较：{'；'.join(found)}。这种条件不是按取值筛选——"
+            "IN / = 恒为真，会把整张表查出来；NOT IN / != 恒为假，一行都查不出来——"
+            "所以没有执行。改成用具体取值（字面量）的筛选条件。"
+        )
+
+    def _execute_with_access_check(
+        self,
+        *,
+        database: str,
+        sql: str,
+        access: SchemaAccessFilter,
+        dialect: str,
+        execution_stage,
+    ) -> Tuple[MCPExecutionResult, List[str]]:
+        """
+        权限预判 → 执行（自比较的不执行），记执行指标，结论写进 `execution_stage`。
+
+        返回 `(执行结果, 被拒的表或列)`；没被拒时第二项是空列表。被拒的当成一次失败的执行，
+        不进执行器。流水线的每一步和工具循环的 run_sql 都走这里，所以两边的预判、指标和
+        阶段字段一样；执行器里的授权关卡和只读校验照旧兜底。
+        """
+        denied = self._check_table_access(database=database, sql=sql, access=access)
+        if denied:
+            execution_result = MCPExecutionResult(
                 database=database,
                 sql=sql,
                 success=False,
                 error=(
-                    f"筛选条件把字段和它自己比较：{'；'.join(found)}。这种条件不是按取值筛选——"
-                    "IN / = 恒为真，会把整张表查出来；NOT IN / != 恒为假，一行都查不出来——"
-                    "所以没有执行。改成用具体取值（字面量）的筛选条件。"
+                    f"没有访问权限：{', '.join(denied)}。"
+                    "请联系管理员申请该表的查询权限。"
                 ),
             )
-        return self.mcp_router.execute({"database": database, "sql": sql})
+            ACCESS_DENIED.inc(database=database)
+            SQL_EXECUTIONS.inc(database=database, status="denied")
+            execution_stage.set(
+                success=False,
+                row_count=0,
+                denied_tables=denied,
+                error=execution_result.error,
+            )
+            return execution_result, denied
+
+        execution_result = self._execute_unless_self_comparison(database, sql, dialect)
+        SQL_EXECUTIONS.inc(
+            database=database,
+            status="ok" if execution_result.success else "error",
+        )
+        execution_stage.set(
+            success=execution_result.success,
+            row_count=execution_result.row_count,
+            truncated=execution_result.truncated,
+            error=execution_result.error,
+        )
+        return execution_result, denied
 
     @staticmethod
     def _serialize_step_result(execution_result, step: int = 0) -> _Backfill:

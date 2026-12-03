@@ -11,7 +11,7 @@ from typing import Iterator, List, Optional, Protocol, Tuple
 
 from ai_sql_agent.core import get_logger, get_settings, log_event
 
-from .objects import AuditRecord, DailyUsage
+from .objects import AuditRecord, DailyUsage, is_answer_sql
 
 _logger = get_logger("audit")
 
@@ -403,6 +403,7 @@ def _parse_steps(databases, sqls) -> List[Tuple[str, str]]:
 
     新格式是 [{"database": ..., "sql": ...}]；老记录是纯 SQL 字符串列表，
     此时只能退回用 databases 对齐，无法可靠还原跨库步骤，直接放弃重放。
+    工具循环记录里的探索和探查（`kind` 是 explore / probe）不是步骤，跳过。
     """
     sqls = list(sqls or [])
     if not sqls:
@@ -412,6 +413,7 @@ def _parse_steps(databases, sqls) -> List[Tuple[str, str]]:
         steps = [
             (str(item.get("database", "")), str(item.get("sql", "")))
             for item in sqls
+            if is_answer_sql(item)
         ]
         return steps if all(db and sql for db, sql in steps) else []
 

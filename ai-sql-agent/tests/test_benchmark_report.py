@@ -3,7 +3,8 @@
 
 - 每次跑完都写一份报告：逐题 × 逐轮，带成本；门禁另带阈值判定和留出集逐题结果；
 - pass^k 只报告，不进门禁，判定和退出码不变；
-- `--mode loop` 在工具循环接上之前一律拒绝（不能跑出一份标着 loop、实际是流水线的报告）。
+- `--mode loop`：没有模型凭证时是用法错误（循环没有离线 Mock），只有 `--smoke --mode loop`
+  能离线跑，回放金标轨迹，报告标 `golden_replay`，`benchmark.compare` 不收。
 
 入口都离线跑（Mock 模型、内置演示库），在临时目录里，不碰仓库里的 runtime_data/。
 """
@@ -21,7 +22,7 @@ REPO = str(Path(__file__).resolve().parent.parent)
 if REPO not in sys.path:
     sys.path.insert(0, REPO)
 
-from benchmark.report import REPORT_KIND, describe_pass_k, pass_hat_k  # noqa: E402
+from benchmark.report import REPORT_KIND, build_run_report, describe_pass_k, pass_hat_k, utc_now  # noqa: E402
 from benchmark.runner import (  # noqa: E402
     HARD_CATEGORIES,
     BenchmarkItemResult,
@@ -95,19 +96,93 @@ class GroupedAccuracyTest(unittest.TestCase):
 
 
 class ModeTest(unittest.TestCase):
-    def test_only_pipeline_runs_for_now(self):
+    def test_both_modes_are_accepted(self):
         self.assertEqual(check_mode("pipeline"), "pipeline")
-        with self.assertRaisesRegex(ValueError, "PR4"):
-            check_mode("loop")
+        self.assertEqual(check_mode("loop"), "loop")
         with self.assertRaisesRegex(ValueError, "不认识"):
             check_mode("agent")
 
-    def test_runner_refuses_loop_before_building_anything(self):
+    def test_runner_builds_its_pipeline_in_the_requested_mode(self):
         from benchmark.runner import BenchmarkRunner
 
-        with mock.patch("ai_sql_agent.pipeline.Text2SQLPipeline", side_effect=AssertionError("不该建流水线")):
-            with self.assertRaisesRegex(ValueError, "PR4"):
-                BenchmarkRunner(mode="loop")
+        with mock.patch("ai_sql_agent.pipeline.Text2SQLPipeline") as built, \
+                mock.patch("benchmark.runner.GoldExecutor"):
+            built.return_value.databases = []
+            BenchmarkRunner(mode="loop")
+        (config,), _kwargs = built.call_args
+        self.assertEqual(config.mode, "loop")
+
+    def test_runner_refuses_a_pipeline_of_the_other_mode(self):
+        from types import SimpleNamespace
+
+        from benchmark.runner import BenchmarkRunner
+
+        pipeline = SimpleNamespace(config=SimpleNamespace(mode="pipeline"), databases=[])
+        with self.assertRaisesRegex(ValueError, "pipeline 模式"):
+            BenchmarkRunner(pipeline=pipeline, mode="loop")
+
+
+class GoldenReplayTest(unittest.TestCase):
+    def test_every_smoke_item_has_a_golden_trajectory(self):
+        from benchmark.golden_loop import GOLDEN_SCRIPTS
+        from benchmark.run_benchmark import SMOKE_IDS
+
+        self.assertEqual(set(GOLDEN_SCRIPTS), set(SMOKE_IDS), "加冒烟题要同时写金标轨迹")
+
+    def test_compare_refuses_golden_reports_on_either_side(self):
+        import benchmark.compare as compare
+
+        def write(name, **flags):
+            payload = build_run_report(
+                suite="benchmark", mode=flags.pop("mode"), rounds=[_report({"q003": True, "q010": True})],
+                rounds_planned=1, started_at=utc_now(), smoke=True, **flags,
+            )
+            path = Path(directory) / name
+            path.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+            return str(path), payload
+
+        with tempfile.TemporaryDirectory() as directory:
+            golden, golden_payload = write("golden.json", mode="loop", golden_replay=True)
+            plain, plain_payload = write("plain.json", mode="pipeline")
+            self.assertIs(golden_payload["golden_replay"], True)
+            self.assertNotIn("golden_replay", plain_payload, "别的报告格式不变")
+            for pair in ((golden, plain), (plain, golden)):
+                with self.subTest(pair=[Path(item).name for item in pair]):
+                    stdout, stderr = io.StringIO(), io.StringIO()
+                    with contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
+                        code = compare.main(list(pair))
+                    self.assertEqual(code, 2)
+                    self.assertIn("金标轨迹", stderr.getvalue())
+            stdout = io.StringIO()
+            with contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(io.StringIO()):
+                self.assertEqual(compare.main([plain, plain]), 0)
+
+    def test_verdict_needs_every_golden_item_in_every_round(self):
+        from benchmark.golden_loop import GOLDEN_SCRIPTS
+        from benchmark.run_benchmark import EXIT_GOLDEN_FAILED, _golden_verdict
+
+        everything = {item_id: True for item_id in GOLDEN_SCRIPTS}
+        cases = {
+            "全部答对": ([_report(everything)], 0, None),
+            "一题都没跑": ([_report({})], EXIT_GOLDEN_FAILED, "少了 q003、q010、q046、q101"),
+            "少了一题": ([_report({k: True for k in everything if k != "q046"})], EXIT_GOLDEN_FAILED, "少了 q046"),
+            "第二轮少了": (
+                [_report(everything), _report({"q003": True})], EXIT_GOLDEN_FAILED, "第 2 轮少了 q010、q046、q101"
+            ),
+            "多了没脚本的题": ([_report({**everything, "q999": True})], EXIT_GOLDEN_FAILED, "多了没有金标轨迹的 q999"),
+            "一轮都没有": ([], EXIT_GOLDEN_FAILED, "一轮都没有跑"),
+            "有题答错": ([_report({**everything, "q010": False})], EXIT_GOLDEN_FAILED, "q010 没答对"),
+        }
+        for name, (reports, code, message) in cases.items():
+            with self.subTest(name):
+                stdout, stderr = io.StringIO(), io.StringIO()
+                with contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
+                    self.assertEqual(_golden_verdict(reports), code)
+                if message is None:
+                    self.assertIn("金标轨迹全部答对", stdout.getvalue())
+                else:
+                    self.assertIn(message, stderr.getvalue())
+                    self.assertNotIn("全部答对", stdout.getvalue())
 
 
 class CliTest(unittest.TestCase):
@@ -138,18 +213,85 @@ class CliTest(unittest.TestCase):
                 code = exc.code
         return code, stdout.getvalue(), stderr.getvalue()
 
-    def test_loop_mode_is_a_usage_error_on_both_entry_points(self):
+    def test_loop_without_credentials_is_a_usage_error(self):
         import benchmark.gate as gate
         import benchmark.run_benchmark as cli
 
-        for main, name in ((cli.main, "run_benchmark"), (gate.main, "gate")):
-            with self.subTest(entry=name), \
+        cases = [
+            (cli.main, ["run_benchmark", "--mode", "loop"]),
+            (cli.main, ["run_benchmark", "--mode", "loop", "--customer"]),
+            (cli.main, ["run_benchmark", "--mode", "loop", "--hard"]),
+            (gate.main, ["gate", "--mode", "loop"]),
+            (gate.main, ["gate", "--mode", "loop", "--smoke"]),
+            (gate.main, ["gate", "--mode", "loop", "--allow-degrade"]),
+        ]
+        for main, argv in cases:
+            with self.subTest(argv=argv), \
                     mock.patch.object(sys.modules[main.__module__], "BenchmarkRunner",
-                                      side_effect=AssertionError("还没开跑就该停")):
-                code, stdout, stderr = self.run_cli(main, [name, "--smoke", "--mode", "loop"])
+                                      side_effect=AssertionError("还没开跑就该停")), \
+                    mock.patch("benchmark.customer.customer_runner", side_effect=AssertionError("还没开跑就该停")), \
+                    mock.patch("benchmark.hard.hard_runner", side_effect=AssertionError("还没开跑就该停")):
+                code, _stdout, stderr = self.run_cli(main, argv)
                 self.assertEqual(code, 2)
-                self.assertIn("PR4", stderr)
+                self.assertIn("--mode loop 要调真实模型", stderr)
+                self.assertIn("没有模型凭证", stderr)
                 self.assertFalse((self.directory / "runtime_data").exists(), "没跑就不写报告")
+
+    def test_golden_replay_refuses_options_that_filter_items(self):
+        import benchmark.run_benchmark as cli
+
+        for extra in (
+            ["--dataset", "benchmark/bilingual_cases.json"],
+            ["--category", "single_table"],
+            ["--category", "no_such_category"],
+            ["--limit", "0"],
+            ["--limit", "2"],
+        ):
+            with self.subTest(extra=extra), \
+                    mock.patch("benchmark.golden_loop.golden_runner", side_effect=AssertionError("还没开跑就该停")):
+                code, _stdout, stderr = self.run_cli(cli.main, ["run_benchmark", "--smoke", "--mode", "loop", *extra])
+                self.assertEqual(code, 2)
+                self.assertIn("金标轨迹", stderr)
+                self.assertIn("--dataset / --category / --limit", stderr)
+                self.assertFalse((self.directory / "runtime_data").exists(), "没跑就不写报告")
+
+    def test_loop_smoke_replays_the_golden_trajectories(self):
+        import benchmark.run_benchmark as cli
+        from benchmark.run_benchmark import SMOKE_IDS
+
+        code, stdout, stderr = self.run_cli(cli.main, ["run_benchmark", "--smoke", "--mode", "loop"])
+        self.assertEqual(code, 0, stderr)
+        self.assertIn("金标轨迹回放", stdout)
+        self.assertIn("金标轨迹全部答对", stdout)
+        (path,) = list((self.directory / "runtime_data" / "benchmark").glob("*.json"))
+        self.assertTrue(path.name.endswith("-benchmark-golden-loop.json"), path.name)
+        report = json.loads(path.read_text(encoding="utf-8"))
+        self.assertIs(report["golden_replay"], True)
+        self.assertEqual((report["mode"], report["smoke"]), ("loop", True))
+        items = report["rounds"][0]["items"]
+        self.assertEqual(sorted(item["id"] for item in items), sorted(SMOKE_IDS))
+        for item in items:
+            self.assertTrue(item["correct"], item)
+            self.assertTrue(item["loop_trace"], item["id"])
+            self.assertEqual(item["cost"]["model_calls"], 0, "回放不算模型调用")
+        tools = {entry["tool"] for item in items for entry in item["loop_trace"]}
+        self.assertEqual(tools, {"search_schema", "run_sql", "submit"}, "四份脚本把三个工具都走到")
+
+    def test_golden_replay_fails_when_the_loop_strays_from_the_script(self):
+        import benchmark.golden_loop as golden_loop
+        import benchmark.run_benchmark as cli
+
+        strayed = {**golden_loop.GOLDEN_SCRIPTS, "q003": [[(
+            "run_sql", {"database": "erp_db", "sql": "SELECT supplier_name FROM suppliers",
+                        "purpose": "表名拼错", "final": True},
+        )]]}
+        with mock.patch.object(golden_loop, "GOLDEN_SCRIPTS", strayed):
+            code, stdout, stderr = self.run_cli(cli.main, ["run_benchmark", "--smoke", "--mode", "loop"])
+        self.assertEqual(code, cli.EXIT_GOLDEN_FAILED)
+        self.assertIn("q003 没答对", stderr)
+        self.assertIn("金标轨迹只有 1 轮", stdout, "失败样例里说清楚循环在哪儿走偏了")
+        (path,) = list((self.directory / "runtime_data" / "benchmark").glob("*.json"))
+        self.assertIs(json.loads(path.read_text(encoding="utf-8"))["golden_replay"], True)
 
     def test_unknown_mode_is_rejected_by_the_parser(self):
         import benchmark.run_benchmark as cli
@@ -197,6 +339,7 @@ class CliTest(unittest.TestCase):
         report = json.loads(path.read_text(encoding="utf-8"))
         self.assertEqual((report["kind"], report["suite"], report["mode"]), (REPORT_KIND, "benchmark", "pipeline"))
         self.assertTrue(report["smoke"])
+        self.assertNotIn("golden_replay", report, "流水线的冒烟报告格式不变")
         self.assertEqual(report["dataset"], "benchmark/dataset.json")
         self.assertEqual((report["rounds_planned"], report["rounds_completed"]), (2, 2))
         self.assertEqual([entry["round"] for entry in report["rounds"]], [1, 2])
