@@ -15,12 +15,12 @@ from __future__ import annotations
 
 import logging
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any, Dict, List, Optional, Sequence, Set, Tuple
 
 from ai_sql_agent.auth import extract_referenced_tables
 from ai_sql_agent.core import get_logger, log_event, stage
-from ai_sql_agent.core.errors import ModelCredentialUnavailableError
+from ai_sql_agent.core.errors import ModelCallError, ModelCredentialUnavailableError
 from ai_sql_agent.core.metrics import RESULT_ANOMALIES
 from ai_sql_agent.core.model_client import FollowsModelSettings
 from ai_sql_agent.core.run_context import current_run
@@ -49,12 +49,14 @@ from .result_handles import ResultHandle
 
 __all__ = [
     "STOP_FORCED",
+    "STOP_MODEL_UNAVAILABLE",
     "STOP_NO_ANSWER",
     "STOP_SUBMITTED",
     "AgentLoop",
     "AgentLoopModelClient",
     "AgentLoopModelConfig",
     "LoopBudget",
+    "LoopModelUnavailable",
     "LoopOutcome",
     "ToolResult",
 ]
@@ -64,6 +66,9 @@ _logger = get_logger("pipeline.loop")
 STOP_SUBMITTED = "submitted"
 STOP_FORCED = "forced_submit"
 STOP_NO_ANSWER = "no_answer"
+STOP_MODEL_UNAVAILABLE = "model_unavailable"
+"""模型中途不可用：循环的结果没用上，查询走降级（`LoopModelUnavailable`、`LoopOutcome.interrupted`）。"""
+_DELIVERING_STOPS = (STOP_SUBMITTED, STOP_FORCED)
 
 _DIALECT_LABELS = {"sqlite": "SQLite", "postgres": "PostgreSQL", "postgresql": "PostgreSQL", "mysql": "MySQL"}
 
@@ -185,6 +190,8 @@ class LoopOutcome:
     """no_answer 那一步记在哪个库：最后一次 run_sql 的库 → 预取选中的第一个库 → 配置里的第一个库。"""
     explored: List[Dict[str, str]] = field(default_factory=list)
     """执行过（或被权限拒掉）、但没交付的 SQL：`{"database", "sql"}`，审计里记成 explore。"""
+    executed: List[Dict[str, str]] = field(default_factory=list)
+    """执行过（或被权限拒掉）的全部 SQL，按执行顺序，交付了的也在内：`{"database", "sql"}`。"""
     denied_tables: List[str] = field(default_factory=list)
     local_schemas: Dict[str, str] = field(default_factory=dict)
     """句柄号 → 交付步骤的 local_schema。"""
@@ -201,6 +208,45 @@ class LoopOutcome:
             "delivered": [handle.id for handle in self.delivered],
             "trajectory": self.trajectory,
         }
+
+    def interrupted(self, reason: str, *, error_category: str = "") -> "LoopOutcome":
+        """
+        循环已经交付、转成步骤时（语义自检）模型不可用：查询照样走降级，交付的步骤没进结果。
+        返回一份没有交付的结果——执行过和被拒的 SQL 全部记成 explore，降级结果照样写进审计；
+        轨迹末尾记一条 model_unavailable，看得出是交付之后断的。
+        """
+        trajectory = [
+            dict(entry, kind="explore") if entry.get("kind") == "answer" else entry
+            for entry in self.trajectory
+        ]
+        trajectory.append({
+            "turn": self.turns, "tool": None, "outcome": STOP_MODEL_UNAVAILABLE,
+            "error_category": error_category, "after_delivery": True,
+        })
+        return replace(
+            self,
+            delivered=[],
+            stop=STOP_MODEL_UNAVAILABLE,
+            reason=reason,
+            explored=[dict(entry) for entry in self.executed],
+            trajectory=trajectory,
+            local_schemas={},
+        )
+
+
+class LoopModelUnavailable(Exception):
+    """
+    循环中途模型不可用（`ModelCallError`）。`error` 是原来的异常；`outcome` 是到出错为止的循环结果：
+    没有交付，执行过和被权限拒掉的 SQL 都在 `explored`、`denied_tables` 里。`Text2SQLPipeline._run`
+    照旧走 `_degrade`，再把它们补进降级结果，审计里记成 explore。
+
+    部分状态挂在异常上带出去，不存在 `AgentLoop` 上：循环对象在并发的请求之间共用。
+    """
+
+    def __init__(self, error: ModelCallError, outcome: LoopOutcome):
+        super().__init__(str(error))
+        self.error = error
+        self.outcome = outcome
 
 
 @dataclass
@@ -245,12 +291,29 @@ class AgentLoop:
                 {"role": "user", "content": self._first_message(prepared, access=access, user_id=user_id)},
             ],
         )
+        try:
+            stop, reason = self._loop(state, all_tools, submit, started)
+        except ModelCallError as exc:
+            # 模型中途不可用：到这一步为止执行过、被拒的 SQL 跟着异常带出去，降级结果照样记进审计
+            state.trajectory.append({
+                "turn": state.turns, "tool": None, "outcome": STOP_MODEL_UNAVAILABLE,
+                "error_category": exc.category,
+            })
+            outcome = self._outcome(
+                state, query, prepared, STOP_MODEL_UNAVAILABLE, f"模型不可用，循环停在第 {state.turns} 轮"
+            )
+            raise LoopModelUnavailable(exc, outcome) from exc
+        return self._outcome(state, query, prepared, stop, reason)
+
+    def _loop(
+        self, state: _LoopState, all_tools: Tuple[ToolSpec, ...], submit: ToolSpec, started: float
+    ) -> Tuple[str, str]:
+        """一轮一轮地调模型、执行工具，直到交付或者该停（§4.2、§4.3）。返回 (stop, reason)。"""
         reminded = False
         while True:
             finishing = self._finishing_reason(state, started)
             if finishing:
-                stop, reason = self._finish_round(state, submit, finishing)
-                break
+                return self._finish_round(state, submit, finishing)
             reply = self._call_model(state, all_tools, "auto")
             if not reply.tool_calls:
                 if reply.stop_reason == STOP_LENGTH:
@@ -263,13 +326,10 @@ class AgentLoop:
                     reminded = True
                     self._say(state, REMINDER)
                     continue
-                stop, reason = STOP_NO_ANSWER, "模型提醒之后仍然没有调用工具"
-                break
+                return STOP_NO_ANSWER, "模型提醒之后仍然没有调用工具"
             self._run_calls(state, reply, allowed=None)
-            if tools.delivered:
-                stop, reason = STOP_SUBMITTED, ""
-                break
-        return self._outcome(state, query, prepared, stop, reason)
+            if state.tools.delivered:
+                return STOP_SUBMITTED, ""
 
     def _finishing_reason(self, state: _LoopState, started: float) -> str:
         """该进收尾轮了就说为什么；否则是空串（§4.3）。"""
@@ -380,7 +440,7 @@ class AgentLoop:
         no_visible_tables: bool = False,
     ) -> LoopOutcome:
         tools = state.tools
-        delivered = list(tools.delivered) if stop != STOP_NO_ANSWER else []
+        delivered = list(tools.delivered) if stop in _DELIVERING_STOPS else []
         delivered_ids = {handle.id for handle in delivered}
         for entry in state.trajectory:
             if entry.get("tool") == RUN_SQL and entry.get("outcome") in ("ok", "error", "denied"):
@@ -402,6 +462,7 @@ class AgentLoop:
                 for entry in tools.executed
                 if entry.get("handle") not in delivered_ids
             ],
+            executed=[{"database": entry["database"], "sql": entry["sql"]} for entry in tools.executed],
             denied_tables=list(tools.denied_tables),
             local_schemas={handle.id: tools.local_schema(handle) for handle in delivered},
             no_visible_tables=no_visible_tables,
