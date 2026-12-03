@@ -423,6 +423,44 @@ class FeedbackApiTest(unittest.TestCase):
         # 这套 Key 不是管理员，统计接口应当拒绝
         self.assertEqual(recorded.status_code, 403)
 
+    def test_steps_run_before_a_degrade_are_never_certified(self):
+        """
+        降级记录里，模型不可用之前已经执行过的步骤记成 explore（`Text2SQLPipeline._degrade`）。
+        标「对」只认证重放出来的答案步骤；只有那几步的记录没有可认证的 SQL。
+        """
+        from ai_sql_agent.api.app import app
+        from ai_sql_agent.audit import AuditRecord
+
+        replayed = {"database": "erp_db", "sql": "SELECT supplier_name FROM supplier WHERE on_time_rate < 0.9"}
+        executed = {"database": "pm_db", "sql": "SELECT project_code FROM project", "kind": "explore"}
+        for trace, sqls in (("t-degraded-replayed", [replayed, executed]), ("t-degraded-cut", [executed])):
+            app.state.audit.record(AuditRecord(
+                trace_id=trace, caller="li", user_id="li", session_id="s_fb", query=f"问题 {trace}",
+                databases=["erp_db", "pm_db"], sqls=sqls, success=False, degraded=True,
+            ))
+
+        response = self.client.post(
+            "/feedback", headers={"X-API-Key": "k-li"},
+            json={"trace_id": "t-degraded-replayed", "verdict": "correct"},
+        )
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertTrue(response.json()["certified"])
+        certified = [
+            (item.database, item.sql)
+            for item in app.state.feedback.certified(user_id="li")
+            if item.query == "问题 t-degraded-replayed"
+        ]
+        self.assertEqual(certified, [(replayed["database"], replayed["sql"])])
+
+        response = self.client.post(
+            "/feedback", headers={"X-API-Key": "k-li"},
+            json={"trace_id": "t-degraded-cut", "verdict": "correct"},
+        )
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertFalse(response.json()["certified"])
+        (stored,) = [row for row in app.state.feedback.recent(user_id="li") if row["trace_id"] == "t-degraded-cut"]
+        self.assertEqual(stored["sqls"], [])
+
     def test_cannot_submit_feedback_for_someone_elses_query(self):
         """反馈会影响认证范例，替别人表态等于替别人认证 SQL。"""
         trace = self._ask(key="k-li", user_id="li")
