@@ -9,18 +9,19 @@ run_sql 的执行前检查按 §4.5 的顺序：预算 → 句柄展开 → 去�
 （`_foreign_tables`、`_self_comparison_error`、`_execute_with_access_check`），执行器里的授权
 关卡和只读校验照旧兜底。检查不过的不执行、不算 run_sql 次数，报错原样交还模型（is_error）。
 
-交付前检查（§4.6：截断、空结果探查、没要求的聚合、扇出探查）是 PR5 的事，这里的 submit 只算
-依赖闭包就接受。
+submit 算完依赖闭包，先过交付前检查（§4.6：截断、空结果探查、没要求的聚合、扇出探查，见
+`delivery_checks`）才接受：每项检查对同一条 SQL 只退回一次，模型原样再交就接受、发现记下；收尾轮不退回。
 """
 from __future__ import annotations
 
 import copy
 import difflib
 import json
+import math
 import re
 import time
 from dataclasses import dataclass, field
-from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence, Set, Tuple
+from typing import Any, Callable, Dict, Iterable, List, Mapping, Optional, Sequence, Set, Tuple
 
 import sqlglot
 from sqlglot import exp
@@ -34,6 +35,7 @@ from ai_sql_agent.core.tool_calls import ToolCall, ToolSpec
 from ai_sql_agent.repair.log_parser import ExecutionLogParser
 from ai_sql_agent.retrieval.objects import SchemaGraph
 
+from .delivery_checks import DeliveryChecks, DeliveryFinding
 from .result_handles import HANDLE_MAX_VALUES, HandleError, HandleTable, ResultHandle
 from .token_budget import columns_in_prompt
 
@@ -82,7 +84,7 @@ class LoopBudget:
     max_calls_per_turn: int = 3
     """一轮里模型发起的工具调用，多出的不执行、回 is_error。"""
     max_probe_runs: int = 8
-    """交付前检查自己跑的 COUNT 探查，整次查询合计（PR5 用）。"""
+    """交付前检查自己跑的 COUNT 探查，整次查询合计；用完就不再探查（见 `delivery_checks`）。"""
     wall_clock_s: float = 60.0
     """循环部分的墙钟上限：保护服务自己，不替调用方计时（契约 §5.3）。"""
     reserve_s: float = 10.0
@@ -112,7 +114,7 @@ class ToolResult:
     """给模型的文本。"""
     is_error: bool = False
     refusal: str = ""
-    """交付前检查退回时填检查名（PR5）。"""
+    """交付前检查退回时填检查名（`delivery_checks.CHECK_NAMES`）；几项一起退回时用逗号连起来。"""
     record: Dict[str, Any] = field(default_factory=dict)
     """进轨迹（附录 A）。"""
 
@@ -243,18 +245,38 @@ def tables_in_text(text: str) -> Dict[str, Set[str]]:
 class LoopTools:
     """一次查询的三个工具和它们的状态。"""
 
-    def __init__(self, pipeline, *, budget: LoopBudget, access: Any, prepared: Any):
+    def __init__(
+        self,
+        pipeline,
+        *,
+        budget: LoopBudget,
+        access: Any,
+        prepared: Any,
+        query: str,
+        time_left: Optional[Callable[[], float]] = None,
+    ):
         self.pipeline = pipeline
         self.budget = budget
         self.access = access
+        self.time_left: Callable[[], float] = time_left or (lambda: math.inf)
+        """循环剩余的秒数（墙钟和 run 的 deadline 里更早的那个）；交付前检查据此决定还探不探。"""
         self.handles = HandleTable()
         self.sql_runs = 0
         self.schema_searches = 0
         self.delivered: List[ResultHandle] = []
+        self.flagged: List[DeliveryFinding] = []
+        """接受交付时，交付前检查记在答案步骤上的发现（退回过、模型原样再交的，或者收尾轮查出来的）。"""
+        self.finishing = False
+        """收尾轮：循环在进收尾轮之前置上，交付前检查只记发现、不退回。"""
+        self.checks = DeliveryChecks(self, query=query)
         self.shown_columns: Set[str] = set(columns_in_prompt(prepared.schema_context or ""))
         """预取和 search_schema 给模型看过的列，形如 `db.table.column`（算字段召回用）。"""
         self.executed: List[Dict[str, str]] = []
-        """真执行过、或者被权限拒掉的 SQL：`{"database", "sql", "handle"}`，进审计（§5.4）。"""
+        """
+        真执行过、或者被权限拒掉的 SQL，按执行顺序，进审计（§5.4）：run_sql 的是
+        `{"database", "sql", "handle"}`（失败、被拒的没有 handle），交付前检查的探查是
+        `{"database", "sql", "kind": "probe"}`。
+        """
         self.denied_tables: List[str] = []
         self.last_database = ""
         """最后一次 run_sql 的库；没交付时那个失败步骤记在这里（artifact 要求库名合法）。"""
@@ -452,6 +474,10 @@ class LoopTools:
             if relation not in merged.relations:
                 merged.relations.append(relation)
 
+    def schema_graph(self, database: str) -> Optional[SchemaGraph]:
+        """这个库里看过的表的结构（预取加 search_schema 的，并在一起）；一张都没看过是 None。"""
+        return self._graphs.get(database)
+
     def local_schema(self, handle: ResultHandle) -> str:
         """交付步骤的 `local_schema`：这个库里看过的表的结构，只取这条 SQL 用到的表（§5.2）。"""
         graph = self._graphs.get(handle.database)
@@ -563,16 +589,18 @@ class LoopTools:
         return self._maybe_final(ToolResult(self._observation(handle), record=record), handle, final, turn=turn)
 
     def _maybe_final(self, result: ToolResult, handle: ResultHandle, final: bool, *, turn: int) -> ToolResult:
-        """`final=true`：执行成功就等于立刻 submit 这一个句柄（§4.4）。"""
+        """`final=true`：执行成功就等于立刻 submit 这一个句柄（§4.4），同样要过交付前检查。"""
         if not final:
             return result
         submitted = self.submit({"handles": [handle.id]}, turn=turn)
         result.content = f"{result.content}\n\n{submitted.content}"
         result.is_error = submitted.is_error
+        result.refusal = submitted.refusal
         result.record["final"] = True
         result.record["submit"] = submitted.record.get("outcome")
-        if "delivered" in submitted.record:
-            result.record["delivered"] = submitted.record["delivered"]
+        for key in ("refusal", "delivered", "flagged", "probe"):
+            if key in submitted.record:
+                result.record[key] = submitted.record[key]
         return result
 
     def _table_problem(self, database: str, sql: str) -> str:
@@ -710,36 +738,41 @@ class LoopTools:
     def _empty_hint(self, database: str, sql: str) -> str:
         """0 行时：筛选条件里写的取值，以及那一列的样例值和取值范围（§4.4）。"""
         hints: List[str] = []
-        metas = self.pipeline.business_metas.get(database) or {}
-        used = extract_referenced_tables(sql)
-        access = bind_dialect(self.access, self.pipeline._dialect_name(database))
         for column, values in _filter_literals(sql, self.pipeline.dialects.get(database, "")):
-            meta = None
-            for table, table_meta in metas.items():
-                if table.lower() not in used:
-                    continue
-                columns = {
-                    name.lower(): (name, value)
-                    for name, value in ((table_meta or {}).get("columns") or {}).items()
-                }
-                if column.lower() in columns:
-                    name = columns[column.lower()][0]
-                    if access.allows_column(database, table, name):
-                        meta = columns[column.lower()][1] or {}
-                    break
             hint = f"{column} 用了 {'、'.join(values)}"
-            if meta:
-                samples = [str(sample) for sample in (meta.get("samples") or [])][:8]
-                if samples:
-                    hint += f"；库里这一列的样例值：{'、'.join(samples)}"
-                if meta.get("value_range"):
-                    hint += f"；取值范围：{meta['value_range']}"
+            samples, value_range = self.column_samples(database, sql, column)
+            if samples:
+                hint += f"；库里这一列的样例值：{'、'.join(samples)}"
+            if value_range:
+                hint += f"；取值范围：{value_range}"
             hints.append(hint)
             if len(hints) >= 4:
                 break
         if not hints:
             return "0 行。检查筛选条件和取值写法，或者先跑一条不带条件的小查询看看数据。"
         return "0 行。筛选条件里写的取值：" + "。".join(hints) + "。"
+
+    def column_samples(self, database: str, sql: str, column: str) -> Tuple[List[str], str]:
+        """
+        语义层里这一列的样例值（最多 8 个）和取值范围，在这条 SQL 用到的表里按列名找（第一张有它的表）。
+        调用方没有这一列的权限、或者语义层里没写，就是 `([], "")`。run_sql 的 0 行提示和交付前的
+        空结果探查都用它。
+        """
+        metas = self.pipeline.business_metas.get(database) or {}
+        used = extract_referenced_tables(sql)
+        access = bind_dialect(self.access, self.pipeline._dialect_name(database))
+        for table, table_meta in metas.items():
+            if table.lower() not in used:
+                continue
+            columns = {name.lower(): (name, value) for name, value in ((table_meta or {}).get("columns") or {}).items()}
+            if column.lower() not in columns:
+                continue
+            name, meta = columns[column.lower()]
+            if not meta or not access.allows_column(database, table, name):
+                return [], ""
+            samples = [str(sample) for sample in (meta.get("samples") or [])][:8]
+            return samples, str(meta.get("value_range") or "")
+        return [], ""
 
     # ------------------------------------------------------------------
     # submit
@@ -755,14 +788,29 @@ class LoopTools:
             delivered = self.handles.closure(handle_ids)
         except HandleError as error:
             return _error(str(error), outcome="rejected", code=error.code)
-        # 交付前检查（§4.6）在 PR5 加在这里；现在算完依赖闭包就接受
+        # 交付前检查（§4.6）：只查答案步骤。每项对同一条 SQL 只退回一次；收尾轮不退回，发现直接记下
+        answer = delivered[-1]
+        review = self.checks.review(answer, turn=turn, finishing=self.finishing)
+        if review.refused:
+            refusal = ",".join(item.check for item in review.refused)
+            record: Dict[str, Any] = {"outcome": "refused", "refusal": refusal}
+            if review.probe:
+                record["probe"] = review.probe
+            return ToolResult(
+                self.checks.refusal_text(answer, review.refused), is_error=True, refusal=refusal, record=record
+            )
         self.delivered = delivered
-        record: Dict[str, Any] = {"outcome": "accepted", "delivered": [handle.id for handle in delivered]}
+        self.flagged = list(review.flagged)
+        record = {"outcome": "accepted", "delivered": [handle.id for handle in delivered]}
+        if review.flagged:
+            record["flagged"] = [item.check for item in review.flagged]
+        if review.probe:
+            record["probe"] = review.probe
         note = arguments.get("note")
         if isinstance(note, str) and note.strip():
             record["note"] = note.strip()[:200]
         ids = "、".join(handle.id for handle in delivered)
-        return ToolResult(f"已交付 {ids}，答案是 {delivered[-1].id}。", record=record)
+        return ToolResult(f"已交付 {ids}，答案是 {answer.id}。", record=record)
 
 
 def _error(message: str, *, outcome: str, **record: Any) -> ToolResult:
