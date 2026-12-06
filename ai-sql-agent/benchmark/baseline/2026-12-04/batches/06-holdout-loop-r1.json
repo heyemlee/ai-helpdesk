@@ -1,0 +1,894 @@
+{
+ "incomplete": false,
+ "mode": "loop",
+ "holdout_recall": 1.0,
+ "items": [
+  {
+   "id": "h01",
+   "query": "哪些供应商交货老是拖？",
+   "hit": true,
+   "cost": {
+    "model_calls": 5,
+    "prompt_tokens": 7733,
+    "completion_tokens": 266,
+    "cache_read_tokens": 0,
+    "reasoning_tokens": 0,
+    "total_tokens": 7999,
+    "tokens_by_component": {
+     "keyword_extractor": 1828,
+     "embedding": 15,
+     "agent_loop": 5316,
+     "thinking": 840
+    },
+    "duration_s": 12.431,
+    "max_progress_gap_s": 6.282,
+    "max_progress_gap_after": "validation"
+   }
+  },
+  {
+   "id": "h02",
+   "query": "看下花超了的工程有哪些",
+   "hit": true,
+   "cost": {
+    "model_calls": 5,
+    "prompt_tokens": 6911,
+    "completion_tokens": 248,
+    "cache_read_tokens": 0,
+    "reasoning_tokens": 0,
+    "total_tokens": 7159,
+    "tokens_by_component": {
+     "keyword_extractor": 1830,
+     "embedding": 22,
+     "agent_loop": 4459,
+     "thinking": 848
+    },
+    "duration_s": 11.061,
+    "max_progress_gap_s": 5.261,
+    "max_progress_gap_after": "validation"
+   }
+  },
+  {
+   "id": "h03",
+   "query": "哪些料快没了",
+   "hit": true,
+   "cost": {
+    "model_calls": 5,
+    "prompt_tokens": 6495,
+    "completion_tokens": 450,
+    "cache_read_tokens": 0,
+    "reasoning_tokens": 0,
+    "total_tokens": 6945,
+    "tokens_by_component": {
+     "keyword_extractor": 1822,
+     "embedding": 16,
+     "agent_loop": 4312,
+     "thinking": 795
+    },
+    "duration_s": 15.957,
+    "max_progress_gap_s": 6.835,
+    "max_progress_gap_after": "validation"
+   }
+  },
+  {
+   "id": "h04",
+   "query": "二车间现在有几张单在做",
+   "hit": true,
+   "cost": {
+    "model_calls": 6,
+    "prompt_tokens": 11326,
+    "completion_tokens": 247,
+    "cache_read_tokens": 3584,
+    "reasoning_tokens": 0,
+    "total_tokens": 11573,
+    "tokens_by_component": {
+     "keyword_extractor": 1834,
+     "embedding": 24,
+     "agent_loop": 9014,
+     "thinking": 701
+    },
+    "duration_s": 11.791,
+    "max_progress_gap_s": 4.536,
+    "max_progress_gap_after": "validation"
+   }
+  },
+  {
+   "id": "h05",
+   "query": "石英石台面那家供货商买了多少钱的东西",
+   "hit": true,
+   "cost": {
+    "model_calls": 8,
+    "prompt_tokens": 11606,
+    "completion_tokens": 460,
+    "cache_read_tokens": 3328,
+    "reasoning_tokens": 0,
+    "total_tokens": 12066,
+    "tokens_by_component": {
+     "keyword_extractor": 1851,
+     "embedding": 28,
+     "agent_loop": 8416,
+     "thinking": 1771
+    },
+    "duration_s": 20.248,
+    "max_progress_gap_s": 4.916,
+    "max_progress_gap_after": "validation"
+   }
+  },
+  {
+   "id": "h06",
+   "query": "消防那块的活儿合同签了多少",
+   "hit": true,
+   "cost": {
+    "model_calls": 5,
+    "prompt_tokens": 7512,
+    "completion_tokens": 175,
+    "cache_read_tokens": 0,
+    "reasoning_tokens": 0,
+    "total_tokens": 7687,
+    "tokens_by_component": {
+     "keyword_extractor": 1830,
+     "embedding": 20,
+     "agent_loop": 5091,
+     "thinking": 746
+    },
+    "duration_s": 10.171,
+    "max_progress_gap_s": 4.122,
+    "max_progress_gap_after": "validation"
+   }
+  },
+  {
+   "id": "h07",
+   "query": "哪个师傅干的活最多",
+   "hit": true,
+   "cost": {
+    "model_calls": 5,
+    "prompt_tokens": 4697,
+    "completion_tokens": 223,
+    "cache_read_tokens": 0,
+    "reasoning_tokens": 0,
+    "total_tokens": 4920,
+    "tokens_by_component": {
+     "keyword_extractor": 1819,
+     "embedding": 10,
+     "agent_loop": 2601,
+     "thinking": 490
+    },
+    "duration_s": 11.173,
+    "max_progress_gap_s": 4.443,
+    "max_progress_gap_after": "validation"
+   }
+  },
+  {
+   "id": "h08",
+   "query": "有哪些单子还没付完款",
+   "hit": true,
+   "cost": {
+    "model_calls": 5,
+    "prompt_tokens": 6310,
+    "completion_tokens": 262,
+    "cache_read_tokens": 0,
+    "reasoning_tokens": 0,
+    "total_tokens": 6572,
+    "tokens_by_component": {
+     "keyword_extractor": 1823,
+     "embedding": 15,
+     "agent_loop": 4182,
+     "thinking": 552
+    },
+    "duration_s": 12.363,
+    "max_progress_gap_s": 4.931,
+    "max_progress_gap_after": "validation"
+   }
+  },
+  {
+   "id": "h09",
+   "query": "做坏的比例比较高的是哪些单",
+   "hit": true,
+   "cost": {
+    "model_calls": 8,
+    "prompt_tokens": 10839,
+    "completion_tokens": 413,
+    "cache_read_tokens": 4096,
+    "reasoning_tokens": 0,
+    "total_tokens": 11252,
+    "tokens_by_component": {
+     "keyword_extractor": 1827,
+     "embedding": 34,
+     "agent_loop": 8545,
+     "thinking": 846
+    },
+    "duration_s": 20.181,
+    "max_progress_gap_s": 5.376,
+    "max_progress_gap_after": "validation"
+   }
+  },
+  {
+   "id": "h10",
+   "query": "节点没按时完成的工程",
+   "hit": true,
+   "cost": {
+    "model_calls": 5,
+    "prompt_tokens": 6303,
+    "completion_tokens": 222,
+    "cache_read_tokens": 0,
+    "reasoning_tokens": 0,
+    "total_tokens": 6525,
+    "tokens_by_component": {
+     "keyword_extractor": 1835,
+     "embedding": 20,
+     "agent_loop": 4206,
+     "thinking": 464
+    },
+    "duration_s": 9.999,
+    "max_progress_gap_s": 4.07,
+    "max_progress_gap_after": "validation"
+   }
+  },
+  {
+   "id": "h11",
+   "query": "颗粒板一共进了多少",
+   "hit": true,
+   "cost": {
+    "model_calls": 5,
+    "prompt_tokens": 7770,
+    "completion_tokens": 222,
+    "cache_read_tokens": 0,
+    "reasoning_tokens": 0,
+    "total_tokens": 7992,
+    "tokens_by_component": {
+     "keyword_extractor": 1825,
+     "embedding": 10,
+     "agent_loop": 5334,
+     "thinking": 823
+    },
+    "duration_s": 10.101,
+    "max_progress_gap_s": 4.433,
+    "max_progress_gap_after": "validation"
+   }
+  },
+  {
+   "id": "h12",
+   "query": "客户签的单子金额排一下",
+   "hit": true,
+   "cost": {
+    "model_calls": 5,
+    "prompt_tokens": 6774,
+    "completion_tokens": 210,
+    "cache_read_tokens": 0,
+    "reasoning_tokens": 0,
+    "total_tokens": 6984,
+    "tokens_by_component": {
+     "keyword_extractor": 1830,
+     "embedding": 24,
+     "agent_loop": 4350,
+     "thinking": 780
+    },
+    "duration_s": 10.318,
+    "max_progress_gap_s": 4.509,
+    "max_progress_gap_after": "validation"
+   }
+  },
+  {
+   "id": "h13",
+   "query": "还在开料阶段的活",
+   "hit": true,
+   "cost": {
+    "model_calls": 5,
+    "prompt_tokens": 6495,
+    "completion_tokens": 219,
+    "cache_read_tokens": 0,
+    "reasoning_tokens": 0,
+    "total_tokens": 6714,
+    "tokens_by_component": {
+     "keyword_extractor": 1825,
+     "embedding": 19,
+     "agent_loop": 4154,
+     "thinking": 716
+    },
+    "duration_s": 10.514,
+    "max_progress_gap_s": 5.206,
+    "max_progress_gap_after": "validation"
+   }
+  },
+  {
+   "id": "h14",
+   "query": "加签过的工程加了多少钱",
+   "hit": true,
+   "cost": {
+    "model_calls": 5,
+    "prompt_tokens": 6690,
+    "completion_tokens": 237,
+    "cache_read_tokens": 0,
+    "reasoning_tokens": 0,
+    "total_tokens": 6927,
+    "tokens_by_component": {
+     "keyword_extractor": 1830,
+     "embedding": 21,
+     "agent_loop": 4228,
+     "thinking": 848
+    },
+    "duration_s": 10.735,
+    "max_progress_gap_s": 4.667,
+    "max_progress_gap_after": "validation"
+   }
+  },
+  {
+   "id": "h15",
+   "query": "验收有问题的项目",
+   "hit": true,
+   "cost": {
+    "model_calls": 5,
+    "prompt_tokens": 5060,
+    "completion_tokens": 232,
+    "cache_read_tokens": 0,
+    "reasoning_tokens": 0,
+    "total_tokens": 5292,
+    "tokens_by_component": {
+     "keyword_extractor": 1820,
+     "embedding": 10,
+     "agent_loop": 2963,
+     "thinking": 499
+    },
+    "duration_s": 11.419,
+    "max_progress_gap_s": 5.273,
+    "max_progress_gap_after": "validation"
+   }
+  },
+  {
+   "id": "h16",
+   "query": "这个月新签的单子有哪些",
+   "hit": true,
+   "cost": {
+    "model_calls": 7,
+    "prompt_tokens": 15828,
+    "completion_tokens": 415,
+    "cache_read_tokens": 7168,
+    "reasoning_tokens": 0,
+    "total_tokens": 16243,
+    "tokens_by_component": {
+     "keyword_extractor": 1856,
+     "embedding": 38,
+     "agent_loop": 13567,
+     "thinking": 782
+    },
+    "duration_s": 17.241,
+    "max_progress_gap_s": 5.604,
+    "max_progress_gap_after": "validation"
+   }
+  },
+  {
+   "id": "h17",
+   "query": "还有哪些采购单没走完流程",
+   "hit": true,
+   "cost": {
+    "model_calls": 5,
+    "prompt_tokens": 6726,
+    "completion_tokens": 443,
+    "cache_read_tokens": 0,
+    "reasoning_tokens": 0,
+    "total_tokens": 7169,
+    "tokens_by_component": {
+     "keyword_extractor": 1824,
+     "embedding": 18,
+     "agent_loop": 4552,
+     "thinking": 775
+    },
+    "duration_s": 14.589,
+    "max_progress_gap_s": 6.508,
+    "max_progress_gap_after": "generation"
+   }
+  },
+  {
+   "id": "h18",
+   "query": "一共给人家打了多少钱",
+   "hit": true,
+   "cost": {
+    "model_calls": 5,
+    "prompt_tokens": 7433,
+    "completion_tokens": 181,
+    "cache_read_tokens": 0,
+    "reasoning_tokens": 0,
+    "total_tokens": 7614,
+    "tokens_by_component": {
+     "keyword_extractor": 1822,
+     "embedding": 11,
+     "agent_loop": 5029,
+     "thinking": 752
+    },
+    "duration_s": 9.03,
+    "max_progress_gap_s": 4.226,
+    "max_progress_gap_after": "validation"
+   }
+  },
+  {
+   "id": "h19",
+   "query": "哪家供货的是做五金的",
+   "hit": true,
+   "cost": {
+    "model_calls": 5,
+    "prompt_tokens": 6433,
+    "completion_tokens": 180,
+    "cache_read_tokens": 0,
+    "reasoning_tokens": 0,
+    "total_tokens": 6613,
+    "tokens_by_component": {
+     "keyword_extractor": 1827,
+     "embedding": 6,
+     "agent_loop": 4116,
+     "thinking": 664
+    },
+    "duration_s": 9.998,
+    "max_progress_gap_s": 4.09,
+    "max_progress_gap_after": "validation"
+   }
+  },
+  {
+   "id": "h20",
+   "query": "订单是不是都关掉了",
+   "hit": true,
+   "cost": {
+    "model_calls": 5,
+    "prompt_tokens": 6659,
+    "completion_tokens": 280,
+    "cache_read_tokens": 0,
+    "reasoning_tokens": 0,
+    "total_tokens": 6939,
+    "tokens_by_component": {
+     "keyword_extractor": 1819,
+     "embedding": 9,
+     "agent_loop": 4309,
+     "thinking": 802
+    },
+    "duration_s": 11.367,
+    "max_progress_gap_s": 5.418,
+    "max_progress_gap_after": "validation"
+   }
+  },
+  {
+   "id": "h21",
+   "query": "工程什么时候开工什么时候交",
+   "hit": true,
+   "cost": {
+    "model_calls": 5,
+    "prompt_tokens": 6733,
+    "completion_tokens": 216,
+    "cache_read_tokens": 0,
+    "reasoning_tokens": 0,
+    "total_tokens": 6949,
+    "tokens_by_component": {
+     "keyword_extractor": 1829,
+     "embedding": 15,
+     "agent_loop": 4399,
+     "thinking": 706
+    },
+    "duration_s": 12.55,
+    "max_progress_gap_s": 5.677,
+    "max_progress_gap_after": "validation"
+   }
+  },
+  {
+   "id": "h22",
+   "query": "还在做的项目有几个",
+   "hit": true,
+   "cost": {
+    "model_calls": 6,
+    "prompt_tokens": 12879,
+    "completion_tokens": 221,
+    "cache_read_tokens": 4352,
+    "reasoning_tokens": 0,
+    "total_tokens": 13100,
+    "tokens_by_component": {
+     "keyword_extractor": 1824,
+     "embedding": 11,
+     "agent_loop": 10622,
+     "thinking": 643
+    },
+    "duration_s": 12.985,
+    "max_progress_gap_s": 4.333,
+    "max_progress_gap_after": "validation"
+   }
+  },
+  {
+   "id": "h23",
+   "query": "节点都定在什么时候",
+   "hit": true,
+   "cost": {
+    "model_calls": 5,
+    "prompt_tokens": 6552,
+    "completion_tokens": 269,
+    "cache_read_tokens": 0,
+    "reasoning_tokens": 0,
+    "total_tokens": 6821,
+    "tokens_by_component": {
+     "keyword_extractor": 1821,
+     "embedding": 11,
+     "agent_loop": 4175,
+     "thinking": 814
+    },
+    "duration_s": 15.115,
+    "max_progress_gap_s": 5.046,
+    "max_progress_gap_after": "validation"
+   }
+  },
+  {
+   "id": "h24",
+   "query": "改方案是因为什么",
+   "hit": true,
+   "cost": {
+    "model_calls": 5,
+    "prompt_tokens": 4911,
+    "completion_tokens": 172,
+    "cache_read_tokens": 0,
+    "reasoning_tokens": 0,
+    "total_tokens": 5083,
+    "tokens_by_component": {
+     "keyword_extractor": 1815,
+     "embedding": 9,
+     "agent_loop": 2600,
+     "thinking": 659
+    },
+    "duration_s": 8.719,
+    "max_progress_gap_s": 4.198,
+    "max_progress_gap_after": "validation"
+   }
+  },
+  {
+   "id": "h25",
+   "query": "变更什么时候批下来的",
+   "hit": true,
+   "cost": {
+    "model_calls": 5,
+    "prompt_tokens": 7435,
+    "completion_tokens": 199,
+    "cache_read_tokens": 0,
+    "reasoning_tokens": 0,
+    "total_tokens": 7634,
+    "tokens_by_component": {
+     "keyword_extractor": 1822,
+     "embedding": 10,
+     "agent_loop": 5108,
+     "thinking": 694
+    },
+    "duration_s": 10.53,
+    "max_progress_gap_s": 4.942,
+    "max_progress_gap_after": "validation"
+   }
+  },
+  {
+   "id": "h26",
+   "query": "验收是哪天做的",
+   "hit": true,
+   "cost": {
+    "model_calls": 5,
+    "prompt_tokens": 7358,
+    "completion_tokens": 195,
+    "cache_read_tokens": 0,
+    "reasoning_tokens": 0,
+    "total_tokens": 7553,
+    "tokens_by_component": {
+     "keyword_extractor": 1820,
+     "embedding": 9,
+     "agent_loop": 5028,
+     "thinking": 696
+    },
+    "duration_s": 9.252,
+    "max_progress_gap_s": 4.421,
+    "max_progress_gap_after": "validation"
+   }
+  },
+  {
+   "id": "h27",
+   "query": "计划排了多少产量",
+   "hit": true,
+   "cost": {
+    "model_calls": 5,
+    "prompt_tokens": 6722,
+    "completion_tokens": 174,
+    "cache_read_tokens": 0,
+    "reasoning_tokens": 0,
+    "total_tokens": 6896,
+    "tokens_by_component": {
+     "keyword_extractor": 1822,
+     "embedding": 16,
+     "agent_loop": 4323,
+     "thinking": 735
+    },
+    "duration_s": 9.223,
+    "max_progress_gap_s": 4.434,
+    "max_progress_gap_after": "validation"
+   }
+  },
+  {
+   "id": "h28",
+   "query": "哪些单排在这周做",
+   "hit": true,
+   "cost": {
+    "model_calls": 7,
+    "prompt_tokens": 15170,
+    "completion_tokens": 419,
+    "cache_read_tokens": 6656,
+    "reasoning_tokens": 0,
+    "total_tokens": 15589,
+    "tokens_by_component": {
+     "keyword_extractor": 1825,
+     "embedding": 9,
+     "agent_loop": 12972,
+     "thinking": 783
+    },
+    "duration_s": 20.278,
+    "max_progress_gap_s": 9.005,
+    "max_progress_gap_after": "validation"
+   }
+  },
+  {
+   "id": "h29",
+   "query": "已经做完的单子什么时候完工的",
+   "hit": true,
+   "cost": {
+    "model_calls": 5,
+    "prompt_tokens": 7167,
+    "completion_tokens": 207,
+    "cache_read_tokens": 0,
+    "reasoning_tokens": 0,
+    "total_tokens": 7374,
+    "tokens_by_component": {
+     "keyword_extractor": 1835,
+     "embedding": 15,
+     "agent_loop": 4831,
+     "thinking": 693
+    },
+    "duration_s": 9.726,
+    "max_progress_gap_s": 4.642,
+    "max_progress_gap_after": "validation"
+   }
+  },
+  {
+   "id": "h30",
+   "query": "封边那道工序花了多少工时",
+   "hit": true,
+   "cost": {
+    "model_calls": 5,
+    "prompt_tokens": 6530,
+    "completion_tokens": 198,
+    "cache_read_tokens": 0,
+    "reasoning_tokens": 0,
+    "total_tokens": 6728,
+    "tokens_by_component": {
+     "keyword_extractor": 1835,
+     "embedding": 23,
+     "agent_loop": 4187,
+     "thinking": 683
+    },
+    "duration_s": 10.94,
+    "max_progress_gap_s": 4.724,
+    "max_progress_gap_after": "validation"
+   }
+  },
+  {
+   "id": "h31",
+   "query": "上周都是谁在干活",
+   "hit": true,
+   "cost": {
+    "model_calls": 7,
+    "prompt_tokens": 19160,
+    "completion_tokens": 486,
+    "cache_read_tokens": 9216,
+    "reasoning_tokens": 56,
+    "total_tokens": 19646,
+    "tokens_by_component": {
+     "keyword_extractor": 1827,
+     "embedding": 9,
+     "agent_loop": 16993,
+     "thinking": 817
+    },
+    "duration_s": 23.365,
+    "max_progress_gap_s": 10.647,
+    "max_progress_gap_after": "validation"
+   }
+  },
+  {
+   "id": "h32",
+   "query": "车间产能达没达标",
+   "hit": true,
+   "cost": {
+    "model_calls": 5,
+    "prompt_tokens": 6601,
+    "completion_tokens": 401,
+    "cache_read_tokens": 0,
+    "reasoning_tokens": 0,
+    "total_tokens": 7002,
+    "tokens_by_component": {
+     "keyword_extractor": 1835,
+     "embedding": 13,
+     "agent_loop": 4108,
+     "thinking": 1046
+    },
+    "duration_s": 17.324,
+    "max_progress_gap_s": 6.884,
+    "max_progress_gap_after": "validation"
+   }
+  },
+  {
+   "id": "h33",
+   "query": "抽检了多少件合格多少件",
+   "hit": true,
+   "cost": {
+    "model_calls": 5,
+    "prompt_tokens": 6716,
+    "completion_tokens": 201,
+    "cache_read_tokens": 0,
+    "reasoning_tokens": 0,
+    "total_tokens": 6917,
+    "tokens_by_component": {
+     "keyword_extractor": 1828,
+     "embedding": 14,
+     "agent_loop": 4292,
+     "thinking": 783
+    },
+    "duration_s": 14.001,
+    "max_progress_gap_s": 5.055,
+    "max_progress_gap_after": "validation"
+   }
+  },
+  {
+   "id": "h34",
+   "query": "板材按什么单位算的",
+   "hit": true,
+   "cost": {
+    "model_calls": 5,
+    "prompt_tokens": 6923,
+    "completion_tokens": 169,
+    "cache_read_tokens": 0,
+    "reasoning_tokens": 0,
+    "total_tokens": 7092,
+    "tokens_by_component": {
+     "keyword_extractor": 1821,
+     "embedding": 10,
+     "agent_loop": 4605,
+     "thinking": 656
+    },
+    "duration_s": 13.635,
+    "max_progress_gap_s": 5.622,
+    "max_progress_gap_after": "validation"
+   }
+  },
+  {
+   "id": "h35",
+   "query": "五金那一类的东西有哪些",
+   "hit": true,
+   "cost": {
+    "model_calls": 5,
+    "prompt_tokens": 6345,
+    "completion_tokens": 179,
+    "cache_read_tokens": 0,
+    "reasoning_tokens": 0,
+    "total_tokens": 6524,
+    "tokens_by_component": {
+     "keyword_extractor": 1825,
+     "embedding": 5,
+     "agent_loop": 4030,
+     "thinking": 664
+    },
+    "duration_s": 9.961,
+    "max_progress_gap_s": 4.518,
+    "max_progress_gap_after": "validation"
+   }
+  },
+  {
+   "id": "h36",
+   "query": "这批料进价多少",
+   "hit": true,
+   "cost": {
+    "model_calls": 6,
+    "prompt_tokens": 11019,
+    "completion_tokens": 223,
+    "cache_read_tokens": 3584,
+    "reasoning_tokens": 0,
+    "total_tokens": 11242,
+    "tokens_by_component": {
+     "keyword_extractor": 1821,
+     "embedding": 12,
+     "agent_loop": 8731,
+     "thinking": 678
+    },
+    "duration_s": 13.136,
+    "max_progress_gap_s": 4.697,
+    "max_progress_gap_after": "validation"
+   }
+  },
+  {
+   "id": "h37",
+   "query": "料是什么时候进的仓",
+   "hit": true,
+   "cost": {
+    "model_calls": 5,
+    "prompt_tokens": 7809,
+    "completion_tokens": 248,
+    "cache_read_tokens": 0,
+    "reasoning_tokens": 0,
+    "total_tokens": 8057,
+    "tokens_by_component": {
+     "keyword_extractor": 1818,
+     "embedding": 9,
+     "agent_loop": 5435,
+     "thinking": 795
+    },
+    "duration_s": 11.066,
+    "max_progress_gap_s": 5.306,
+    "max_progress_gap_after": "validation"
+   }
+  },
+  {
+   "id": "h38",
+   "query": "有多少货是被占着的",
+   "hit": true,
+   "cost": {
+    "model_calls": 8,
+    "prompt_tokens": 14809,
+    "completion_tokens": 343,
+    "cache_read_tokens": 6656,
+    "reasoning_tokens": 0,
+    "total_tokens": 15152,
+    "tokens_by_component": {
+     "keyword_extractor": 1818,
+     "embedding": 29,
+     "agent_loop": 12669,
+     "thinking": 636
+    },
+    "duration_s": 16.169,
+    "max_progress_gap_s": 5.14,
+    "max_progress_gap_after": "validation"
+   }
+  },
+  {
+   "id": "h39",
+   "query": "库存是哪天盘的",
+   "hit": true,
+   "cost": {
+    "model_calls": 5,
+    "prompt_tokens": 7404,
+    "completion_tokens": 160,
+    "cache_read_tokens": 0,
+    "reasoning_tokens": 0,
+    "total_tokens": 7564,
+    "tokens_by_component": {
+     "keyword_extractor": 1821,
+     "embedding": 14,
+     "agent_loop": 5078,
+     "thinking": 651
+    },
+    "duration_s": 10.046,
+    "max_progress_gap_s": 3.782,
+    "max_progress_gap_after": "validation"
+   }
+  },
+  {
+   "id": "h40",
+   "query": "谁给我们供的料最多",
+   "hit": true,
+   "cost": {
+    "model_calls": 8,
+    "prompt_tokens": 13686,
+    "completion_tokens": 359,
+    "cache_read_tokens": 4608,
+    "reasoning_tokens": 0,
+    "total_tokens": 14045,
+    "tokens_by_component": {
+     "keyword_extractor": 1827,
+     "embedding": 6,
+     "agent_loop": 10909,
+     "thinking": 1303
+    },
+    "duration_s": 20.002,
+    "max_progress_gap_s": 4.848,
+    "max_progress_gap_after": "validation"
+   }
+  }
+ ],
+ "ab_batch": {
+  "index": 6,
+  "suite": "holdout",
+  "mode": "loop",
+  "round": 1,
+  "label": "批 07/16 holdout-loop-r1"
+ }
+}

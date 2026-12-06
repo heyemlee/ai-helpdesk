@@ -1,0 +1,28 @@
+base：merged/hard-pipeline.json（hard，--mode pipeline，3 轮）
+candidate：merged/hard-loop.json（hard，--mode loop，3 轮）
+配对：25 题 × 3 轮 = 75 对（轮次 1, 2, 3）
+
+                    base   candidate   差
+准确率            61.33%      90.67%   +29.34 个百分点
+pass^3            56.00%      88.00%   +32.00 个百分点
+静默错误率         8.00%       2.67%   -5.33 个百分点
+
+不一致的配对（只有一边答对）：变好 25 对，变差 3 对，净多答对 +22 对（每轮平均 +7.33 题）；两边都对 43，两边都错 4
+  按组：hard +25/−3
+  按类别：hard_join_fanout +0/−1，hard_large_intermediate +15/−0，hard_three_db_chain +4/−0，hard_value_spelling +6/−2
+  变好：hard02#1、hard05#1、hard14#1、hard21#1、hard22#1、hard23#1、hard24#1、hard25#1、hard02#2、hard05#2、hard14#2、hard21#2、hard22#2、hard23#2、hard24#2、hard25#2、hard02#3、hard05#3、hard11#3、hard14#3、hard21#3、hard22#3、hard23#3、hard24#3、hard25#3
+  变差：hard03#1、hard09#1、hard03#2
+
+成本差（candidate − base，75 对；按题重抽的 bootstrap 95% 区间，2000 次，种子 20261202）：
+  模型调用：均值差 -1.013  区间 [-1.427, -0.533]
+  token 合计：均值差 -1,340.787  区间 [-3,014.613, +680.213]
+  输入 token：均值差 -1,134.560  区间 [-2,818.653, +895.253]
+  输出 token：均值差 -206.227  区间 [-258.547, -156.907]
+  缓存命中 token：均值差 +2,063.360  区间 [+390.827, +3,966.293]
+  耗时（秒）：均值差 -6.726  区间 [-8.885, -4.822]
+  进度最大间隔（秒）：均值差 -3.095  区间 [-4.595, -1.643]
+  每题模型调用中位数：base 6 → candidate 5
+  耗时 p95：base 36.56s → candidate 27.65s
+  进度最大间隔 p95：base 16.71s → candidate 5.54s
+
+比较结果已写入 compare/hard.json
