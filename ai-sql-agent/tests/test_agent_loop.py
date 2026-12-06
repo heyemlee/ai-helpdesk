@@ -130,6 +130,30 @@ class LoopFlowTest(_LoopCase):
         self.assertIn("用户问题：", user)
         self.assertIn("表名：supplier", user, "预取的结构第一轮就给模型看")
 
+    def test_system_prompt_is_fixed_and_carries_the_output_rules(self):
+        """system 不随问题、用户和轮次变（§4.8 的缓存前缀）；输出形状和取值原样输出的规则都在里面。"""
+        first = self.script(answer())
+        self.pipeline.run(SUPPLIER_QUERY, user_id="u1")
+        second = self.script(
+            reply(call("run_sql", database="pm_db", sql=PROJECT_SQL, purpose="超预算的项目")),
+            reply(call("run_sql", database="erp_db", sql=PO_SQL, purpose="这些项目的采购总额", final=True)),
+        )
+        self.pipeline.run(CROSS_QUERY, user_id="u2")
+        second.assert_exhausted()
+
+        system = first.requests[0].messages[0]["content"]
+        self.assertEqual([request.messages[0]["content"] for request in second.requests], [system, system])
+        self.assertNotIn("<<", system)
+        self.assertNotIn("带上业务编号", system, "这句会让模型多带编号")
+        for rule in (
+            "最多再带一个识别这条记录的编号或名称",
+            "只输出这个属性并去重，不加编号",
+            "取值原样输出",
+            "不要用 CASE 把编码、状态或 1/0 翻成文字",
+            "不要用 LEFT JOIN 和 COALESCE",
+        ):
+            self.assertIn(rule, system)
+
     def test_cross_database_answer_expands_the_handle_and_keeps_its_dependency(self):
         model = self.script(
             reply(call("run_sql", database="pm_db", sql=PROJECT_SQL, purpose="超预算的项目")),
