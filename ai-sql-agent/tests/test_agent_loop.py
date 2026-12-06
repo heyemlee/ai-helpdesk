@@ -8,9 +8,12 @@
 """
 from __future__ import annotations
 
+import json
 import os
+import re
 import time
 import unittest
+from pathlib import Path
 from typing import Any, ClassVar, Dict, List, Optional
 from unittest import mock
 
@@ -153,6 +156,9 @@ class LoopFlowTest(_LoopCase):
             "不要用 LEFT JOIN 和 COALESCE",
         ):
             self.assertIn(rule, system)
+        # DISTINCT 只给「有哪些取值」和一对多关联带出来的重复：两条同名的明细是两件东西，合并了就少报一件
+        self.assertIn("名称相同也不合并", system)
+        self.assertIn("问的是有哪些人、哪些取值时，同一个取值只列一次，加 DISTINCT", system)
 
     def test_cross_database_answer_expands_the_handle_and_keeps_its_dependency(self):
         model = self.script(
@@ -732,6 +738,38 @@ class FailureTest(_LoopCase):
         self.assertEqual(first["step_objective"], "超预算的项目（输出：project_code）")
         self.assertTrue(second["preceding_summary"])
         self.assertTrue(all(log.validation for log in result.step_logs))
+
+
+class SystemPromptExamplesTest(unittest.TestCase):
+    """
+    循环的规则和规划提示词一样，举的例子不能是评测题（test_gpt_compatibility 对规划提示词有同样的断言）：
+    照着评测题写的规则，评测分数会涨，却说明不了没见过的问题答得怎样。
+    """
+
+    def test_rule_examples_are_not_benchmark_questions(self):
+        from ai_sql_agent.pipeline.agent_loop import SYSTEM_PROMPT
+
+        questions = {}
+        for path in sorted((Path(__file__).resolve().parents[1] / "benchmark").glob("*.json")):
+            cases = json.loads(path.read_text(encoding="utf-8"))
+            if isinstance(cases, list):
+                questions.update(
+                    (f"{path.name}:{case.get('id')}", case["query"])
+                    for case in cases if isinstance(case, dict) and isinstance(case.get("query"), str)
+                )
+        self.assertGreater(len(questions), 200, "评测题没读到")
+        # 和任何一道评测题有连续 4 个汉字相同，就算照抄了题目
+        shared = sorted(
+            (name, run[i:i + 4])
+            for name, question in questions.items()
+            for run in re.findall(r"[一-鿿]{4,}", question)
+            for i in range(len(run) - 3)
+            if run[i:i + 4] in SYSTEM_PROMPT
+        )
+        self.assertEqual(shared, [], "规则里的例子不能是评测题")
+        # 两个字的也查几处：循环输掉的 q111、q125 问的是车间，客户问法 c05 问的是工序
+        for term in ("车间", "工序", "补件", "订单", "还要多久"):
+            self.assertNotIn(term, SYSTEM_PROMPT, "规则里的例子不能是评测题")
 
 
 class WiringTest(unittest.TestCase):
