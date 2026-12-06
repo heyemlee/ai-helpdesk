@@ -1,0 +1,3849 @@
+{
+ "mode": "pipeline",
+ "incomplete": false,
+ "planned_total": 75,
+ "abort_reason": "",
+ "abort_detail": [],
+ "total": 75,
+ "correct": 73,
+ "accuracy": 0.9733,
+ "column_recall": 1.0,
+ "retrieval_recall": 1.0,
+ "recall_gap": 0.0,
+ "silent_error_rate": 0.0267,
+ "false_alarm_rate": 0.0959,
+ "avg_retrieved_columns": 34.75,
+ "avg_column_ratio": 0.404,
+ "grouped_accuracy": {
+  "single_db": 1.0,
+  "cross_db": 0.92
+ },
+ "category_accuracy": {
+  "aggregation": 1.0,
+  "cross_db": 0.92,
+  "having": 1.0,
+  "multi_join": 1.0,
+  "single_table": 1.0,
+  "time_range": 1.0
+ },
+ "cost": {
+  "items": 75,
+  "model_calls": {
+   "median": 6,
+   "p95": 10,
+   "mean": 7.147,
+   "max": 10
+  },
+  "duration_s": {
+   "median": 12.18,
+   "p95": 25.807,
+   "mean": 15.349,
+   "max": 27.389
+  },
+  "max_progress_gap_s": {
+   "median": 4.159,
+   "p95": 11.872,
+   "mean": 5.838,
+   "max": 13.206
+  },
+  "tokens": {
+   "prompt_tokens": {
+    "mean": 11962.9,
+    "sum": 897215
+   },
+   "completion_tokens": {
+    "mean": 402.4,
+    "sum": 30181
+   },
+   "cache_read_tokens": {
+    "mean": 80.2,
+    "sum": 6016
+   },
+   "reasoning_tokens": {
+    "mean": 0.0,
+    "sum": 0
+   },
+   "total_tokens": {
+    "mean": 12365.3,
+    "sum": 927396
+   }
+  }
+ },
+ "items": [
+  {
+   "id": "q003",
+   "category": "single_table",
+   "query": "查询准时率低于0.9的供应商名称",
+   "correct": true,
+   "predicted_sql": "SELECT DISTINCT supplier_name\nFROM supplier\nWHERE on_time_rate < 0.9;",
+   "error": null,
+   "repair_used": false,
+   "recall_hit": true,
+   "retrieval_recall_hit": true,
+   "answered": true,
+   "flagged": false,
+   "degraded": false,
+   "degrade_reason": "",
+   "silent_error": false,
+   "flag_reasons": [],
+   "mismatch": "",
+   "matched_step": null,
+   "unusable_match": false,
+   "route": "",
+   "route_signals": [],
+   "steps": [
+    {
+     "database": "erp_db",
+     "sql": "SELECT DISTINCT supplier_name\nFROM supplier\nWHERE on_time_rate < 0.9;",
+     "success": true,
+     "row_count": 3
+    }
+   ],
+   "cost": {
+    "model_calls": 6,
+    "prompt_tokens": 9584,
+    "completion_tokens": 235,
+    "cache_read_tokens": 0,
+    "reasoning_tokens": 0,
+    "total_tokens": 9819,
+    "tokens_by_component": {
+     "keyword_extractor": 1837,
+     "embedding": 17,
+     "thinking": 6796,
+     "coder": 1169
+    },
+    "duration_s": 11.913,
+    "max_progress_gap_s": 3.843,
+    "max_progress_gap_after": "validation"
+   },
+   "route_cost": null
+  },
+  {
+   "id": "q007",
+   "category": "single_table",
+   "query": "查询订单状态为signed的客户名称",
+   "correct": true,
+   "predicted_sql": "SELECT DISTINCT customer_name\nFROM sales_order\nWHERE order_status = 'signed';",
+   "error": null,
+   "repair_used": false,
+   "recall_hit": true,
+   "retrieval_recall_hit": true,
+   "answered": true,
+   "flagged": false,
+   "degraded": false,
+   "degrade_reason": "",
+   "silent_error": false,
+   "flag_reasons": [],
+   "mismatch": "",
+   "matched_step": null,
+   "unusable_match": false,
+   "route": "",
+   "route_signals": [],
+   "steps": [
+    {
+     "database": "erp_db",
+     "sql": "SELECT DISTINCT customer_name\nFROM sales_order\nWHERE order_status = 'signed';",
+     "success": true,
+     "row_count": 1
+    }
+   ],
+   "cost": {
+    "model_calls": 6,
+    "prompt_tokens": 9653,
+    "completion_tokens": 221,
+    "cache_read_tokens": 0,
+    "reasoning_tokens": 0,
+    "total_tokens": 9874,
+    "tokens_by_component": {
+     "keyword_extractor": 1826,
+     "embedding": 16,
+     "thinking": 6851,
+     "coder": 1181
+    },
+    "duration_s": 10.131,
+    "max_progress_gap_s": 3.622,
+    "max_progress_gap_after": "validation"
+   },
+   "route_cost": null
+  },
+  {
+   "id": "q008",
+   "category": "single_table",
+   "query": "查询订单状态为in_production的客户名称",
+   "correct": true,
+   "predicted_sql": "SELECT DISTINCT customer_name\nFROM sales_order\nWHERE order_status = 'in_production';",
+   "error": null,
+   "repair_used": false,
+   "recall_hit": true,
+   "retrieval_recall_hit": true,
+   "answered": true,
+   "flagged": false,
+   "degraded": false,
+   "degrade_reason": "",
+   "silent_error": false,
+   "flag_reasons": [],
+   "mismatch": "",
+   "matched_step": null,
+   "unusable_match": false,
+   "route": "",
+   "route_signals": [],
+   "steps": [
+    {
+     "database": "erp_db",
+     "sql": "SELECT DISTINCT customer_name\nFROM sales_order\nWHERE order_status = 'in_production';",
+     "success": true,
+     "row_count": 4
+    }
+   ],
+   "cost": {
+    "model_calls": 6,
+    "prompt_tokens": 9656,
+    "completion_tokens": 220,
+    "cache_read_tokens": 0,
+    "reasoning_tokens": 0,
+    "total_tokens": 9876,
+    "tokens_by_component": {
+     "keyword_extractor": 1826,
+     "embedding": 3,
+     "thinking": 6869,
+     "coder": 1178
+    },
+    "duration_s": 10.484,
+    "max_progress_gap_s": 3.5,
+    "max_progress_gap_after": "validation"
+   },
+   "route_cost": null
+  },
+  {
+   "id": "q009",
+   "category": "single_table",
+   "query": "查询订单状态为delivered的客户名称",
+   "correct": true,
+   "predicted_sql": "SELECT DISTINCT customer_name\nFROM sales_order\nWHERE order_status = 'delivered';",
+   "error": null,
+   "repair_used": false,
+   "recall_hit": true,
+   "retrieval_recall_hit": true,
+   "answered": true,
+   "flagged": false,
+   "degraded": false,
+   "degrade_reason": "",
+   "silent_error": false,
+   "flag_reasons": [],
+   "mismatch": "",
+   "matched_step": null,
+   "unusable_match": false,
+   "route": "",
+   "route_signals": [],
+   "steps": [
+    {
+     "database": "erp_db",
+     "sql": "SELECT DISTINCT customer_name\nFROM sales_order\nWHERE order_status = 'delivered';",
+     "success": true,
+     "row_count": 3
+    }
+   ],
+   "cost": {
+    "model_calls": 6,
+    "prompt_tokens": 9658,
+    "completion_tokens": 206,
+    "cache_read_tokens": 0,
+    "reasoning_tokens": 0,
+    "total_tokens": 9864,
+    "tokens_by_component": {
+     "keyword_extractor": 1824,
+     "embedding": 3,
+     "thinking": 6867,
+     "coder": 1170
+    },
+    "duration_s": 10.63,
+    "max_progress_gap_s": 3.578,
+    "max_progress_gap_after": "validation"
+   },
+   "route_cost": null
+  },
+  {
+   "id": "q011",
+   "category": "single_table",
+   "query": "查询业务板块为建筑装修的项目名称",
+   "correct": true,
+   "predicted_sql": "SELECT DISTINCT project_name\nFROM project\nWHERE business_unit = '建筑装修';",
+   "error": null,
+   "repair_used": false,
+   "recall_hit": true,
+   "retrieval_recall_hit": true,
+   "answered": true,
+   "flagged": false,
+   "degraded": false,
+   "degrade_reason": "",
+   "silent_error": false,
+   "flag_reasons": [],
+   "mismatch": "",
+   "matched_step": null,
+   "unusable_match": false,
+   "route": "",
+   "route_signals": [],
+   "steps": [
+    {
+     "database": "pm_db",
+     "sql": "SELECT DISTINCT project_name\nFROM project\nWHERE business_unit = '建筑装修';",
+     "success": true,
+     "row_count": 7
+    }
+   ],
+   "cost": {
+    "model_calls": 6,
+    "prompt_tokens": 10562,
+    "completion_tokens": 232,
+    "cache_read_tokens": 0,
+    "reasoning_tokens": 0,
+    "total_tokens": 10794,
+    "tokens_by_component": {
+     "keyword_extractor": 1828,
+     "embedding": 17,
+     "thinking": 7752,
+     "coder": 1197
+    },
+    "duration_s": 9.664,
+    "max_progress_gap_s": 3.175,
+    "max_progress_gap_after": "validation"
+   },
+   "route_cost": null
+  },
+  {
+   "id": "q012",
+   "category": "single_table",
+   "query": "查询业务板块为消防的项目名称",
+   "correct": true,
+   "predicted_sql": "SELECT DISTINCT project_name\nFROM project\nWHERE business_unit = '消防';",
+   "error": null,
+   "repair_used": false,
+   "recall_hit": true,
+   "retrieval_recall_hit": true,
+   "answered": true,
+   "flagged": false,
+   "degraded": false,
+   "degrade_reason": "",
+   "silent_error": false,
+   "flag_reasons": [],
+   "mismatch": "",
+   "matched_step": null,
+   "unusable_match": false,
+   "route": "",
+   "route_signals": [],
+   "steps": [
+    {
+     "database": "pm_db",
+     "sql": "SELECT DISTINCT project_name\nFROM project\nWHERE business_unit = '消防';",
+     "success": true,
+     "row_count": 1
+    }
+   ],
+   "cost": {
+    "model_calls": 6,
+    "prompt_tokens": 10518,
+    "completion_tokens": 207,
+    "cache_read_tokens": 0,
+    "reasoning_tokens": 0,
+    "total_tokens": 10725,
+    "tokens_by_component": {
+     "keyword_extractor": 1826,
+     "embedding": 2,
+     "thinking": 7718,
+     "coder": 1179
+    },
+    "duration_s": 9.546,
+    "max_progress_gap_s": 3.553,
+    "max_progress_gap_after": "validation"
+   },
+   "route_cost": null
+  },
+  {
+   "id": "q014",
+   "category": "single_table",
+   "query": "查询合同额大于1000000的项目名称",
+   "correct": true,
+   "predicted_sql": "SELECT DISTINCT project_name\nFROM project\nWHERE contract_amt > 1000000;",
+   "error": null,
+   "repair_used": false,
+   "recall_hit": true,
+   "retrieval_recall_hit": true,
+   "answered": true,
+   "flagged": false,
+   "degraded": false,
+   "degrade_reason": "",
+   "silent_error": false,
+   "flag_reasons": [],
+   "mismatch": "",
+   "matched_step": null,
+   "unusable_match": false,
+   "route": "",
+   "route_signals": [],
+   "steps": [
+    {
+     "database": "pm_db",
+     "sql": "SELECT DISTINCT project_name\nFROM project\nWHERE contract_amt > 1000000;",
+     "success": true,
+     "row_count": 2
+    }
+   ],
+   "cost": {
+    "model_calls": 6,
+    "prompt_tokens": 10403,
+    "completion_tokens": 238,
+    "cache_read_tokens": 0,
+    "reasoning_tokens": 0,
+    "total_tokens": 10641,
+    "tokens_by_component": {
+     "keyword_extractor": 1828,
+     "embedding": 12,
+     "thinking": 7581,
+     "coder": 1220
+    },
+    "duration_s": 10.4,
+    "max_progress_gap_s": 3.671,
+    "max_progress_gap_after": "validation"
+   },
+   "route_cost": null
+  },
+  {
+   "id": "q016",
+   "category": "single_table",
+   "query": "查询当前工序为封边的工单号",
+   "correct": true,
+   "predicted_sql": "SELECT DISTINCT work_order_id\nFROM work_order\nWHERE current_process = '封边';",
+   "error": null,
+   "repair_used": false,
+   "recall_hit": true,
+   "retrieval_recall_hit": true,
+   "answered": true,
+   "flagged": false,
+   "degraded": false,
+   "degrade_reason": "",
+   "silent_error": false,
+   "flag_reasons": [],
+   "mismatch": "",
+   "matched_step": null,
+   "unusable_match": false,
+   "route": "",
+   "route_signals": [],
+   "steps": [
+    {
+     "database": "mes_db",
+     "sql": "SELECT DISTINCT work_order_id\nFROM work_order\nWHERE current_process = '封边';",
+     "success": true,
+     "row_count": 1
+    }
+   ],
+   "cost": {
+    "model_calls": 6,
+    "prompt_tokens": 7976,
+    "completion_tokens": 255,
+    "cache_read_tokens": 0,
+    "reasoning_tokens": 0,
+    "total_tokens": 8231,
+    "tokens_by_component": {
+     "keyword_extractor": 1832,
+     "embedding": 24,
+     "thinking": 5190,
+     "coder": 1185
+    },
+    "duration_s": 10.766,
+    "max_progress_gap_s": 3.776,
+    "max_progress_gap_after": "validation"
+   },
+   "route_cost": null
+  },
+  {
+   "id": "q022",
+   "category": "single_table",
+   "query": "查询品类为门板的物料名称",
+   "correct": true,
+   "predicted_sql": "SELECT DISTINCT material_name\nFROM material\nWHERE category = '门板';",
+   "error": null,
+   "repair_used": false,
+   "recall_hit": true,
+   "retrieval_recall_hit": true,
+   "answered": true,
+   "flagged": false,
+   "degraded": false,
+   "degrade_reason": "",
+   "silent_error": false,
+   "flag_reasons": [],
+   "mismatch": "",
+   "matched_step": null,
+   "unusable_match": false,
+   "route": "",
+   "route_signals": [],
+   "steps": [
+    {
+     "database": "wms_db",
+     "sql": "SELECT DISTINCT material_name\nFROM material\nWHERE category = '门板';",
+     "success": true,
+     "row_count": 3
+    }
+   ],
+   "cost": {
+    "model_calls": 6,
+    "prompt_tokens": 10667,
+    "completion_tokens": 225,
+    "cache_read_tokens": 0,
+    "reasoning_tokens": 0,
+    "total_tokens": 10892,
+    "tokens_by_component": {
+     "keyword_extractor": 1829,
+     "embedding": 13,
+     "thinking": 7862,
+     "coder": 1188
+    },
+    "duration_s": 10.379,
+    "max_progress_gap_s": 3.566,
+    "max_progress_gap_after": "validation"
+   },
+   "route_cost": null
+  },
+  {
+   "id": "q024",
+   "category": "single_table",
+   "query": "查询安全库存大于100的物料名称",
+   "correct": true,
+   "predicted_sql": "SELECT DISTINCT material_name\nFROM material\nWHERE safety_stock > 100;",
+   "error": null,
+   "repair_used": false,
+   "recall_hit": true,
+   "retrieval_recall_hit": true,
+   "answered": true,
+   "flagged": false,
+   "degraded": false,
+   "degrade_reason": "",
+   "silent_error": false,
+   "flag_reasons": [],
+   "mismatch": "",
+   "matched_step": null,
+   "unusable_match": false,
+   "route": "",
+   "route_signals": [],
+   "steps": [
+    {
+     "database": "wms_db",
+     "sql": "SELECT DISTINCT material_name\nFROM material\nWHERE safety_stock > 100;",
+     "success": true,
+     "row_count": 5
+    }
+   ],
+   "cost": {
+    "model_calls": 6,
+    "prompt_tokens": 9483,
+    "completion_tokens": 236,
+    "cache_read_tokens": 0,
+    "reasoning_tokens": 0,
+    "total_tokens": 9719,
+    "tokens_by_component": {
+     "keyword_extractor": 1828,
+     "embedding": 14,
+     "thinking": 6688,
+     "coder": 1189
+    },
+    "duration_s": 10.111,
+    "max_progress_gap_s": 3.608,
+    "max_progress_gap_after": "planning"
+   },
+   "route_cost": null
+  },
+  {
+   "id": "q029",
+   "category": "multi_join",
+   "query": "查询板材类供应商的采购金额",
+   "correct": true,
+   "predicted_sql": "SELECT po.po_no, po.po_amt\nFROM supplier AS s\nJOIN purchase_order AS po ON po.supplier_id = s.supplier_id\nWHERE s.category = '板材';",
+   "error": null,
+   "repair_used": false,
+   "recall_hit": true,
+   "retrieval_recall_hit": true,
+   "answered": true,
+   "flagged": false,
+   "degraded": false,
+   "degrade_reason": "",
+   "silent_error": false,
+   "flag_reasons": [],
+   "mismatch": "",
+   "matched_step": null,
+   "unusable_match": false,
+   "route": "",
+   "route_signals": [],
+   "steps": [
+    {
+     "database": "erp_db",
+     "sql": "SELECT po.po_no, po.po_amt\nFROM supplier AS s\nJOIN purchase_order AS po ON po.supplier_id = s.supplier_id\nWHERE s.category = '板材';",
+     "success": true,
+     "row_count": 6
+    }
+   ],
+   "cost": {
+    "model_calls": 6,
+    "prompt_tokens": 10076,
+    "completion_tokens": 347,
+    "cache_read_tokens": 0,
+    "reasoning_tokens": 0,
+    "total_tokens": 10423,
+    "tokens_by_component": {
+     "keyword_extractor": 1830,
+     "embedding": 17,
+     "thinking": 7239,
+     "coder": 1337
+    },
+    "duration_s": 12.615,
+    "max_progress_gap_s": 4.915,
+    "max_progress_gap_after": "planning"
+   },
+   "route_cost": null
+  },
+  {
+   "id": "q030",
+   "category": "multi_join",
+   "query": "查询五金类供应商的采购金额",
+   "correct": true,
+   "predicted_sql": "SELECT po.po_no, po.po_amt\nFROM supplier AS s\nJOIN purchase_order AS po ON s.supplier_id = po.supplier_id\nWHERE s.category = '五金';",
+   "error": null,
+   "repair_used": false,
+   "recall_hit": true,
+   "retrieval_recall_hit": true,
+   "answered": true,
+   "flagged": false,
+   "degraded": false,
+   "degrade_reason": "",
+   "silent_error": false,
+   "flag_reasons": [],
+   "mismatch": "",
+   "matched_step": null,
+   "unusable_match": false,
+   "route": "",
+   "route_signals": [],
+   "steps": [
+    {
+     "database": "erp_db",
+     "sql": "SELECT po.po_no, po.po_amt\nFROM supplier AS s\nJOIN purchase_order AS po ON s.supplier_id = po.supplier_id\nWHERE s.category = '五金';",
+     "success": true,
+     "row_count": 3
+    }
+   ],
+   "cost": {
+    "model_calls": 6,
+    "prompt_tokens": 9937,
+    "completion_tokens": 307,
+    "cache_read_tokens": 0,
+    "reasoning_tokens": 0,
+    "total_tokens": 10244,
+    "tokens_by_component": {
+     "keyword_extractor": 1834,
+     "embedding": 9,
+     "thinking": 7094,
+     "coder": 1307
+    },
+    "duration_s": 11.591,
+    "max_progress_gap_s": 4.254,
+    "max_progress_gap_after": "planning"
+   },
+   "route_cost": null
+  },
+  {
+   "id": "q031",
+   "category": "multi_join",
+   "query": "查询台面类供应商的采购金额",
+   "correct": true,
+   "predicted_sql": "SELECT po.po_no, po.po_amt\nFROM supplier AS s\nJOIN purchase_order AS po ON po.supplier_id = s.supplier_id\nWHERE s.category = '台面';",
+   "error": null,
+   "repair_used": false,
+   "recall_hit": true,
+   "retrieval_recall_hit": true,
+   "answered": true,
+   "flagged": true,
+   "degraded": false,
+   "degrade_reason": "",
+   "silent_error": false,
+   "flag_reasons": [
+    "semantic_mismatch"
+   ],
+   "mismatch": "",
+   "matched_step": null,
+   "unusable_match": false,
+   "route": "",
+   "route_signals": [],
+   "steps": [
+    {
+     "database": "erp_db",
+     "sql": "SELECT po.po_no, po.po_amt\nFROM supplier AS s\nJOIN purchase_order AS po ON po.supplier_id = s.supplier_id\nWHERE s.category = '台面';",
+     "success": true,
+     "row_count": 1
+    }
+   ],
+   "cost": {
+    "model_calls": 6,
+    "prompt_tokens": 9967,
+    "completion_tokens": 321,
+    "cache_read_tokens": 0,
+    "reasoning_tokens": 0,
+    "total_tokens": 10288,
+    "tokens_by_component": {
+     "keyword_extractor": 1834,
+     "embedding": 8,
+     "thinking": 7141,
+     "coder": 1305
+    },
+    "duration_s": 12.498,
+    "max_progress_gap_s": 4.401,
+    "max_progress_gap_after": "planning"
+   },
+   "route_cost": null
+  },
+  {
+   "id": "q038",
+   "category": "multi_join",
+   "query": "查询变更金额大于10000的项目名称",
+   "correct": true,
+   "predicted_sql": "SELECT DISTINCT p.project_name\nFROM change_order AS c\nJOIN project AS p ON c.project_code = p.project_code\nWHERE c.change_amt > 10000;",
+   "error": null,
+   "repair_used": false,
+   "recall_hit": true,
+   "retrieval_recall_hit": true,
+   "answered": true,
+   "flagged": false,
+   "degraded": false,
+   "degrade_reason": "",
+   "silent_error": false,
+   "flag_reasons": [],
+   "mismatch": "",
+   "matched_step": null,
+   "unusable_match": false,
+   "route": "",
+   "route_signals": [],
+   "steps": [
+    {
+     "database": "pm_db",
+     "sql": "SELECT DISTINCT p.project_name\nFROM change_order AS c\nJOIN project AS p ON c.project_code = p.project_code\nWHERE c.change_amt > 10000;",
+     "success": true,
+     "row_count": 2
+    }
+   ],
+   "cost": {
+    "model_calls": 6,
+    "prompt_tokens": 9573,
+    "completion_tokens": 290,
+    "cache_read_tokens": 0,
+    "reasoning_tokens": 0,
+    "total_tokens": 9863,
+    "tokens_by_component": {
+     "keyword_extractor": 1829,
+     "embedding": 12,
+     "thinking": 6742,
+     "coder": 1280
+    },
+    "duration_s": 11.614,
+    "max_progress_gap_s": 4.402,
+    "max_progress_gap_after": "planning"
+   },
+   "route_cost": null
+  },
+  {
+   "id": "q041",
+   "category": "multi_join",
+   "query": "查询验收结果为passed的项目名称",
+   "correct": true,
+   "predicted_sql": "SELECT DISTINCT p.project_name\nFROM acceptance AS a\nJOIN project AS p ON a.project_code = p.project_code\nWHERE a.accept_result = 'passed';",
+   "error": null,
+   "repair_used": false,
+   "recall_hit": true,
+   "retrieval_recall_hit": true,
+   "answered": true,
+   "flagged": false,
+   "degraded": false,
+   "degrade_reason": "",
+   "silent_error": false,
+   "flag_reasons": [],
+   "mismatch": "",
+   "matched_step": null,
+   "unusable_match": false,
+   "route": "",
+   "route_signals": [],
+   "steps": [
+    {
+     "database": "pm_db",
+     "sql": "SELECT DISTINCT p.project_name\nFROM acceptance AS a\nJOIN project AS p ON a.project_code = p.project_code\nWHERE a.accept_result = 'passed';",
+     "success": true,
+     "row_count": 2
+    }
+   ],
+   "cost": {
+    "model_calls": 6,
+    "prompt_tokens": 10751,
+    "completion_tokens": 282,
+    "cache_read_tokens": 0,
+    "reasoning_tokens": 0,
+    "total_tokens": 11033,
+    "tokens_by_component": {
+     "keyword_extractor": 1826,
+     "embedding": 9,
+     "thinking": 7910,
+     "coder": 1288
+    },
+    "duration_s": 10.865,
+    "max_progress_gap_s": 3.714,
+    "max_progress_gap_after": "planning"
+   },
+   "route_cost": null
+  },
+  {
+   "id": "q043",
+   "category": "multi_join",
+   "query": "查询二车间工单的工时记录中的工人姓名",
+   "correct": true,
+   "predicted_sql": "SELECT DISTINCT lh.worker_name\nFROM work_order AS wo\nJOIN labor_hour AS lh ON wo.work_order_id = lh.work_order_id\nWHERE wo.workshop = '二车间';",
+   "error": null,
+   "repair_used": false,
+   "recall_hit": true,
+   "retrieval_recall_hit": true,
+   "answered": true,
+   "flagged": true,
+   "degraded": false,
+   "degrade_reason": "",
+   "silent_error": false,
+   "flag_reasons": [
+    "semantic_mismatch"
+   ],
+   "mismatch": "",
+   "matched_step": null,
+   "unusable_match": false,
+   "route": "",
+   "route_signals": [],
+   "steps": [
+    {
+     "database": "mes_db",
+     "sql": "SELECT DISTINCT lh.worker_name\nFROM work_order AS wo\nJOIN labor_hour AS lh ON wo.work_order_id = lh.work_order_id\nWHERE wo.workshop = '二车间';",
+     "success": true,
+     "row_count": 3
+    }
+   ],
+   "cost": {
+    "model_calls": 6,
+    "prompt_tokens": 10085,
+    "completion_tokens": 346,
+    "cache_read_tokens": 0,
+    "reasoning_tokens": 0,
+    "total_tokens": 10431,
+    "tokens_by_component": {
+     "keyword_extractor": 1857,
+     "embedding": 32,
+     "thinking": 7261,
+     "coder": 1281
+    },
+    "duration_s": 12.643,
+    "max_progress_gap_s": 4.252,
+    "max_progress_gap_after": "validation"
+   },
+   "route_cost": null
+  },
+  {
+   "id": "q044",
+   "category": "multi_join",
+   "query": "查询良率低于0.8的工单所属车间",
+   "correct": true,
+   "predicted_sql": "SELECT DISTINCT w.workshop\nFROM quality_check AS q\nJOIN work_order AS w ON q.work_order_id = w.work_order_id\nWHERE q.yield_rate < 0.8;",
+   "error": null,
+   "repair_used": false,
+   "recall_hit": true,
+   "retrieval_recall_hit": true,
+   "answered": true,
+   "flagged": false,
+   "degraded": false,
+   "degrade_reason": "",
+   "silent_error": false,
+   "flag_reasons": [],
+   "mismatch": "",
+   "matched_step": null,
+   "unusable_match": false,
+   "route": "",
+   "route_signals": [],
+   "steps": [
+    {
+     "database": "mes_db",
+     "sql": "SELECT DISTINCT w.workshop\nFROM quality_check AS q\nJOIN work_order AS w ON q.work_order_id = w.work_order_id\nWHERE q.yield_rate < 0.8;",
+     "success": true,
+     "row_count": 1
+    }
+   ],
+   "cost": {
+    "model_calls": 6,
+    "prompt_tokens": 10067,
+    "completion_tokens": 334,
+    "cache_read_tokens": 0,
+    "reasoning_tokens": 0,
+    "total_tokens": 10401,
+    "tokens_by_component": {
+     "keyword_extractor": 1855,
+     "embedding": 16,
+     "thinking": 7240,
+     "coder": 1290
+    },
+    "duration_s": 12.18,
+    "max_progress_gap_s": 3.995,
+    "max_progress_gap_after": "validation"
+   },
+   "route_cost": null
+  },
+  {
+   "id": "q046",
+   "category": "multi_join",
+   "query": "查询库存低于安全库存的物料名称",
+   "correct": true,
+   "predicted_sql": "WITH latest_snapshot AS (\n    SELECT material_code, MAX(snapshot_date) AS latest_snapshot_date\n    FROM stock_snapshot\n    GROUP BY material_code\n)\nSELECT DISTINCT m.material_name\nFROM stock_snapshot AS s\nJOIN latest_snapshot AS l\n    ON s.material_code = l.material_code\n   AND s.snapshot_date = l.latest_snapshot_date\nJOIN material AS m\n    ON s.material_code = m.material_code\nWHERE s.on_hand_qty < m.safety_stock;",
+   "error": null,
+   "repair_used": false,
+   "recall_hit": true,
+   "retrieval_recall_hit": true,
+   "answered": true,
+   "flagged": false,
+   "degraded": false,
+   "degrade_reason": "",
+   "silent_error": false,
+   "flag_reasons": [],
+   "mismatch": "",
+   "matched_step": null,
+   "unusable_match": false,
+   "route": "",
+   "route_signals": [],
+   "steps": [
+    {
+     "database": "wms_db",
+     "sql": "WITH latest_snapshot AS (\n    SELECT material_code, MAX(snapshot_date) AS latest_snapshot_date\n    FROM stock_snapshot\n    GROUP BY material_code\n)\nSELECT DISTINCT m.material_name\nFROM stock_snapshot AS s\nJOIN latest_snapshot AS l\n    ON s.material_code = l.material_code\n   AND s.snapshot_date = l.latest_snapshot_date\nJOIN material AS m\n    ON s.material_code = m.material_code\nWHERE s.on_hand_qty < m.safety_stock;",
+     "success": true,
+     "row_count": 4
+    }
+   ],
+   "cost": {
+    "model_calls": 6,
+    "prompt_tokens": 9591,
+    "completion_tokens": 420,
+    "cache_read_tokens": 0,
+    "reasoning_tokens": 0,
+    "total_tokens": 10011,
+    "tokens_by_component": {
+     "keyword_extractor": 1832,
+     "embedding": 9,
+     "thinking": 6772,
+     "coder": 1398
+    },
+    "duration_s": 14.025,
+    "max_progress_gap_s": 4.774,
+    "max_progress_gap_after": "planning"
+   },
+   "route_cost": null
+  },
+  {
+   "id": "q047",
+   "category": "multi_join",
+   "query": "查询单位成本大于200的批次对应的物料名称",
+   "correct": true,
+   "predicted_sql": "SELECT DISTINCT m.material_name\nFROM batch AS b\nJOIN material AS m ON b.material_code = m.material_code\nWHERE b.unit_cost > 200;",
+   "error": null,
+   "repair_used": false,
+   "recall_hit": true,
+   "retrieval_recall_hit": true,
+   "answered": true,
+   "flagged": false,
+   "degraded": false,
+   "degrade_reason": "",
+   "silent_error": false,
+   "flag_reasons": [],
+   "mismatch": "",
+   "matched_step": null,
+   "unusable_match": false,
+   "route": "",
+   "route_signals": [],
+   "steps": [
+    {
+     "database": "wms_db",
+     "sql": "SELECT DISTINCT m.material_name\nFROM batch AS b\nJOIN material AS m ON b.material_code = m.material_code\nWHERE b.unit_cost > 200;",
+     "success": true,
+     "row_count": 4
+    }
+   ],
+   "cost": {
+    "model_calls": 6,
+    "prompt_tokens": 9709,
+    "completion_tokens": 306,
+    "cache_read_tokens": 0,
+    "reasoning_tokens": 0,
+    "total_tokens": 10015,
+    "tokens_by_component": {
+     "keyword_extractor": 1838,
+     "embedding": 15,
+     "thinking": 6883,
+     "coder": 1279
+    },
+    "duration_s": 12.684,
+    "max_progress_gap_s": 3.981,
+    "max_progress_gap_after": "validation"
+   },
+   "route_cost": null
+  },
+  {
+   "id": "q049",
+   "category": "multi_join",
+   "query": "查询板材类物料的在库数量",
+   "correct": true,
+   "predicted_sql": "SELECT m.material_code, m.material_name, s.on_hand_qty\nFROM material AS m\nJOIN stock_snapshot AS s ON m.material_code = s.material_code\nWHERE m.category = '板材';",
+   "error": null,
+   "repair_used": false,
+   "recall_hit": true,
+   "retrieval_recall_hit": true,
+   "answered": true,
+   "flagged": false,
+   "degraded": false,
+   "degrade_reason": "",
+   "silent_error": false,
+   "flag_reasons": [],
+   "mismatch": "",
+   "matched_step": null,
+   "unusable_match": false,
+   "route": "",
+   "route_signals": [],
+   "steps": [
+    {
+     "database": "wms_db",
+     "sql": "SELECT m.material_code, m.material_name, s.on_hand_qty\nFROM material AS m\nJOIN stock_snapshot AS s ON m.material_code = s.material_code\nWHERE m.category = '板材';",
+     "success": true,
+     "row_count": 1
+    }
+   ],
+   "cost": {
+    "model_calls": 6,
+    "prompt_tokens": 10864,
+    "completion_tokens": 351,
+    "cache_read_tokens": 0,
+    "reasoning_tokens": 0,
+    "total_tokens": 11215,
+    "tokens_by_component": {
+     "keyword_extractor": 1827,
+     "embedding": 4,
+     "thinking": 8038,
+     "coder": 1346
+    },
+    "duration_s": 12.146,
+    "max_progress_gap_s": 4.919,
+    "max_progress_gap_after": "planning"
+   },
+   "route_cost": null
+  },
+  {
+   "id": "q051",
+   "category": "aggregation",
+   "query": "统计每个工程的采购总金额",
+   "correct": true,
+   "predicted_sql": "SELECT job_no, SUM(po_amt) AS total_po_amt\nFROM purchase_order\nGROUP BY job_no;",
+   "error": null,
+   "repair_used": false,
+   "recall_hit": true,
+   "retrieval_recall_hit": true,
+   "answered": true,
+   "flagged": false,
+   "degraded": false,
+   "degrade_reason": "",
+   "silent_error": false,
+   "flag_reasons": [],
+   "mismatch": "",
+   "matched_step": null,
+   "unusable_match": false,
+   "route": "",
+   "route_signals": [],
+   "steps": [
+    {
+     "database": "erp_db",
+     "sql": "SELECT job_no, SUM(po_amt) AS total_po_amt\nFROM purchase_order\nGROUP BY job_no;",
+     "success": true,
+     "row_count": 7
+    }
+   ],
+   "cost": {
+    "model_calls": 6,
+    "prompt_tokens": 9845,
+    "completion_tokens": 269,
+    "cache_read_tokens": 0,
+    "reasoning_tokens": 0,
+    "total_tokens": 10114,
+    "tokens_by_component": {
+     "keyword_extractor": 1826,
+     "embedding": 14,
+     "thinking": 7056,
+     "coder": 1218
+    },
+    "duration_s": 11.394,
+    "max_progress_gap_s": 3.744,
+    "max_progress_gap_after": "validation"
+   },
+   "route_cost": null
+  },
+  {
+   "id": "q055",
+   "category": "aggregation",
+   "query": "统计订单总金额",
+   "correct": true,
+   "predicted_sql": "SELECT SUM(order_amt) AS total_order_amt\nFROM sales_order;",
+   "error": null,
+   "repair_used": false,
+   "recall_hit": true,
+   "retrieval_recall_hit": true,
+   "answered": true,
+   "flagged": false,
+   "degraded": false,
+   "degrade_reason": "",
+   "silent_error": false,
+   "flag_reasons": [],
+   "mismatch": "",
+   "matched_step": null,
+   "unusable_match": false,
+   "route": "",
+   "route_signals": [],
+   "steps": [
+    {
+     "database": "erp_db",
+     "sql": "SELECT SUM(order_amt) AS total_order_amt\nFROM sales_order;",
+     "success": true,
+     "row_count": 1
+    }
+   ],
+   "cost": {
+    "model_calls": 6,
+    "prompt_tokens": 9692,
+    "completion_tokens": 231,
+    "cache_read_tokens": 0,
+    "reasoning_tokens": 0,
+    "total_tokens": 9923,
+    "tokens_by_component": {
+     "keyword_extractor": 1815,
+     "embedding": 11,
+     "thinking": 6930,
+     "coder": 1167
+    },
+    "duration_s": 10.072,
+    "max_progress_gap_s": 3.818,
+    "max_progress_gap_after": "validation"
+   },
+   "route_cost": null
+  },
+  {
+   "id": "q056",
+   "category": "aggregation",
+   "query": "统计每个订单状态的订单数量",
+   "correct": true,
+   "predicted_sql": "SELECT order_status, COUNT(order_no) AS order_count\nFROM sales_order\nGROUP BY order_status;",
+   "error": null,
+   "repair_used": false,
+   "recall_hit": true,
+   "retrieval_recall_hit": true,
+   "answered": true,
+   "flagged": false,
+   "degraded": false,
+   "degrade_reason": "",
+   "silent_error": false,
+   "flag_reasons": [],
+   "mismatch": "",
+   "matched_step": null,
+   "unusable_match": false,
+   "route": "",
+   "route_signals": [],
+   "steps": [
+    {
+     "database": "erp_db",
+     "sql": "SELECT order_status, COUNT(order_no) AS order_count\nFROM sales_order\nGROUP BY order_status;",
+     "success": true,
+     "row_count": 3
+    }
+   ],
+   "cost": {
+    "model_calls": 6,
+    "prompt_tokens": 9712,
+    "completion_tokens": 248,
+    "cache_read_tokens": 0,
+    "reasoning_tokens": 0,
+    "total_tokens": 9960,
+    "tokens_by_component": {
+     "keyword_extractor": 1825,
+     "embedding": 7,
+     "thinking": 6945,
+     "coder": 1183
+    },
+    "duration_s": 10.469,
+    "max_progress_gap_s": 3.748,
+    "max_progress_gap_after": "validation"
+   },
+   "route_cost": null
+  },
+  {
+   "id": "q058",
+   "category": "aggregation",
+   "query": "统计每个供应商的采购单数量",
+   "correct": true,
+   "predicted_sql": "SELECT supplier_id, COUNT(po_no) AS po_count\nFROM purchase_order\nGROUP BY supplier_id;",
+   "error": null,
+   "repair_used": false,
+   "recall_hit": true,
+   "retrieval_recall_hit": true,
+   "answered": true,
+   "flagged": false,
+   "degraded": false,
+   "degrade_reason": "",
+   "silent_error": false,
+   "flag_reasons": [],
+   "mismatch": "",
+   "matched_step": null,
+   "unusable_match": false,
+   "route": "",
+   "route_signals": [],
+   "steps": [
+    {
+     "database": "erp_db",
+     "sql": "SELECT supplier_id, COUNT(po_no) AS po_count\nFROM purchase_order\nGROUP BY supplier_id;",
+     "success": true,
+     "row_count": 5
+    }
+   ],
+   "cost": {
+    "model_calls": 6,
+    "prompt_tokens": 9656,
+    "completion_tokens": 279,
+    "cache_read_tokens": 0,
+    "reasoning_tokens": 0,
+    "total_tokens": 9935,
+    "tokens_by_component": {
+     "keyword_extractor": 1834,
+     "embedding": 14,
+     "thinking": 6918,
+     "coder": 1169
+    },
+    "duration_s": 11.127,
+    "max_progress_gap_s": 3.898,
+    "max_progress_gap_after": "validation"
+   },
+   "route_cost": null
+  },
+  {
+   "id": "q060",
+   "category": "aggregation",
+   "query": "统计每个业务板块的合同额合计",
+   "correct": true,
+   "predicted_sql": "SELECT business_unit, SUM(contract_amt) AS total_contract_amt\nFROM project\nGROUP BY business_unit;",
+   "error": null,
+   "repair_used": false,
+   "recall_hit": true,
+   "retrieval_recall_hit": true,
+   "answered": true,
+   "flagged": false,
+   "degraded": false,
+   "degrade_reason": "",
+   "silent_error": false,
+   "flag_reasons": [],
+   "mismatch": "",
+   "matched_step": null,
+   "unusable_match": false,
+   "route": "",
+   "route_signals": [],
+   "steps": [
+    {
+     "database": "pm_db",
+     "sql": "SELECT business_unit, SUM(contract_amt) AS total_contract_amt\nFROM project\nGROUP BY business_unit;",
+     "success": true,
+     "row_count": 2
+    }
+   ],
+   "cost": {
+    "model_calls": 6,
+    "prompt_tokens": 7615,
+    "completion_tokens": 263,
+    "cache_read_tokens": 0,
+    "reasoning_tokens": 0,
+    "total_tokens": 7878,
+    "tokens_by_component": {
+     "keyword_extractor": 1829,
+     "embedding": 2,
+     "thinking": 4791,
+     "coder": 1256
+    },
+    "duration_s": 10.409,
+    "max_progress_gap_s": 3.625,
+    "max_progress_gap_after": "planning"
+   },
+   "route_cost": null
+  },
+  {
+   "id": "q067",
+   "category": "aggregation",
+   "query": "统计每个工人的工时合计",
+   "correct": true,
+   "predicted_sql": "SELECT worker_name, SUM(hours) AS total_hours\nFROM labor_hour\nGROUP BY worker_name;",
+   "error": null,
+   "repair_used": false,
+   "recall_hit": true,
+   "retrieval_recall_hit": true,
+   "answered": true,
+   "flagged": false,
+   "degraded": false,
+   "degrade_reason": "",
+   "silent_error": false,
+   "flag_reasons": [],
+   "mismatch": "",
+   "matched_step": null,
+   "unusable_match": false,
+   "route": "",
+   "route_signals": [],
+   "steps": [
+    {
+     "database": "mes_db",
+     "sql": "SELECT worker_name, SUM(hours) AS total_hours\nFROM labor_hour\nGROUP BY worker_name;",
+     "success": true,
+     "row_count": 4
+    }
+   ],
+   "cost": {
+    "model_calls": 6,
+    "prompt_tokens": 9863,
+    "completion_tokens": 276,
+    "cache_read_tokens": 0,
+    "reasoning_tokens": 0,
+    "total_tokens": 10139,
+    "tokens_by_component": {
+     "keyword_extractor": 1834,
+     "embedding": 14,
+     "thinking": 7091,
+     "coder": 1200
+    },
+    "duration_s": 11.521,
+    "max_progress_gap_s": 3.839,
+    "max_progress_gap_after": "validation"
+   },
+   "route_cost": null
+  },
+  {
+   "id": "q068",
+   "category": "aggregation",
+   "query": "统计每个车间的工单数量",
+   "correct": true,
+   "predicted_sql": "SELECT workshop, COUNT(work_order_id) AS work_order_count\nFROM work_order\nGROUP BY workshop;",
+   "error": null,
+   "repair_used": false,
+   "recall_hit": true,
+   "retrieval_recall_hit": true,
+   "answered": true,
+   "flagged": false,
+   "degraded": false,
+   "degrade_reason": "",
+   "silent_error": false,
+   "flag_reasons": [],
+   "mismatch": "",
+   "matched_step": null,
+   "unusable_match": false,
+   "route": "",
+   "route_signals": [],
+   "steps": [
+    {
+     "database": "mes_db",
+     "sql": "SELECT workshop, COUNT(work_order_id) AS work_order_count\nFROM work_order\nGROUP BY workshop;",
+     "success": true,
+     "row_count": 2
+    }
+   ],
+   "cost": {
+    "model_calls": 6,
+    "prompt_tokens": 9428,
+    "completion_tokens": 268,
+    "cache_read_tokens": 0,
+    "reasoning_tokens": 0,
+    "total_tokens": 9696,
+    "tokens_by_component": {
+     "keyword_extractor": 1830,
+     "embedding": 4,
+     "thinking": 6680,
+     "coder": 1182
+    },
+    "duration_s": 11.566,
+    "max_progress_gap_s": 3.823,
+    "max_progress_gap_after": "planning"
+   },
+   "route_cost": null
+  },
+  {
+   "id": "q069",
+   "category": "aggregation",
+   "query": "统计所有工单的平均良率",
+   "correct": true,
+   "predicted_sql": "SELECT AVG(avg_yield_rate) AS avg_work_order_yield_rate\nFROM (\n    SELECT work_order_id, AVG(yield_rate) AS avg_yield_rate\n    FROM quality_check\n    GROUP BY work_order_id\n) AS work_order_yields;",
+   "error": null,
+   "repair_used": false,
+   "recall_hit": true,
+   "retrieval_recall_hit": true,
+   "answered": true,
+   "flagged": false,
+   "degraded": false,
+   "degrade_reason": "",
+   "silent_error": false,
+   "flag_reasons": [],
+   "mismatch": "",
+   "matched_step": null,
+   "unusable_match": false,
+   "route": "",
+   "route_signals": [],
+   "steps": [
+    {
+     "database": "mes_db",
+     "sql": "SELECT AVG(avg_yield_rate) AS avg_work_order_yield_rate\nFROM (\n    SELECT work_order_id, AVG(yield_rate) AS avg_yield_rate\n    FROM quality_check\n    GROUP BY work_order_id\n) AS work_order_yields;",
+     "success": true,
+     "row_count": 1
+    }
+   ],
+   "cost": {
+    "model_calls": 6,
+    "prompt_tokens": 9712,
+    "completion_tokens": 334,
+    "cache_read_tokens": 0,
+    "reasoning_tokens": 0,
+    "total_tokens": 10046,
+    "tokens_by_component": {
+     "keyword_extractor": 1834,
+     "embedding": 8,
+     "thinking": 6955,
+     "coder": 1249
+    },
+    "duration_s": 12.467,
+    "max_progress_gap_s": 4.159,
+    "max_progress_gap_after": "validation"
+   },
+   "route_cost": null
+  },
+  {
+   "id": "q070",
+   "category": "aggregation",
+   "query": "统计每个车间的实际产量合计",
+   "correct": true,
+   "predicted_sql": "SELECT workshop, SUM(actual_qty) AS total_actual_qty\nFROM capacity_stat\nGROUP BY workshop;",
+   "error": null,
+   "repair_used": false,
+   "recall_hit": true,
+   "retrieval_recall_hit": true,
+   "answered": true,
+   "flagged": false,
+   "degraded": false,
+   "degrade_reason": "",
+   "silent_error": false,
+   "flag_reasons": [],
+   "mismatch": "",
+   "matched_step": null,
+   "unusable_match": false,
+   "route": "",
+   "route_signals": [],
+   "steps": [
+    {
+     "database": "mes_db",
+     "sql": "SELECT workshop, SUM(actual_qty) AS total_actual_qty\nFROM capacity_stat\nGROUP BY workshop;",
+     "success": true,
+     "row_count": 2
+    }
+   ],
+   "cost": {
+    "model_calls": 6,
+    "prompt_tokens": 9636,
+    "completion_tokens": 268,
+    "cache_read_tokens": 0,
+    "reasoning_tokens": 0,
+    "total_tokens": 9904,
+    "tokens_by_component": {
+     "keyword_extractor": 1835,
+     "embedding": 12,
+     "thinking": 6873,
+     "coder": 1184
+    },
+    "duration_s": 10.64,
+    "max_progress_gap_s": 3.495,
+    "max_progress_gap_after": "validation"
+   },
+   "route_cost": null
+  },
+  {
+   "id": "q072",
+   "category": "aggregation",
+   "query": "统计每个品类的物料数量",
+   "correct": true,
+   "predicted_sql": "SELECT category, COUNT(material_code) AS material_count\nFROM material\nGROUP BY category;",
+   "error": null,
+   "repair_used": false,
+   "recall_hit": true,
+   "retrieval_recall_hit": true,
+   "answered": true,
+   "flagged": false,
+   "degraded": false,
+   "degrade_reason": "",
+   "silent_error": false,
+   "flag_reasons": [],
+   "mismatch": "",
+   "matched_step": null,
+   "unusable_match": false,
+   "route": "",
+   "route_signals": [],
+   "steps": [
+    {
+     "database": "wms_db",
+     "sql": "SELECT category, COUNT(material_code) AS material_count\nFROM material\nGROUP BY category;",
+     "success": true,
+     "row_count": 5
+    }
+   ],
+   "cost": {
+    "model_calls": 6,
+    "prompt_tokens": 9458,
+    "completion_tokens": 261,
+    "cache_read_tokens": 0,
+    "reasoning_tokens": 0,
+    "total_tokens": 9719,
+    "tokens_by_component": {
+     "keyword_extractor": 1831,
+     "embedding": 11,
+     "thinking": 6694,
+     "coder": 1183
+    },
+    "duration_s": 11.18,
+    "max_progress_gap_s": 3.534,
+    "max_progress_gap_after": "validation"
+   },
+   "route_cost": null
+  },
+  {
+   "id": "q083",
+   "category": "having",
+   "query": "查询采购单数量超过1的供应商编号",
+   "correct": true,
+   "predicted_sql": "SELECT supplier_id\nFROM purchase_order\nGROUP BY supplier_id\nHAVING COUNT(po_no) > 1;",
+   "error": null,
+   "repair_used": false,
+   "recall_hit": true,
+   "retrieval_recall_hit": true,
+   "answered": true,
+   "flagged": false,
+   "degraded": false,
+   "degrade_reason": "",
+   "silent_error": false,
+   "flag_reasons": [],
+   "mismatch": "",
+   "matched_step": null,
+   "unusable_match": false,
+   "route": "",
+   "route_signals": [],
+   "steps": [
+    {
+     "database": "erp_db",
+     "sql": "SELECT supplier_id\nFROM purchase_order\nGROUP BY supplier_id\nHAVING COUNT(po_no) > 1;",
+     "success": true,
+     "row_count": 2
+    }
+   ],
+   "cost": {
+    "model_calls": 6,
+    "prompt_tokens": 9632,
+    "completion_tokens": 271,
+    "cache_read_tokens": 0,
+    "reasoning_tokens": 0,
+    "total_tokens": 9903,
+    "tokens_by_component": {
+     "keyword_extractor": 1832,
+     "embedding": 6,
+     "thinking": 6882,
+     "coder": 1183
+    },
+    "duration_s": 11.619,
+    "max_progress_gap_s": 3.883,
+    "max_progress_gap_after": "validation"
+   },
+   "route_cost": null
+  },
+  {
+   "id": "q085",
+   "category": "having",
+   "query": "查询变更总金额超过10000的项目编号",
+   "correct": true,
+   "predicted_sql": "SELECT project_code\nFROM change_order\nGROUP BY project_code\nHAVING SUM(change_amt) > 10000;",
+   "error": null,
+   "repair_used": false,
+   "recall_hit": true,
+   "retrieval_recall_hit": true,
+   "answered": true,
+   "flagged": false,
+   "degraded": false,
+   "degrade_reason": "",
+   "silent_error": false,
+   "flag_reasons": [],
+   "mismatch": "",
+   "matched_step": null,
+   "unusable_match": false,
+   "route": "",
+   "route_signals": [],
+   "steps": [
+    {
+     "database": "pm_db",
+     "sql": "SELECT project_code\nFROM change_order\nGROUP BY project_code\nHAVING SUM(change_amt) > 10000;",
+     "success": true,
+     "row_count": 2
+    }
+   ],
+   "cost": {
+    "model_calls": 6,
+    "prompt_tokens": 10505,
+    "completion_tokens": 265,
+    "cache_read_tokens": 0,
+    "reasoning_tokens": 0,
+    "total_tokens": 10770,
+    "tokens_by_component": {
+     "keyword_extractor": 1834,
+     "embedding": 18,
+     "thinking": 7734,
+     "coder": 1184
+    },
+    "duration_s": 10.541,
+    "max_progress_gap_s": 3.516,
+    "max_progress_gap_after": "planning"
+   },
+   "route_cost": null
+  },
+  {
+   "id": "q087",
+   "category": "having",
+   "query": "查询变更总金额超过100000的项目编号",
+   "correct": true,
+   "predicted_sql": "SELECT project_code\nFROM change_order\nGROUP BY project_code\nHAVING SUM(change_amt) > 100000;",
+   "error": null,
+   "repair_used": false,
+   "recall_hit": true,
+   "retrieval_recall_hit": true,
+   "answered": true,
+   "flagged": false,
+   "degraded": false,
+   "degrade_reason": "",
+   "silent_error": false,
+   "flag_reasons": [],
+   "mismatch": "",
+   "matched_step": null,
+   "unusable_match": false,
+   "route": "",
+   "route_signals": [],
+   "steps": [
+    {
+     "database": "pm_db",
+     "sql": "SELECT project_code\nFROM change_order\nGROUP BY project_code\nHAVING SUM(change_amt) > 100000;",
+     "success": true,
+     "row_count": 1
+    }
+   ],
+   "cost": {
+    "model_calls": 6,
+    "prompt_tokens": 10487,
+    "completion_tokens": 255,
+    "cache_read_tokens": 0,
+    "reasoning_tokens": 0,
+    "total_tokens": 10742,
+    "tokens_by_component": {
+     "keyword_extractor": 1831,
+     "embedding": 8,
+     "thinking": 7722,
+     "coder": 1181
+    },
+    "duration_s": 12.681,
+    "max_progress_gap_s": 3.922,
+    "max_progress_gap_after": "validation"
+   },
+   "route_cost": null
+  },
+  {
+   "id": "q089",
+   "category": "having",
+   "query": "查询里程碑数量超过2的项目编号",
+   "correct": true,
+   "predicted_sql": "SELECT project_code\nFROM milestone\nGROUP BY project_code\nHAVING COUNT(*) > 2;",
+   "error": null,
+   "repair_used": false,
+   "recall_hit": true,
+   "retrieval_recall_hit": true,
+   "answered": true,
+   "flagged": false,
+   "degraded": false,
+   "degrade_reason": "",
+   "silent_error": false,
+   "flag_reasons": [],
+   "mismatch": "",
+   "matched_step": null,
+   "unusable_match": false,
+   "route": "",
+   "route_signals": [],
+   "steps": [
+    {
+     "database": "pm_db",
+     "sql": "SELECT project_code\nFROM milestone\nGROUP BY project_code\nHAVING COUNT(*) > 2;",
+     "success": true,
+     "row_count": 1
+    }
+   ],
+   "cost": {
+    "model_calls": 6,
+    "prompt_tokens": 10570,
+    "completion_tokens": 272,
+    "cache_read_tokens": 0,
+    "reasoning_tokens": 0,
+    "total_tokens": 10842,
+    "tokens_by_component": {
+     "keyword_extractor": 1837,
+     "embedding": 13,
+     "thinking": 7807,
+     "coder": 1185
+    },
+    "duration_s": 11.455,
+    "max_progress_gap_s": 3.996,
+    "max_progress_gap_after": "planning"
+   },
+   "route_cost": null
+  },
+  {
+   "id": "q090",
+   "category": "having",
+   "query": "查询合同额合计超过1000000的业务板块",
+   "correct": true,
+   "predicted_sql": "SELECT business_unit\nFROM project\nGROUP BY business_unit\nHAVING SUM(contract_amt) > 1000000;",
+   "error": null,
+   "repair_used": false,
+   "recall_hit": true,
+   "retrieval_recall_hit": true,
+   "answered": true,
+   "flagged": false,
+   "degraded": false,
+   "degrade_reason": "",
+   "silent_error": false,
+   "flag_reasons": [],
+   "mismatch": "",
+   "matched_step": null,
+   "unusable_match": false,
+   "route": "",
+   "route_signals": [],
+   "steps": [
+    {
+     "database": "pm_db",
+     "sql": "SELECT business_unit\nFROM project\nGROUP BY business_unit\nHAVING SUM(contract_amt) > 1000000;",
+     "success": true,
+     "row_count": 1
+    }
+   ],
+   "cost": {
+    "model_calls": 6,
+    "prompt_tokens": 7583,
+    "completion_tokens": 280,
+    "cache_read_tokens": 0,
+    "reasoning_tokens": 0,
+    "total_tokens": 7863,
+    "tokens_by_component": {
+     "keyword_extractor": 1835,
+     "embedding": 10,
+     "thinking": 4757,
+     "coder": 1261
+    },
+    "duration_s": 11.175,
+    "max_progress_gap_s": 4.085,
+    "max_progress_gap_after": "validation"
+   },
+   "route_cost": null
+  },
+  {
+   "id": "q091",
+   "category": "having",
+   "query": "查询工时合计超过20小时的工单号",
+   "correct": true,
+   "predicted_sql": "SELECT work_order_id\nFROM labor_hour\nGROUP BY work_order_id\nHAVING SUM(hours) > 20;",
+   "error": null,
+   "repair_used": false,
+   "recall_hit": true,
+   "retrieval_recall_hit": true,
+   "answered": true,
+   "flagged": false,
+   "degraded": false,
+   "degrade_reason": "",
+   "silent_error": false,
+   "flag_reasons": [],
+   "mismatch": "",
+   "matched_step": null,
+   "unusable_match": false,
+   "route": "",
+   "route_signals": [],
+   "steps": [
+    {
+     "database": "mes_db",
+     "sql": "SELECT work_order_id\nFROM labor_hour\nGROUP BY work_order_id\nHAVING SUM(hours) > 20;",
+     "success": true,
+     "row_count": 4
+    }
+   ],
+   "cost": {
+    "model_calls": 6,
+    "prompt_tokens": 10015,
+    "completion_tokens": 281,
+    "cache_read_tokens": 0,
+    "reasoning_tokens": 0,
+    "total_tokens": 10296,
+    "tokens_by_component": {
+     "keyword_extractor": 1841,
+     "embedding": 5,
+     "thinking": 7249,
+     "coder": 1201
+    },
+    "duration_s": 13.278,
+    "max_progress_gap_s": 5.473,
+    "max_progress_gap_after": "validation"
+   },
+   "route_cost": null
+  },
+  {
+   "id": "q095",
+   "category": "having",
+   "query": "查询工时合计超过80小时的工人姓名",
+   "correct": true,
+   "predicted_sql": "SELECT worker_name\nFROM labor_hour\nGROUP BY worker_name\nHAVING SUM(hours) > 80;",
+   "error": null,
+   "repair_used": false,
+   "recall_hit": true,
+   "retrieval_recall_hit": true,
+   "answered": true,
+   "flagged": false,
+   "degraded": false,
+   "degrade_reason": "",
+   "silent_error": false,
+   "flag_reasons": [],
+   "mismatch": "",
+   "matched_step": null,
+   "unusable_match": false,
+   "route": "",
+   "route_signals": [],
+   "steps": [
+    {
+     "database": "mes_db",
+     "sql": "SELECT worker_name\nFROM labor_hour\nGROUP BY worker_name\nHAVING SUM(hours) > 80;",
+     "success": true,
+     "row_count": 3
+    }
+   ],
+   "cost": {
+    "model_calls": 6,
+    "prompt_tokens": 7800,
+    "completion_tokens": 262,
+    "cache_read_tokens": 0,
+    "reasoning_tokens": 0,
+    "total_tokens": 8062,
+    "tokens_by_component": {
+     "keyword_extractor": 1834,
+     "embedding": 8,
+     "thinking": 5013,
+     "coder": 1207
+    },
+    "duration_s": 10.488,
+    "max_progress_gap_s": 3.513,
+    "max_progress_gap_after": "planning"
+   },
+   "route_cost": null
+  },
+  {
+   "id": "q097",
+   "category": "having",
+   "query": "查询入库总量超过500的物料编码",
+   "correct": true,
+   "predicted_sql": "SELECT material_code\nFROM batch\nGROUP BY material_code\nHAVING SUM(in_qty) > 500;",
+   "error": null,
+   "repair_used": false,
+   "recall_hit": true,
+   "retrieval_recall_hit": true,
+   "answered": true,
+   "flagged": false,
+   "degraded": false,
+   "degrade_reason": "",
+   "silent_error": false,
+   "flag_reasons": [],
+   "mismatch": "",
+   "matched_step": null,
+   "unusable_match": false,
+   "route": "",
+   "route_signals": [],
+   "steps": [
+    {
+     "database": "wms_db",
+     "sql": "SELECT material_code\nFROM batch\nGROUP BY material_code\nHAVING SUM(in_qty) > 500;",
+     "success": true,
+     "row_count": 4
+    }
+   ],
+   "cost": {
+    "model_calls": 6,
+    "prompt_tokens": 9981,
+    "completion_tokens": 269,
+    "cache_read_tokens": 0,
+    "reasoning_tokens": 0,
+    "total_tokens": 10250,
+    "tokens_by_component": {
+     "keyword_extractor": 1831,
+     "embedding": 13,
+     "thinking": 7208,
+     "coder": 1198
+    },
+    "duration_s": 14.461,
+    "max_progress_gap_s": 5.265,
+    "max_progress_gap_after": "normalization"
+   },
+   "route_cost": null
+  },
+  {
+   "id": "q099",
+   "category": "having",
+   "query": "查询入库总量超过3000的物料编码",
+   "correct": true,
+   "predicted_sql": "SELECT material_code\nFROM batch\nGROUP BY material_code\nHAVING SUM(in_qty) > 3000;",
+   "error": null,
+   "repair_used": false,
+   "recall_hit": true,
+   "retrieval_recall_hit": true,
+   "answered": true,
+   "flagged": false,
+   "degraded": false,
+   "degrade_reason": "",
+   "silent_error": false,
+   "flag_reasons": [],
+   "mismatch": "",
+   "matched_step": null,
+   "unusable_match": false,
+   "route": "",
+   "route_signals": [],
+   "steps": [
+    {
+     "database": "wms_db",
+     "sql": "SELECT material_code\nFROM batch\nGROUP BY material_code\nHAVING SUM(in_qty) > 3000;",
+     "success": true,
+     "row_count": 1
+    }
+   ],
+   "cost": {
+    "model_calls": 6,
+    "prompt_tokens": 9863,
+    "completion_tokens": 260,
+    "cache_read_tokens": 0,
+    "reasoning_tokens": 0,
+    "total_tokens": 10123,
+    "tokens_by_component": {
+     "keyword_extractor": 1832,
+     "embedding": 8,
+     "thinking": 7085,
+     "coder": 1198
+    },
+    "duration_s": 10.681,
+    "max_progress_gap_s": 3.864,
+    "max_progress_gap_after": "validation"
+   },
+   "route_cost": null
+  },
+  {
+   "id": "q100",
+   "category": "having",
+   "query": "查询批次数量超过1的物料编码",
+   "correct": true,
+   "predicted_sql": "SELECT material_code\nFROM batch\nGROUP BY material_code\nHAVING COUNT(batch_no) > 1;",
+   "error": null,
+   "repair_used": false,
+   "recall_hit": true,
+   "retrieval_recall_hit": true,
+   "answered": true,
+   "flagged": false,
+   "degraded": false,
+   "degrade_reason": "",
+   "silent_error": false,
+   "flag_reasons": [],
+   "mismatch": "",
+   "matched_step": null,
+   "unusable_match": false,
+   "route": "",
+   "route_signals": [],
+   "steps": [
+    {
+     "database": "wms_db",
+     "sql": "SELECT material_code\nFROM batch\nGROUP BY material_code\nHAVING COUNT(batch_no) > 1;",
+     "success": true,
+     "row_count": 1
+    }
+   ],
+   "cost": {
+    "model_calls": 6,
+    "prompt_tokens": 9887,
+    "completion_tokens": 254,
+    "cache_read_tokens": 0,
+    "reasoning_tokens": 0,
+    "total_tokens": 10141,
+    "tokens_by_component": {
+     "keyword_extractor": 1832,
+     "embedding": 8,
+     "thinking": 7114,
+     "coder": 1187
+    },
+    "duration_s": 10.668,
+    "max_progress_gap_s": 3.484,
+    "max_progress_gap_after": "validation"
+   },
+   "route_cost": null
+  },
+  {
+   "id": "q101",
+   "category": "cross_db",
+   "query": "查询实际成本超过预算的各个项目的采购总金额",
+   "correct": true,
+   "predicted_sql": "SELECT job_no, SUM(po_amt) AS total_purchase_amt_incl_tax\nFROM purchase_order\nWHERE job_no IN ('J24001', 'J24003', 'J24006')\nGROUP BY job_no;",
+   "error": null,
+   "repair_used": false,
+   "recall_hit": true,
+   "retrieval_recall_hit": true,
+   "answered": true,
+   "flagged": false,
+   "degraded": false,
+   "degrade_reason": "",
+   "silent_error": false,
+   "flag_reasons": [],
+   "mismatch": "",
+   "matched_step": null,
+   "unusable_match": false,
+   "route": "",
+   "route_signals": [],
+   "steps": [
+    {
+     "database": "pm_db",
+     "sql": "SELECT project_code\nFROM project\nWHERE actual_cost > budget_amt;",
+     "success": true,
+     "row_count": 3
+    },
+    {
+     "database": "erp_db",
+     "sql": "SELECT job_no, SUM(po_amt) AS total_purchase_amt_incl_tax\nFROM purchase_order\nWHERE job_no IN ('J24001', 'J24003', 'J24006')\nGROUP BY job_no;",
+     "success": true,
+     "row_count": 3
+    }
+   ],
+   "cost": {
+    "model_calls": 9,
+    "prompt_tokens": 12311,
+    "completion_tokens": 544,
+    "cache_read_tokens": 0,
+    "reasoning_tokens": 0,
+    "total_tokens": 12855,
+    "tokens_by_component": {
+     "keyword_extractor": 1844,
+     "embedding": 23,
+     "thinking": 8329,
+     "coder": 2659
+    },
+    "duration_s": 19.734,
+    "max_progress_gap_s": 5.931,
+    "max_progress_gap_after": "planning"
+   },
+   "route_cost": null
+  },
+  {
+   "id": "q102",
+   "category": "cross_db",
+   "query": "查询建筑装修板块项目的采购总金额",
+   "correct": true,
+   "predicted_sql": "SELECT SUM(po_amt) AS total_tax_inclusive_po_amt\nFROM purchase_order\nWHERE job_no IN ('J24001', 'J24002', 'J24003', 'J24004', 'J24005', 'J24006', 'J24008');",
+   "error": null,
+   "repair_used": false,
+   "recall_hit": true,
+   "retrieval_recall_hit": true,
+   "answered": true,
+   "flagged": false,
+   "degraded": false,
+   "degrade_reason": "",
+   "silent_error": false,
+   "flag_reasons": [],
+   "mismatch": "",
+   "matched_step": null,
+   "unusable_match": false,
+   "route": "",
+   "route_signals": [],
+   "steps": [
+    {
+     "database": "pm_db",
+     "sql": "SELECT project_code\nFROM project\nWHERE business_unit = '建筑装修';",
+     "success": true,
+     "row_count": 7
+    },
+    {
+     "database": "erp_db",
+     "sql": "SELECT SUM(po_amt) AS total_tax_inclusive_po_amt\nFROM purchase_order\nWHERE job_no IN ('J24001', 'J24002', 'J24003', 'J24004', 'J24005', 'J24006', 'J24008');",
+     "success": true,
+     "row_count": 1
+    }
+   ],
+   "cost": {
+    "model_calls": 9,
+    "prompt_tokens": 12084,
+    "completion_tokens": 577,
+    "cache_read_tokens": 0,
+    "reasoning_tokens": 0,
+    "total_tokens": 12661,
+    "tokens_by_component": {
+     "keyword_extractor": 1842,
+     "embedding": 7,
+     "thinking": 8090,
+     "coder": 2722
+    },
+    "duration_s": 19.795,
+    "max_progress_gap_s": 5.767,
+    "max_progress_gap_after": "planning"
+   },
+   "route_cost": null
+  },
+  {
+   "id": "q103",
+   "category": "cross_db",
+   "query": "查询消防板块项目的采购总金额",
+   "correct": true,
+   "predicted_sql": "SELECT SUM(po_amt) AS total_po_amt\nFROM purchase_order\nWHERE job_no IN ('J24007');",
+   "error": null,
+   "repair_used": false,
+   "recall_hit": true,
+   "retrieval_recall_hit": true,
+   "answered": true,
+   "flagged": false,
+   "degraded": false,
+   "degrade_reason": "",
+   "silent_error": false,
+   "flag_reasons": [],
+   "mismatch": "",
+   "matched_step": null,
+   "unusable_match": false,
+   "route": "",
+   "route_signals": [],
+   "steps": [
+    {
+     "database": "pm_db",
+     "sql": "SELECT project_code\nFROM project\nWHERE business_unit = '消防';",
+     "success": true,
+     "row_count": 1
+    },
+    {
+     "database": "erp_db",
+     "sql": "SELECT SUM(po_amt) AS total_po_amt\nFROM purchase_order\nWHERE job_no IN ('J24007');",
+     "success": true,
+     "row_count": 1
+    }
+   ],
+   "cost": {
+    "model_calls": 10,
+    "prompt_tokens": 18341,
+    "completion_tokens": 707,
+    "cache_read_tokens": 0,
+    "reasoning_tokens": 0,
+    "total_tokens": 19048,
+    "tokens_by_component": {
+     "keyword_extractor": 1839,
+     "embedding": 4,
+     "thinking": 14612,
+     "coder": 2593
+    },
+    "duration_s": 24.554,
+    "max_progress_gap_s": 11.158,
+    "max_progress_gap_after": "planning"
+   },
+   "route_cost": null
+  },
+  {
+   "id": "q104",
+   "category": "cross_db",
+   "query": "查询状态为active的项目的订单金额",
+   "correct": true,
+   "predicted_sql": "SELECT \"job_no\", \"order_no\", \"order_amt\"\nFROM \"sales_order\"\nWHERE \"job_no\" IN ('J24001', 'J24003', 'J24004', 'J24006', 'J24007');",
+   "error": null,
+   "repair_used": false,
+   "recall_hit": true,
+   "retrieval_recall_hit": true,
+   "answered": true,
+   "flagged": false,
+   "degraded": false,
+   "degrade_reason": "",
+   "silent_error": false,
+   "flag_reasons": [],
+   "mismatch": "",
+   "matched_step": null,
+   "unusable_match": false,
+   "route": "",
+   "route_signals": [],
+   "steps": [
+    {
+     "database": "pm_db",
+     "sql": "SELECT project_code\nFROM project\nWHERE project_status = 'active';",
+     "success": true,
+     "row_count": 5
+    },
+    {
+     "database": "erp_db",
+     "sql": "SELECT \"job_no\", \"order_no\", \"order_amt\"\nFROM \"sales_order\"\nWHERE \"job_no\" IN ('J24001', 'J24003', 'J24004', 'J24006', 'J24007');",
+     "success": true,
+     "row_count": 5
+    }
+   ],
+   "cost": {
+    "model_calls": 10,
+    "prompt_tokens": 18528,
+    "completion_tokens": 738,
+    "cache_read_tokens": 0,
+    "reasoning_tokens": 0,
+    "total_tokens": 19266,
+    "tokens_by_component": {
+     "keyword_extractor": 1830,
+     "embedding": 12,
+     "thinking": 14758,
+     "coder": 2666
+    },
+    "duration_s": 25.807,
+    "max_progress_gap_s": 11.872,
+    "max_progress_gap_after": "planning"
+   },
+   "route_cost": null
+  },
+  {
+   "id": "q105",
+   "category": "cross_db",
+   "query": "查询合同额大于1000000的项目的采购单号",
+   "correct": true,
+   "predicted_sql": "SELECT po_no\nFROM purchase_order\nWHERE job_no IN ('J24001', 'J24003');",
+   "error": null,
+   "repair_used": false,
+   "recall_hit": true,
+   "retrieval_recall_hit": true,
+   "answered": true,
+   "flagged": false,
+   "degraded": false,
+   "degrade_reason": "",
+   "silent_error": false,
+   "flag_reasons": [],
+   "mismatch": "",
+   "matched_step": null,
+   "unusable_match": false,
+   "route": "",
+   "route_signals": [],
+   "steps": [
+    {
+     "database": "pm_db",
+     "sql": "SELECT \"project_code\"\nFROM \"project\"\nWHERE \"contract_amt\" > 1000000;",
+     "success": true,
+     "row_count": 2
+    },
+    {
+     "database": "erp_db",
+     "sql": "SELECT po_no\nFROM purchase_order\nWHERE job_no IN ('J24001', 'J24003');",
+     "success": true,
+     "row_count": 6
+    }
+   ],
+   "cost": {
+    "model_calls": 10,
+    "prompt_tokens": 17869,
+    "completion_tokens": 718,
+    "cache_read_tokens": 0,
+    "reasoning_tokens": 0,
+    "total_tokens": 18587,
+    "tokens_by_component": {
+     "keyword_extractor": 1838,
+     "embedding": 11,
+     "thinking": 14152,
+     "coder": 2586
+    },
+    "duration_s": 24.767,
+    "max_progress_gap_s": 11.669,
+    "max_progress_gap_after": "planning"
+   },
+   "route_cost": null
+  },
+  {
+   "id": "q106",
+   "category": "cross_db",
+   "query": "查询里程碑状态为delayed的项目的生产工单号",
+   "correct": true,
+   "predicted_sql": "SELECT work_order_id\nFROM work_order\nWHERE job_no IN ('J24001', 'J24003');",
+   "error": null,
+   "repair_used": false,
+   "recall_hit": true,
+   "retrieval_recall_hit": true,
+   "answered": true,
+   "flagged": false,
+   "degraded": false,
+   "degrade_reason": "",
+   "silent_error": false,
+   "flag_reasons": [],
+   "mismatch": "",
+   "matched_step": null,
+   "unusable_match": false,
+   "route": "",
+   "route_signals": [],
+   "steps": [
+    {
+     "database": "pm_db",
+     "sql": "SELECT DISTINCT project_code\nFROM milestone\nWHERE ms_status = 'delayed';",
+     "success": true,
+     "row_count": 2
+    },
+    {
+     "database": "mes_db",
+     "sql": "SELECT work_order_id\nFROM work_order\nWHERE job_no IN ('J24001', 'J24003');",
+     "success": true,
+     "row_count": 4
+    }
+   ],
+   "cost": {
+    "model_calls": 10,
+    "prompt_tokens": 19132,
+    "completion_tokens": 723,
+    "cache_read_tokens": 0,
+    "reasoning_tokens": 0,
+    "total_tokens": 19855,
+    "tokens_by_component": {
+     "keyword_extractor": 1852,
+     "embedding": 8,
+     "thinking": 15431,
+     "coder": 2564
+    },
+    "duration_s": 24.582,
+    "max_progress_gap_s": 11.4,
+    "max_progress_gap_after": "planning"
+   },
+   "route_cost": null
+  },
+  {
+   "id": "q107",
+   "category": "cross_db",
+   "query": "查询里程碑状态为pending的项目的生产工单号",
+   "correct": true,
+   "predicted_sql": "SELECT work_order_id\nFROM work_order\nWHERE job_no IN ('J24001', 'J24003', 'J24004', 'J24007');",
+   "error": null,
+   "repair_used": false,
+   "recall_hit": true,
+   "retrieval_recall_hit": true,
+   "answered": true,
+   "flagged": false,
+   "degraded": false,
+   "degrade_reason": "",
+   "silent_error": false,
+   "flag_reasons": [],
+   "mismatch": "",
+   "matched_step": null,
+   "unusable_match": false,
+   "route": "",
+   "route_signals": [],
+   "steps": [
+    {
+     "database": "pm_db",
+     "sql": "SELECT DISTINCT project_code\nFROM milestone\nWHERE ms_status = 'pending';",
+     "success": true,
+     "row_count": 4
+    },
+    {
+     "database": "mes_db",
+     "sql": "SELECT work_order_id\nFROM work_order\nWHERE job_no IN ('J24001', 'J24003', 'J24004', 'J24007');",
+     "success": true,
+     "row_count": 5
+    }
+   ],
+   "cost": {
+    "model_calls": 9,
+    "prompt_tokens": 12314,
+    "completion_tokens": 501,
+    "cache_read_tokens": 0,
+    "reasoning_tokens": 0,
+    "total_tokens": 12815,
+    "tokens_by_component": {
+     "keyword_extractor": 1848,
+     "embedding": 2,
+     "thinking": 8336,
+     "coder": 2629
+    },
+    "duration_s": 21.079,
+    "max_progress_gap_s": 5.703,
+    "max_progress_gap_after": "planning"
+   },
+   "route_cost": null
+  },
+  {
+   "id": "q108",
+   "category": "cross_db",
+   "query": "查询超预算项目的当前生产工序",
+   "correct": true,
+   "predicted_sql": "SELECT job_no, work_order_id, current_process\nFROM work_order\nWHERE job_no IN ('J24001', 'J24003', 'J24006');",
+   "error": null,
+   "repair_used": false,
+   "recall_hit": true,
+   "retrieval_recall_hit": true,
+   "answered": true,
+   "flagged": false,
+   "degraded": false,
+   "degrade_reason": "",
+   "silent_error": false,
+   "flag_reasons": [],
+   "mismatch": "",
+   "matched_step": null,
+   "unusable_match": false,
+   "route": "",
+   "route_signals": [],
+   "steps": [
+    {
+     "database": "pm_db",
+     "sql": "SELECT project_code\nFROM project\nWHERE actual_cost > budget_amt;",
+     "success": true,
+     "row_count": 3
+    },
+    {
+     "database": "mes_db",
+     "sql": "SELECT job_no, work_order_id, current_process\nFROM work_order\nWHERE job_no IN ('J24001', 'J24003', 'J24006');",
+     "success": true,
+     "row_count": 5
+    }
+   ],
+   "cost": {
+    "model_calls": 9,
+    "prompt_tokens": 11988,
+    "completion_tokens": 523,
+    "cache_read_tokens": 0,
+    "reasoning_tokens": 0,
+    "total_tokens": 12511,
+    "tokens_by_component": {
+     "keyword_extractor": 1839,
+     "embedding": 7,
+     "thinking": 8006,
+     "coder": 2659
+    },
+    "duration_s": 21.006,
+    "max_progress_gap_s": 6.319,
+    "max_progress_gap_after": "planning"
+   },
+   "route_cost": null
+  },
+  {
+   "id": "q109",
+   "category": "cross_db",
+   "query": "查询建筑装修板块项目的工单数量",
+   "correct": true,
+   "predicted_sql": "SELECT COUNT(work_order_id) AS total_work_order_count\nFROM work_order\nWHERE job_no IN ('J24001', 'J24002', 'J24003', 'J24004', 'J24005', 'J24006', 'J24008');",
+   "error": null,
+   "repair_used": false,
+   "recall_hit": true,
+   "retrieval_recall_hit": true,
+   "answered": true,
+   "flagged": true,
+   "degraded": false,
+   "degrade_reason": "",
+   "silent_error": false,
+   "flag_reasons": [
+    "aggregation_unrequested"
+   ],
+   "mismatch": "",
+   "matched_step": null,
+   "unusable_match": false,
+   "route": "",
+   "route_signals": [],
+   "steps": [
+    {
+     "database": "pm_db",
+     "sql": "SELECT project_code\nFROM project\nWHERE business_unit = '建筑装修';",
+     "success": true,
+     "row_count": 7
+    },
+    {
+     "database": "mes_db",
+     "sql": "SELECT COUNT(work_order_id) AS total_work_order_count\nFROM work_order\nWHERE job_no IN ('J24001', 'J24002', 'J24003', 'J24004', 'J24005', 'J24006', 'J24008');",
+     "success": true,
+     "row_count": 1
+    }
+   ],
+   "cost": {
+    "model_calls": 9,
+    "prompt_tokens": 19178,
+    "completion_tokens": 789,
+    "cache_read_tokens": 0,
+    "reasoning_tokens": 0,
+    "total_tokens": 19967,
+    "tokens_by_component": {
+     "keyword_extractor": 1845,
+     "thinking": 15440,
+     "coder": 2682
+    },
+    "duration_s": 27.389,
+    "max_progress_gap_s": 13.206,
+    "max_progress_gap_after": "planning"
+   },
+   "route_cost": null
+  },
+  {
+   "id": "q110",
+   "category": "cross_db",
+   "query": "查询订单状态为in_production的工程的生产车间",
+   "correct": false,
+   "predicted_sql": "SELECT DISTINCT job_no, workshop\nFROM work_order\nWHERE job_no IN ('J24001', 'J24003', 'J24004', 'J24006');",
+   "error": null,
+   "repair_used": false,
+   "recall_hit": true,
+   "retrieval_recall_hit": true,
+   "answered": true,
+   "flagged": false,
+   "degraded": false,
+   "degrade_reason": "",
+   "silent_error": true,
+   "flag_reasons": [],
+   "mismatch": "row_count",
+   "matched_step": null,
+   "unusable_match": false,
+   "route": "",
+   "route_signals": [],
+   "steps": [
+    {
+     "database": "erp_db",
+     "sql": "SELECT DISTINCT job_no\nFROM sales_order\nWHERE order_status = 'in_production';",
+     "success": true,
+     "row_count": 4
+    },
+    {
+     "database": "mes_db",
+     "sql": "SELECT DISTINCT job_no, workshop\nFROM work_order\nWHERE job_no IN ('J24001', 'J24003', 'J24004', 'J24006');",
+     "success": true,
+     "row_count": 6
+    }
+   ],
+   "cost": {
+    "model_calls": 10,
+    "prompt_tokens": 18634,
+    "completion_tokens": 703,
+    "cache_read_tokens": 0,
+    "reasoning_tokens": 0,
+    "total_tokens": 19337,
+    "tokens_by_component": {
+     "keyword_extractor": 1836,
+     "embedding": 2,
+     "thinking": 14861,
+     "coder": 2638
+    },
+    "duration_s": 26.073,
+    "max_progress_gap_s": 10.649,
+    "max_progress_gap_after": "planning"
+   },
+   "route_cost": null
+  },
+  {
+   "id": "q111",
+   "category": "cross_db",
+   "query": "查询订单状态为delivered的工程的生产车间",
+   "correct": true,
+   "predicted_sql": "SELECT DISTINCT workshop\nFROM work_order\nWHERE job_no IN ('J24002', 'J24005', 'J24008');",
+   "error": null,
+   "repair_used": false,
+   "recall_hit": true,
+   "retrieval_recall_hit": true,
+   "answered": true,
+   "flagged": true,
+   "degraded": false,
+   "degrade_reason": "",
+   "silent_error": false,
+   "flag_reasons": [
+    "semantic_mismatch"
+   ],
+   "mismatch": "",
+   "matched_step": null,
+   "unusable_match": false,
+   "route": "",
+   "route_signals": [],
+   "steps": [
+    {
+     "database": "erp_db",
+     "sql": "SELECT DISTINCT \"job_no\"\nFROM \"sales_order\"\nWHERE \"order_status\" = 'delivered';",
+     "success": true,
+     "row_count": 3
+    },
+    {
+     "database": "mes_db",
+     "sql": "SELECT DISTINCT workshop\nFROM work_order\nWHERE job_no IN ('J24002', 'J24005', 'J24008');",
+     "success": true,
+     "row_count": 2
+    }
+   ],
+   "cost": {
+    "model_calls": 9,
+    "prompt_tokens": 18447,
+    "completion_tokens": 703,
+    "cache_read_tokens": 0,
+    "reasoning_tokens": 0,
+    "total_tokens": 19150,
+    "tokens_by_component": {
+     "keyword_extractor": 1834,
+     "thinking": 14694,
+     "coder": 2622
+    },
+    "duration_s": 22.919,
+    "max_progress_gap_s": 11.246,
+    "max_progress_gap_after": "planning"
+   },
+   "route_cost": null
+  },
+  {
+   "id": "q112",
+   "category": "cross_db",
+   "query": "查询订单金额大于1000000的工程的工单号",
+   "correct": true,
+   "predicted_sql": "SELECT DISTINCT work_order_id\nFROM work_order\nWHERE job_no IN ('J24001', 'J24003');",
+   "error": null,
+   "repair_used": false,
+   "recall_hit": true,
+   "retrieval_recall_hit": true,
+   "answered": true,
+   "flagged": false,
+   "degraded": false,
+   "degrade_reason": "",
+   "silent_error": false,
+   "flag_reasons": [],
+   "mismatch": "",
+   "matched_step": null,
+   "unusable_match": false,
+   "route": "",
+   "route_signals": [],
+   "steps": [
+    {
+     "database": "erp_db",
+     "sql": "SELECT DISTINCT job_no\nFROM sales_order\nWHERE order_amt > 1000000;",
+     "success": true,
+     "row_count": 2
+    },
+    {
+     "database": "mes_db",
+     "sql": "SELECT DISTINCT work_order_id\nFROM work_order\nWHERE job_no IN ('J24001', 'J24003');",
+     "success": true,
+     "row_count": 4
+    }
+   ],
+   "cost": {
+    "model_calls": 9,
+    "prompt_tokens": 18723,
+    "completion_tokens": 687,
+    "cache_read_tokens": 0,
+    "reasoning_tokens": 0,
+    "total_tokens": 19410,
+    "tokens_by_component": {
+     "keyword_extractor": 1839,
+     "thinking": 14979,
+     "coder": 2592
+    },
+    "duration_s": 23.901,
+    "max_progress_gap_s": 11.288,
+    "max_progress_gap_after": "planning"
+   },
+   "route_cost": null
+  },
+  {
+   "id": "q113",
+   "category": "cross_db",
+   "query": "查询板材类供应商的入库批次号",
+   "correct": true,
+   "predicted_sql": "SELECT DISTINCT batch_no\nFROM batch\nWHERE supplier_id IN ('SUP-01');",
+   "error": null,
+   "repair_used": false,
+   "recall_hit": true,
+   "retrieval_recall_hit": true,
+   "answered": true,
+   "flagged": false,
+   "degraded": false,
+   "degrade_reason": "",
+   "silent_error": false,
+   "flag_reasons": [],
+   "mismatch": "",
+   "matched_step": null,
+   "unusable_match": false,
+   "route": "",
+   "route_signals": [],
+   "steps": [
+    {
+     "database": "erp_db",
+     "sql": "SELECT supplier_id\nFROM supplier\nWHERE category = '板材';",
+     "success": true,
+     "row_count": 1
+    },
+    {
+     "database": "wms_db",
+     "sql": "SELECT DISTINCT batch_no\nFROM batch\nWHERE supplier_id IN ('SUP-01');",
+     "success": true,
+     "row_count": 5
+    }
+   ],
+   "cost": {
+    "model_calls": 10,
+    "prompt_tokens": 19016,
+    "completion_tokens": 696,
+    "cache_read_tokens": 0,
+    "reasoning_tokens": 0,
+    "total_tokens": 19712,
+    "tokens_by_component": {
+     "keyword_extractor": 1837,
+     "embedding": 4,
+     "thinking": 15336,
+     "coder": 2535
+    },
+    "duration_s": 25.0,
+    "max_progress_gap_s": 11.378,
+    "max_progress_gap_after": "planning"
+   },
+   "route_cost": null
+  },
+  {
+   "id": "q114",
+   "category": "cross_db",
+   "query": "查询五金类供应商的入库批次号",
+   "correct": true,
+   "predicted_sql": "SELECT DISTINCT batch_no\nFROM batch\nWHERE supplier_id IN ('SUP-02');",
+   "error": null,
+   "repair_used": false,
+   "recall_hit": true,
+   "retrieval_recall_hit": true,
+   "answered": true,
+   "flagged": false,
+   "degraded": false,
+   "degrade_reason": "",
+   "silent_error": false,
+   "flag_reasons": [],
+   "mismatch": "",
+   "matched_step": null,
+   "unusable_match": false,
+   "route": "",
+   "route_signals": [],
+   "steps": [
+    {
+     "database": "erp_db",
+     "sql": "SELECT DISTINCT supplier_id\nFROM supplier\nWHERE category = '五金';",
+     "success": true,
+     "row_count": 1
+    },
+    {
+     "database": "wms_db",
+     "sql": "SELECT DISTINCT batch_no\nFROM batch\nWHERE supplier_id IN ('SUP-02');",
+     "success": true,
+     "row_count": 2
+    }
+   ],
+   "cost": {
+    "model_calls": 9,
+    "prompt_tokens": 19528,
+    "completion_tokens": 679,
+    "cache_read_tokens": 0,
+    "reasoning_tokens": 0,
+    "total_tokens": 20207,
+    "tokens_by_component": {
+     "keyword_extractor": 1837,
+     "thinking": 15847,
+     "coder": 2523
+    },
+    "duration_s": 24.059,
+    "max_progress_gap_s": 12.023,
+    "max_progress_gap_after": "planning"
+   },
+   "route_cost": null
+  },
+  {
+   "id": "q115",
+   "category": "cross_db",
+   "query": "查询准时率低于0.8的供应商的入库总量合计",
+   "correct": true,
+   "predicted_sql": "SELECT SUM(in_qty) AS total_in_qty\nFROM batch\nWHERE supplier_id IN ('SUP-03', 'SUP-05');",
+   "error": null,
+   "repair_used": false,
+   "recall_hit": true,
+   "retrieval_recall_hit": true,
+   "answered": true,
+   "flagged": false,
+   "degraded": false,
+   "degrade_reason": "",
+   "silent_error": false,
+   "flag_reasons": [],
+   "mismatch": "",
+   "matched_step": null,
+   "unusable_match": false,
+   "route": "",
+   "route_signals": [],
+   "steps": [
+    {
+     "database": "erp_db",
+     "sql": "SELECT \"supplier_id\"\nFROM \"supplier\"\nWHERE \"on_time_rate\" < 0.8;",
+     "success": true,
+     "row_count": 2
+    },
+    {
+     "database": "wms_db",
+     "sql": "SELECT SUM(in_qty) AS total_in_qty\nFROM batch\nWHERE supplier_id IN ('SUP-03', 'SUP-05');",
+     "success": true,
+     "row_count": 1
+    }
+   ],
+   "cost": {
+    "model_calls": 10,
+    "prompt_tokens": 17799,
+    "completion_tokens": 763,
+    "cache_read_tokens": 0,
+    "reasoning_tokens": 0,
+    "total_tokens": 18562,
+    "tokens_by_component": {
+     "keyword_extractor": 1856,
+     "embedding": 11,
+     "thinking": 14124,
+     "coder": 2571
+    },
+    "duration_s": 25.622,
+    "max_progress_gap_s": 11.253,
+    "max_progress_gap_after": "planning"
+   },
+   "route_cost": null
+  },
+  {
+   "id": "q116",
+   "category": "cross_db",
+   "query": "查询准时率低于0.9的供应商的入库总量合计",
+   "correct": true,
+   "predicted_sql": "SELECT SUM(in_qty) AS total_in_qty\nFROM batch\nWHERE supplier_id IN ('SUP-02', 'SUP-03', 'SUP-05');",
+   "error": null,
+   "repair_used": false,
+   "recall_hit": true,
+   "retrieval_recall_hit": true,
+   "answered": true,
+   "flagged": false,
+   "degraded": false,
+   "degrade_reason": "",
+   "silent_error": false,
+   "flag_reasons": [],
+   "mismatch": "",
+   "matched_step": null,
+   "unusable_match": false,
+   "route": "",
+   "route_signals": [],
+   "steps": [
+    {
+     "database": "erp_db",
+     "sql": "SELECT supplier_id\nFROM supplier\nWHERE on_time_rate < 0.9;",
+     "success": true,
+     "row_count": 3
+    },
+    {
+     "database": "wms_db",
+     "sql": "SELECT SUM(in_qty) AS total_in_qty\nFROM batch\nWHERE supplier_id IN ('SUP-02', 'SUP-03', 'SUP-05');",
+     "success": true,
+     "row_count": 1
+    }
+   ],
+   "cost": {
+    "model_calls": 9,
+    "prompt_tokens": 11764,
+    "completion_tokens": 521,
+    "cache_read_tokens": 0,
+    "reasoning_tokens": 0,
+    "total_tokens": 12285,
+    "tokens_by_component": {
+     "keyword_extractor": 1856,
+     "embedding": 7,
+     "thinking": 7831,
+     "coder": 2591
+    },
+    "duration_s": 20.135,
+    "max_progress_gap_s": 5.55,
+    "max_progress_gap_after": "planning"
+   },
+   "route_cost": null
+  },
+  {
+   "id": "q117",
+   "category": "cross_db",
+   "query": "查询已完工工单对应项目的合同额",
+   "correct": false,
+   "predicted_sql": "SELECT project_code, contract_amt\nFROM project\nWHERE project_code IN ('J24002', 'J24005', 'J24008');",
+   "error": null,
+   "repair_used": false,
+   "recall_hit": true,
+   "retrieval_recall_hit": true,
+   "answered": true,
+   "flagged": false,
+   "degraded": false,
+   "degrade_reason": "",
+   "silent_error": true,
+   "flag_reasons": [],
+   "mismatch": "wrong_values",
+   "matched_step": null,
+   "unusable_match": false,
+   "route": "",
+   "route_signals": [],
+   "steps": [
+    {
+     "database": "mes_db",
+     "sql": "SELECT DISTINCT \"job_no\"\nFROM \"work_order\"\nWHERE \"work_status\" = 'finished';",
+     "success": true,
+     "row_count": 3
+    },
+    {
+     "database": "pm_db",
+     "sql": "SELECT project_code, contract_amt\nFROM project\nWHERE project_code IN ('J24002', 'J24005', 'J24008');",
+     "success": true,
+     "row_count": 3
+    }
+   ],
+   "cost": {
+    "model_calls": 10,
+    "prompt_tokens": 19608,
+    "completion_tokens": 737,
+    "cache_read_tokens": 0,
+    "reasoning_tokens": 0,
+    "total_tokens": 20345,
+    "tokens_by_component": {
+     "keyword_extractor": 1841,
+     "embedding": 16,
+     "thinking": 15846,
+     "coder": 2642
+    },
+    "duration_s": 25.799,
+    "max_progress_gap_s": 11.631,
+    "max_progress_gap_after": "planning"
+   },
+   "route_cost": null
+  },
+  {
+   "id": "q118",
+   "category": "cross_db",
+   "query": "查询良率低于0.95的工单对应的客户名称",
+   "correct": true,
+   "predicted_sql": "SELECT DISTINCT customer_name\nFROM sales_order\nWHERE job_no IN ('J24001', 'J24003', 'J24008');",
+   "error": null,
+   "repair_used": false,
+   "recall_hit": true,
+   "retrieval_recall_hit": true,
+   "answered": true,
+   "flagged": false,
+   "degraded": false,
+   "degrade_reason": "",
+   "silent_error": false,
+   "flag_reasons": [],
+   "mismatch": "",
+   "matched_step": null,
+   "unusable_match": false,
+   "route": "",
+   "route_signals": [],
+   "steps": [
+    {
+     "database": "mes_db",
+     "sql": "SELECT DISTINCT wo.job_no\nFROM quality_check AS qc\nJOIN work_order AS wo ON qc.work_order_id = wo.work_order_id\nWHERE qc.yield_rate < 0.95;",
+     "success": true,
+     "row_count": 3
+    },
+    {
+     "database": "erp_db",
+     "sql": "SELECT DISTINCT customer_name\nFROM sales_order\nWHERE job_no IN ('J24001', 'J24003', 'J24008');",
+     "success": true,
+     "row_count": 3
+    }
+   ],
+   "cost": {
+    "model_calls": 10,
+    "prompt_tokens": 19066,
+    "completion_tokens": 850,
+    "cache_read_tokens": 0,
+    "reasoning_tokens": 0,
+    "total_tokens": 19916,
+    "tokens_by_component": {
+     "keyword_extractor": 1853,
+     "embedding": 8,
+     "thinking": 15309,
+     "coder": 2746
+    },
+    "duration_s": 26.647,
+    "max_progress_gap_s": 12.923,
+    "max_progress_gap_after": "planning"
+   },
+   "route_cost": null
+  },
+  {
+   "id": "q119",
+   "category": "cross_db",
+   "query": "查询采购总额超过100000的工程对应的项目名称",
+   "correct": true,
+   "predicted_sql": "SELECT DISTINCT project_name\nFROM project\nWHERE project_code IN ('J24001', 'J24002', 'J24003');",
+   "error": null,
+   "repair_used": false,
+   "recall_hit": true,
+   "retrieval_recall_hit": true,
+   "answered": true,
+   "flagged": false,
+   "degraded": false,
+   "degrade_reason": "",
+   "silent_error": false,
+   "flag_reasons": [],
+   "mismatch": "",
+   "matched_step": null,
+   "unusable_match": false,
+   "route": "",
+   "route_signals": [],
+   "steps": [
+    {
+     "database": "erp_db",
+     "sql": "SELECT \"job_no\"\nFROM purchase_order\nGROUP BY \"job_no\"\nHAVING SUM(\"po_amt\") > 100000;",
+     "success": true,
+     "row_count": 3
+    },
+    {
+     "database": "pm_db",
+     "sql": "SELECT DISTINCT project_name\nFROM project\nWHERE project_code IN ('J24001', 'J24002', 'J24003');",
+     "success": true,
+     "row_count": 3
+    }
+   ],
+   "cost": {
+    "model_calls": 10,
+    "prompt_tokens": 18288,
+    "completion_tokens": 720,
+    "cache_read_tokens": 6016,
+    "reasoning_tokens": 0,
+    "total_tokens": 19008,
+    "tokens_by_component": {
+     "keyword_extractor": 1838,
+     "embedding": 3,
+     "thinking": 14550,
+     "coder": 2617
+    },
+    "duration_s": 25.254,
+    "max_progress_gap_s": 11.377,
+    "max_progress_gap_after": "planning"
+   },
+   "route_cost": null
+  },
+  {
+   "id": "q120",
+   "category": "cross_db",
+   "query": "查询采购总额超过500000的工程对应的项目名称",
+   "correct": true,
+   "predicted_sql": "SELECT DISTINCT project_name\nFROM project\nWHERE project_code IN ('J24001', 'J24003');",
+   "error": null,
+   "repair_used": false,
+   "recall_hit": true,
+   "retrieval_recall_hit": true,
+   "answered": true,
+   "flagged": false,
+   "degraded": false,
+   "degrade_reason": "",
+   "silent_error": false,
+   "flag_reasons": [],
+   "mismatch": "",
+   "matched_step": null,
+   "unusable_match": false,
+   "route": "",
+   "route_signals": [],
+   "steps": [
+    {
+     "database": "erp_db",
+     "sql": "SELECT job_no\nFROM purchase_order\nGROUP BY job_no\nHAVING SUM(po_amt) > 500000;",
+     "success": true,
+     "row_count": 2
+    },
+    {
+     "database": "pm_db",
+     "sql": "SELECT DISTINCT project_name\nFROM project\nWHERE project_code IN ('J24001', 'J24003');",
+     "success": true,
+     "row_count": 2
+    }
+   ],
+   "cost": {
+    "model_calls": 10,
+    "prompt_tokens": 18323,
+    "completion_tokens": 740,
+    "cache_read_tokens": 0,
+    "reasoning_tokens": 0,
+    "total_tokens": 19063,
+    "tokens_by_component": {
+     "keyword_extractor": 1838,
+     "embedding": 8,
+     "thinking": 14624,
+     "coder": 2593
+    },
+    "duration_s": 24.637,
+    "max_progress_gap_s": 11.658,
+    "max_progress_gap_after": "planning"
+   },
+   "route_cost": null
+  },
+  {
+   "id": "q121",
+   "category": "cross_db",
+   "query": "查询已验收项目的订单金额",
+   "correct": true,
+   "predicted_sql": "SELECT job_no, order_no, order_amt\nFROM sales_order\nWHERE job_no IN ('J24002', 'J24005', 'J24008');",
+   "error": null,
+   "repair_used": false,
+   "recall_hit": true,
+   "retrieval_recall_hit": true,
+   "answered": true,
+   "flagged": false,
+   "degraded": false,
+   "degrade_reason": "",
+   "silent_error": false,
+   "flag_reasons": [],
+   "mismatch": "",
+   "matched_step": null,
+   "unusable_match": false,
+   "route": "",
+   "route_signals": [],
+   "steps": [
+    {
+     "database": "pm_db",
+     "sql": "SELECT DISTINCT project_code\nFROM acceptance\nWHERE accept_result IN ('passed', 'passed_with_defects');",
+     "success": true,
+     "row_count": 3
+    },
+    {
+     "database": "erp_db",
+     "sql": "SELECT job_no, order_no, order_amt\nFROM sales_order\nWHERE job_no IN ('J24002', 'J24005', 'J24008');",
+     "success": true,
+     "row_count": 3
+    }
+   ],
+   "cost": {
+    "model_calls": 9,
+    "prompt_tokens": 11928,
+    "completion_tokens": 501,
+    "cache_read_tokens": 0,
+    "reasoning_tokens": 0,
+    "total_tokens": 12429,
+    "tokens_by_component": {
+     "keyword_extractor": 1827,
+     "embedding": 7,
+     "thinking": 7939,
+     "coder": 2656
+    },
+    "duration_s": 18.017,
+    "max_progress_gap_s": 5.633,
+    "max_progress_gap_after": "planning"
+   },
+   "route_cost": null
+  },
+  {
+   "id": "q122",
+   "category": "cross_db",
+   "query": "查询一车间生产的工程的客户名称",
+   "correct": true,
+   "predicted_sql": "SELECT DISTINCT customer_name\nFROM sales_order\nWHERE job_no IN ('J24001', 'J24003', 'J24004', 'J24005', 'J24006', 'J24008');",
+   "error": null,
+   "repair_used": false,
+   "recall_hit": true,
+   "retrieval_recall_hit": true,
+   "answered": true,
+   "flagged": true,
+   "degraded": false,
+   "degrade_reason": "",
+   "silent_error": false,
+   "flag_reasons": [
+    "semantic_mismatch"
+   ],
+   "mismatch": "",
+   "matched_step": null,
+   "unusable_match": false,
+   "route": "",
+   "route_signals": [],
+   "steps": [
+    {
+     "database": "mes_db",
+     "sql": "SELECT DISTINCT job_no\nFROM work_order\nWHERE workshop = '一车间';",
+     "success": true,
+     "row_count": 6
+    },
+    {
+     "database": "erp_db",
+     "sql": "SELECT DISTINCT customer_name\nFROM sales_order\nWHERE job_no IN ('J24001', 'J24003', 'J24004', 'J24005', 'J24006', 'J24008');",
+     "success": true,
+     "row_count": 6
+    }
+   ],
+   "cost": {
+    "model_calls": 10,
+    "prompt_tokens": 17941,
+    "completion_tokens": 690,
+    "cache_read_tokens": 0,
+    "reasoning_tokens": 0,
+    "total_tokens": 18631,
+    "tokens_by_component": {
+     "keyword_extractor": 1829,
+     "embedding": 3,
+     "thinking": 14149,
+     "coder": 2650
+    },
+    "duration_s": 23.195,
+    "max_progress_gap_s": 10.375,
+    "max_progress_gap_after": "planning"
+   },
+   "route_cost": null
+  },
+  {
+   "id": "q123",
+   "category": "cross_db",
+   "query": "查询二车间生产的工程的客户名称",
+   "correct": true,
+   "predicted_sql": "SELECT DISTINCT customer_name\nFROM sales_order\nWHERE job_no IN ('J24001', 'J24002', 'J24003');",
+   "error": null,
+   "repair_used": false,
+   "recall_hit": true,
+   "retrieval_recall_hit": true,
+   "answered": true,
+   "flagged": false,
+   "degraded": false,
+   "degrade_reason": "",
+   "silent_error": false,
+   "flag_reasons": [],
+   "mismatch": "",
+   "matched_step": null,
+   "unusable_match": false,
+   "route": "",
+   "route_signals": [],
+   "steps": [
+    {
+     "database": "mes_db",
+     "sql": "SELECT DISTINCT job_no\nFROM work_order\nWHERE workshop = '二车间';",
+     "success": true,
+     "row_count": 3
+    },
+    {
+     "database": "erp_db",
+     "sql": "SELECT DISTINCT customer_name\nFROM sales_order\nWHERE job_no IN ('J24001', 'J24002', 'J24003');",
+     "success": true,
+     "row_count": 3
+    }
+   ],
+   "cost": {
+    "model_calls": 9,
+    "prompt_tokens": 11995,
+    "completion_tokens": 502,
+    "cache_read_tokens": 0,
+    "reasoning_tokens": 0,
+    "total_tokens": 12497,
+    "tokens_by_component": {
+     "keyword_extractor": 1836,
+     "embedding": 2,
+     "thinking": 8030,
+     "coder": 2629
+    },
+    "duration_s": 18.906,
+    "max_progress_gap_s": 5.78,
+    "max_progress_gap_after": "planning"
+   },
+   "route_cost": null
+  },
+  {
+   "id": "q124",
+   "category": "cross_db",
+   "query": "查询进行中项目的采购单数量",
+   "correct": true,
+   "predicted_sql": "SELECT COUNT(po_no) AS purchase_order_count\nFROM purchase_order\nWHERE job_no IN ('J24001', 'J24003', 'J24004', 'J24006', 'J24007');",
+   "error": null,
+   "repair_used": false,
+   "recall_hit": true,
+   "retrieval_recall_hit": true,
+   "answered": true,
+   "flagged": true,
+   "degraded": false,
+   "degrade_reason": "",
+   "silent_error": false,
+   "flag_reasons": [
+    "aggregation_unrequested"
+   ],
+   "mismatch": "",
+   "matched_step": null,
+   "unusable_match": false,
+   "route": "",
+   "route_signals": [],
+   "steps": [
+    {
+     "database": "pm_db",
+     "sql": "SELECT project_code\nFROM project\nWHERE project_status = 'active';",
+     "success": true,
+     "row_count": 5
+    },
+    {
+     "database": "erp_db",
+     "sql": "SELECT COUNT(po_no) AS purchase_order_count\nFROM purchase_order\nWHERE job_no IN ('J24001', 'J24003', 'J24004', 'J24006', 'J24007');",
+     "success": true,
+     "row_count": 1
+    }
+   ],
+   "cost": {
+    "model_calls": 9,
+    "prompt_tokens": 12098,
+    "completion_tokens": 521,
+    "cache_read_tokens": 0,
+    "reasoning_tokens": 0,
+    "total_tokens": 12619,
+    "tokens_by_component": {
+     "keyword_extractor": 1836,
+     "embedding": 4,
+     "thinking": 8143,
+     "coder": 2636
+    },
+    "duration_s": 20.558,
+    "max_progress_gap_s": 6.491,
+    "max_progress_gap_after": "planning"
+   },
+   "route_cost": null
+  },
+  {
+   "id": "q125",
+   "category": "cross_db",
+   "query": "查询变更金额大于50000的项目的生产车间",
+   "correct": true,
+   "predicted_sql": "SELECT DISTINCT workshop\nFROM work_order\nWHERE job_no IN ('J24001', 'J24003');",
+   "error": null,
+   "repair_used": false,
+   "recall_hit": true,
+   "retrieval_recall_hit": true,
+   "answered": true,
+   "flagged": true,
+   "degraded": false,
+   "degrade_reason": "",
+   "silent_error": false,
+   "flag_reasons": [
+    "semantic_mismatch"
+   ],
+   "mismatch": "",
+   "matched_step": null,
+   "unusable_match": false,
+   "route": "",
+   "route_signals": [],
+   "steps": [
+    {
+     "database": "pm_db",
+     "sql": "SELECT DISTINCT project_code\nFROM change_order\nWHERE change_amt > 50000;",
+     "success": true,
+     "row_count": 2
+    },
+    {
+     "database": "mes_db",
+     "sql": "SELECT DISTINCT workshop\nFROM work_order\nWHERE job_no IN ('J24001', 'J24003');",
+     "success": true,
+     "row_count": 2
+    }
+   ],
+   "cost": {
+    "model_calls": 9,
+    "prompt_tokens": 11858,
+    "completion_tokens": 499,
+    "cache_read_tokens": 0,
+    "reasoning_tokens": 0,
+    "total_tokens": 12357,
+    "tokens_by_component": {
+     "keyword_extractor": 1839,
+     "embedding": 9,
+     "thinking": 7863,
+     "coder": 2646
+    },
+    "duration_s": 19.208,
+    "max_progress_gap_s": 5.716,
+    "max_progress_gap_after": "planning"
+   },
+   "route_cost": null
+  },
+  {
+   "id": "q129",
+   "category": "time_range",
+   "query": "统计2024-01-01到2024-03-31期间的采购总金额",
+   "correct": true,
+   "predicted_sql": "SELECT SUM(po_amt) AS total_po_amt\nFROM purchase_order\nWHERE DATE(po_date) BETWEEN '2024-01-01' AND '2024-03-31';",
+   "error": null,
+   "repair_used": false,
+   "recall_hit": true,
+   "retrieval_recall_hit": true,
+   "answered": true,
+   "flagged": false,
+   "degraded": false,
+   "degrade_reason": "",
+   "silent_error": false,
+   "flag_reasons": [],
+   "mismatch": "",
+   "matched_step": null,
+   "unusable_match": false,
+   "route": "",
+   "route_signals": [],
+   "steps": [
+    {
+     "database": "erp_db",
+     "sql": "SELECT SUM(po_amt) AS total_po_amt\nFROM purchase_order\nWHERE DATE(po_date) BETWEEN '2024-01-01' AND '2024-03-31';",
+     "success": true,
+     "row_count": 1
+    }
+   ],
+   "cost": {
+    "model_calls": 6,
+    "prompt_tokens": 10083,
+    "completion_tokens": 342,
+    "cache_read_tokens": 0,
+    "reasoning_tokens": 0,
+    "total_tokens": 10425,
+    "tokens_by_component": {
+     "keyword_extractor": 1848,
+     "embedding": 26,
+     "thinking": 7305,
+     "coder": 1246
+    },
+    "duration_s": 12.39,
+    "max_progress_gap_s": 4.389,
+    "max_progress_gap_after": "validation"
+   },
+   "route_cost": null
+  },
+  {
+   "id": "q134",
+   "category": "time_range",
+   "query": "查询2024-04-01之后开工的项目名称",
+   "correct": true,
+   "predicted_sql": "SELECT DISTINCT project_name\nFROM project\nWHERE DATE(start_date) > '2024-04-01';",
+   "error": null,
+   "repair_used": false,
+   "recall_hit": true,
+   "retrieval_recall_hit": true,
+   "answered": true,
+   "flagged": false,
+   "degraded": false,
+   "degrade_reason": "",
+   "silent_error": false,
+   "flag_reasons": [],
+   "mismatch": "",
+   "matched_step": null,
+   "unusable_match": false,
+   "route": "",
+   "route_signals": [],
+   "steps": [
+    {
+     "database": "pm_db",
+     "sql": "SELECT DISTINCT project_name\nFROM project\nWHERE DATE(start_date) > '2024-04-01';",
+     "success": true,
+     "row_count": 2
+    }
+   ],
+   "cost": {
+    "model_calls": 6,
+    "prompt_tokens": 9886,
+    "completion_tokens": 255,
+    "cache_read_tokens": 0,
+    "reasoning_tokens": 0,
+    "total_tokens": 10141,
+    "tokens_by_component": {
+     "keyword_extractor": 1835,
+     "embedding": 18,
+     "thinking": 7095,
+     "coder": 1193
+    },
+    "duration_s": 11.306,
+    "max_progress_gap_s": 3.787,
+    "max_progress_gap_after": "validation"
+   },
+   "route_cost": null
+  },
+  {
+   "id": "q137",
+   "category": "time_range",
+   "query": "查询2024-03-01之后验收的项目编号",
+   "correct": true,
+   "predicted_sql": "SELECT DISTINCT project_code\nFROM acceptance\nWHERE DATE(accept_date) > '2024-03-01';",
+   "error": null,
+   "repair_used": false,
+   "recall_hit": true,
+   "retrieval_recall_hit": true,
+   "answered": true,
+   "flagged": false,
+   "degraded": false,
+   "degrade_reason": "",
+   "silent_error": false,
+   "flag_reasons": [],
+   "mismatch": "",
+   "matched_step": null,
+   "unusable_match": false,
+   "route": "",
+   "route_signals": [],
+   "steps": [
+    {
+     "database": "pm_db",
+     "sql": "SELECT DISTINCT project_code\nFROM acceptance\nWHERE DATE(accept_date) > '2024-03-01';",
+     "success": true,
+     "row_count": 3
+    }
+   ],
+   "cost": {
+    "model_calls": 6,
+    "prompt_tokens": 9676,
+    "completion_tokens": 260,
+    "cache_read_tokens": 0,
+    "reasoning_tokens": 0,
+    "total_tokens": 9936,
+    "tokens_by_component": {
+     "keyword_extractor": 1835,
+     "embedding": 15,
+     "thinking": 6906,
+     "coder": 1180
+    },
+    "duration_s": 10.691,
+    "max_progress_gap_s": 3.666,
+    "max_progress_gap_after": "validation"
+   },
+   "route_cost": null
+  },
+  {
+   "id": "q138",
+   "category": "time_range",
+   "query": "查询2024-05-01之后验收的项目编号",
+   "correct": true,
+   "predicted_sql": "SELECT DISTINCT project_code\nFROM acceptance\nWHERE DATE(accept_date) > '2024-05-01';",
+   "error": null,
+   "repair_used": false,
+   "recall_hit": true,
+   "retrieval_recall_hit": true,
+   "answered": true,
+   "flagged": false,
+   "degraded": false,
+   "degrade_reason": "",
+   "silent_error": false,
+   "flag_reasons": [],
+   "mismatch": "",
+   "matched_step": null,
+   "unusable_match": false,
+   "route": "",
+   "route_signals": [],
+   "steps": [
+    {
+     "database": "pm_db",
+     "sql": "SELECT DISTINCT project_code\nFROM acceptance\nWHERE DATE(accept_date) > '2024-05-01';",
+     "success": true,
+     "row_count": 1
+    }
+   ],
+   "cost": {
+    "model_calls": 6,
+    "prompt_tokens": 9571,
+    "completion_tokens": 264,
+    "cache_read_tokens": 0,
+    "reasoning_tokens": 0,
+    "total_tokens": 9835,
+    "tokens_by_component": {
+     "keyword_extractor": 1835,
+     "embedding": 12,
+     "thinking": 6815,
+     "coder": 1173
+    },
+    "duration_s": 11.527,
+    "max_progress_gap_s": 3.876,
+    "max_progress_gap_after": "validation"
+   },
+   "route_cost": null
+  },
+  {
+   "id": "q139",
+   "category": "time_range",
+   "query": "查询2024-03-01之后排产的工单号",
+   "correct": true,
+   "predicted_sql": "SELECT work_order_id\nFROM work_order\nWHERE DATE(schedule_date) > '2024-03-01';",
+   "error": null,
+   "repair_used": false,
+   "recall_hit": true,
+   "retrieval_recall_hit": true,
+   "answered": true,
+   "flagged": false,
+   "degraded": false,
+   "degrade_reason": "",
+   "silent_error": false,
+   "flag_reasons": [],
+   "mismatch": "",
+   "matched_step": null,
+   "unusable_match": false,
+   "route": "",
+   "route_signals": [],
+   "steps": [
+    {
+     "database": "mes_db",
+     "sql": "SELECT work_order_id\nFROM work_order\nWHERE DATE(schedule_date) > '2024-03-01';",
+     "success": true,
+     "row_count": 7
+    }
+   ],
+   "cost": {
+    "model_calls": 6,
+    "prompt_tokens": 9986,
+    "completion_tokens": 288,
+    "cache_read_tokens": 0,
+    "reasoning_tokens": 0,
+    "total_tokens": 10274,
+    "tokens_by_component": {
+     "keyword_extractor": 1838,
+     "embedding": 7,
+     "thinking": 7243,
+     "coder": 1186
+    },
+    "duration_s": 11.877,
+    "max_progress_gap_s": 3.911,
+    "max_progress_gap_after": "validation"
+   },
+   "route_cost": null
+  },
+  {
+   "id": "q140",
+   "category": "time_range",
+   "query": "查询2024-04-01之后排产的工单号",
+   "correct": true,
+   "predicted_sql": "SELECT work_order_id\nFROM work_order\nWHERE DATE(schedule_date) > '2024-04-01';",
+   "error": null,
+   "repair_used": false,
+   "recall_hit": true,
+   "retrieval_recall_hit": true,
+   "answered": true,
+   "flagged": false,
+   "degraded": false,
+   "degrade_reason": "",
+   "silent_error": false,
+   "flag_reasons": [],
+   "mismatch": "",
+   "matched_step": null,
+   "unusable_match": false,
+   "route": "",
+   "route_signals": [],
+   "steps": [
+    {
+     "database": "mes_db",
+     "sql": "SELECT work_order_id\nFROM work_order\nWHERE DATE(schedule_date) > '2024-04-01';",
+     "success": true,
+     "row_count": 4
+    }
+   ],
+   "cost": {
+    "model_calls": 5,
+    "prompt_tokens": 9596,
+    "completion_tokens": 268,
+    "cache_read_tokens": 0,
+    "reasoning_tokens": 0,
+    "total_tokens": 9864,
+    "tokens_by_component": {
+     "keyword_extractor": 1838,
+     "thinking": 6856,
+     "coder": 1170
+    },
+    "duration_s": 10.614,
+    "max_progress_gap_s": 4.088,
+    "max_progress_gap_after": "validation"
+   },
+   "route_cost": null
+  },
+  {
+   "id": "q142",
+   "category": "time_range",
+   "query": "查询2024-03-15之后完工的工单号",
+   "correct": true,
+   "predicted_sql": "SELECT work_order_id\nFROM work_order\nWHERE DATE(finish_date) > '2024-03-15';",
+   "error": null,
+   "repair_used": false,
+   "recall_hit": true,
+   "retrieval_recall_hit": true,
+   "answered": true,
+   "flagged": false,
+   "degraded": false,
+   "degrade_reason": "",
+   "silent_error": false,
+   "flag_reasons": [],
+   "mismatch": "",
+   "matched_step": null,
+   "unusable_match": false,
+   "route": "",
+   "route_signals": [],
+   "steps": [
+    {
+     "database": "mes_db",
+     "sql": "SELECT work_order_id\nFROM work_order\nWHERE DATE(finish_date) > '2024-03-15';",
+     "success": true,
+     "row_count": 2
+    }
+   ],
+   "cost": {
+    "model_calls": 6,
+    "prompt_tokens": 10194,
+    "completion_tokens": 280,
+    "cache_read_tokens": 0,
+    "reasoning_tokens": 0,
+    "total_tokens": 10474,
+    "tokens_by_component": {
+     "keyword_extractor": 1838,
+     "embedding": 12,
+     "thinking": 7434,
+     "coder": 1190
+    },
+    "duration_s": 11.59,
+    "max_progress_gap_s": 3.689,
+    "max_progress_gap_after": "validation"
+   },
+   "route_cost": null
+  },
+  {
+   "id": "q147",
+   "category": "time_range",
+   "query": "查询2024-04-01之后入库的批次号",
+   "correct": true,
+   "predicted_sql": "SELECT batch_no\nFROM batch\nWHERE DATE(in_date) > '2024-04-01';",
+   "error": null,
+   "repair_used": false,
+   "recall_hit": true,
+   "retrieval_recall_hit": true,
+   "answered": true,
+   "flagged": false,
+   "degraded": false,
+   "degrade_reason": "",
+   "silent_error": false,
+   "flag_reasons": [],
+   "mismatch": "",
+   "matched_step": null,
+   "unusable_match": false,
+   "route": "",
+   "route_signals": [],
+   "steps": [
+    {
+     "database": "wms_db",
+     "sql": "SELECT batch_no\nFROM batch\nWHERE DATE(in_date) > '2024-04-01';",
+     "success": true,
+     "row_count": 2
+    }
+   ],
+   "cost": {
+    "model_calls": 6,
+    "prompt_tokens": 10489,
+    "completion_tokens": 275,
+    "cache_read_tokens": 0,
+    "reasoning_tokens": 0,
+    "total_tokens": 10764,
+    "tokens_by_component": {
+     "keyword_extractor": 1836,
+     "embedding": 16,
+     "thinking": 7709,
+     "coder": 1203
+    },
+    "duration_s": 11.248,
+    "max_progress_gap_s": 4.006,
+    "max_progress_gap_after": "validation"
+   },
+   "route_cost": null
+  },
+  {
+   "id": "q148",
+   "category": "time_range",
+   "query": "统计2024-01-01到2024-02-28期间的入库总量",
+   "correct": true,
+   "predicted_sql": "SELECT SUM(in_qty) AS total_in_qty\nFROM batch\nWHERE DATE(in_date) BETWEEN '2024-01-01' AND '2024-02-28';",
+   "error": null,
+   "repair_used": false,
+   "recall_hit": true,
+   "retrieval_recall_hit": true,
+   "answered": true,
+   "flagged": false,
+   "degraded": false,
+   "degrade_reason": "",
+   "silent_error": false,
+   "flag_reasons": [],
+   "mismatch": "",
+   "matched_step": null,
+   "unusable_match": false,
+   "route": "",
+   "route_signals": [],
+   "steps": [
+    {
+     "database": "wms_db",
+     "sql": "SELECT SUM(in_qty) AS total_in_qty\nFROM batch\nWHERE DATE(in_date) BETWEEN '2024-01-01' AND '2024-02-28';",
+     "success": true,
+     "row_count": 1
+    }
+   ],
+   "cost": {
+    "model_calls": 6,
+    "prompt_tokens": 10717,
+    "completion_tokens": 332,
+    "cache_read_tokens": 0,
+    "reasoning_tokens": 0,
+    "total_tokens": 11049,
+    "tokens_by_component": {
+     "keyword_extractor": 1848,
+     "embedding": 23,
+     "thinking": 7950,
+     "coder": 1228
+    },
+    "duration_s": 13.505,
+    "max_progress_gap_s": 5.26,
+    "max_progress_gap_after": "validation"
+   },
+   "route_cost": null
+  },
+  {
+   "id": "q149",
+   "category": "time_range",
+   "query": "统计2024-03-01到2024-04-30期间的入库总量",
+   "correct": true,
+   "predicted_sql": "SELECT SUM(\"in_qty\") AS total_in_qty\nFROM \"batch\"\nWHERE DATE(\"in_date\") BETWEEN '2024-03-01' AND '2024-04-30';",
+   "error": null,
+   "repair_used": false,
+   "recall_hit": true,
+   "retrieval_recall_hit": true,
+   "answered": true,
+   "flagged": false,
+   "degraded": false,
+   "degrade_reason": "",
+   "silent_error": false,
+   "flag_reasons": [],
+   "mismatch": "",
+   "matched_step": null,
+   "unusable_match": false,
+   "route": "",
+   "route_signals": [],
+   "steps": [
+    {
+     "database": "wms_db",
+     "sql": "SELECT SUM(\"in_qty\") AS total_in_qty\nFROM \"batch\"\nWHERE DATE(\"in_date\") BETWEEN '2024-03-01' AND '2024-04-30';",
+     "success": true,
+     "row_count": 1
+    }
+   ],
+   "cost": {
+    "model_calls": 6,
+    "prompt_tokens": 10536,
+    "completion_tokens": 340,
+    "cache_read_tokens": 0,
+    "reasoning_tokens": 0,
+    "total_tokens": 10876,
+    "tokens_by_component": {
+     "keyword_extractor": 1847,
+     "embedding": 22,
+     "thinking": 7776,
+     "coder": 1231
+    },
+    "duration_s": 12.98,
+    "max_progress_gap_s": 4.993,
+    "max_progress_gap_after": "validation"
+   },
+   "route_cost": null
+  }
+ ],
+ "gate_values": {
+  "single_db": 1.0,
+  "cross_db": 0.92,
+  "column_recall": 1.0,
+  "avg_column_ratio": 0.404031007751938,
+  "silent_error_rate": 0.02666666666666667,
+  "false_alarm_rate": 0.0958904109589041,
+  "recall_gap": 0.0
+ },
+ "ab_batch": {
+  "index": 0,
+  "suite": "gate",
+  "mode": "pipeline",
+  "round": 1,
+  "label": "批 01/16 gate-pipeline-r1"
+ }
+}
