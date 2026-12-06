@@ -1,0 +1,1423 @@
+{
+ "mode": "pipeline",
+ "incomplete": false,
+ "planned_total": 25,
+ "abort_reason": "",
+ "abort_detail": [],
+ "total": 25,
+ "correct": 16,
+ "accuracy": 0.64,
+ "column_recall": 0.96,
+ "retrieval_recall": 0.96,
+ "recall_gap": 0.0,
+ "silent_error_rate": 0.08,
+ "false_alarm_rate": 0.375,
+ "avg_retrieved_columns": 37.0,
+ "avg_column_ratio": 0.0,
+ "grouped_accuracy": {
+  "hard": 0.64
+ },
+ "category_accuracy": {
+  "hard_join_fanout": 1.0,
+  "hard_large_intermediate": 0.0,
+  "hard_look_first": 1.0,
+  "hard_three_db_chain": 0.6,
+  "hard_value_spelling": 0.6
+ },
+ "cost": {
+  "items": 25,
+  "model_calls": {
+   "median": 6,
+   "p95": 12,
+   "mean": 8.12,
+   "max": 12
+  },
+  "duration_s": {
+   "median": 14.53,
+   "p95": 48.151,
+   "mean": 21.927,
+   "max": 61.538
+  },
+  "max_progress_gap_s": {
+   "median": 5.005,
+   "p95": 21.905,
+   "mean": 7.918,
+   "max": 32.642
+  },
+  "tokens": {
+   "prompt_tokens": {
+    "mean": 12187.2,
+    "sum": 304679
+   },
+   "completion_tokens": {
+    "mean": 536.5,
+    "sum": 13412
+   },
+   "cache_read_tokens": {
+    "mean": 0.0,
+    "sum": 0
+   },
+   "reasoning_tokens": {
+    "mean": 10.1,
+    "sum": 253
+   },
+   "total_tokens": {
+    "mean": 12723.6,
+    "sum": 318091
+   }
+  }
+ },
+ "items": [
+  {
+   "id": "hard01",
+   "category": "hard_value_spelling",
+   "query": "客户万科那张销售订单的金额是多少？",
+   "correct": true,
+   "predicted_sql": "SELECT order_no, order_amt\nFROM sales_order\nWHERE customer_name LIKE '%万科%';",
+   "error": null,
+   "repair_used": false,
+   "recall_hit": true,
+   "retrieval_recall_hit": true,
+   "answered": true,
+   "flagged": true,
+   "degraded": false,
+   "degrade_reason": "",
+   "silent_error": false,
+   "flag_reasons": [
+    "semantic_mismatch"
+   ],
+   "mismatch": "",
+   "matched_step": null,
+   "unusable_match": false,
+   "route": "",
+   "route_signals": [],
+   "steps": [
+    {
+     "database": "erp_db",
+     "sql": "SELECT order_no, order_amt\nFROM sales_order\nWHERE customer_name LIKE '%万科%';",
+     "success": true,
+     "row_count": 1
+    }
+   ],
+   "cost": {
+    "model_calls": 6,
+    "prompt_tokens": 9956,
+    "completion_tokens": 274,
+    "cache_read_tokens": 0,
+    "reasoning_tokens": 0,
+    "total_tokens": 10230,
+    "tokens_by_component": {
+     "keyword_extractor": 1830,
+     "embedding": 22,
+     "thinking": 7153,
+     "coder": 1225
+    },
+    "duration_s": 11.568,
+    "max_progress_gap_s": 3.691,
+    "max_progress_gap_after": "validation"
+   },
+   "route_cost": null,
+   "case_file": "benchmark/hard_cases.json"
+  },
+  {
+   "id": "hard02",
+   "category": "hard_value_spelling",
+   "query": "我们向广辉下过的采购单是哪一张？给采购单号。",
+   "correct": false,
+   "predicted_sql": "SELECT purchase_order.po_no\nFROM supplier\nJOIN purchase_order ON purchase_order.supplier_id = supplier.supplier_id\nWHERE supplier.supplier_name = '广辉';",
+   "error": null,
+   "repair_used": false,
+   "recall_hit": true,
+   "retrieval_recall_hit": true,
+   "answered": true,
+   "flagged": false,
+   "degraded": false,
+   "degrade_reason": "",
+   "silent_error": true,
+   "flag_reasons": [],
+   "mismatch": "empty",
+   "matched_step": null,
+   "unusable_match": false,
+   "route": "",
+   "route_signals": [],
+   "steps": [
+    {
+     "database": "erp_db",
+     "sql": "SELECT purchase_order.po_no\nFROM supplier\nJOIN purchase_order ON purchase_order.supplier_id = supplier.supplier_id\nWHERE supplier.supplier_name = '广辉';",
+     "success": true,
+     "row_count": 0
+    }
+   ],
+   "cost": {
+    "model_calls": 6,
+    "prompt_tokens": 9701,
+    "completion_tokens": 297,
+    "cache_read_tokens": 0,
+    "reasoning_tokens": 0,
+    "total_tokens": 9998,
+    "tokens_by_component": {
+     "keyword_extractor": 1842,
+     "embedding": 24,
+     "thinking": 6877,
+     "coder": 1255
+    },
+    "duration_s": 11.672,
+    "max_progress_gap_s": 3.793,
+    "max_progress_gap_after": "planning"
+   },
+   "route_cost": null,
+   "case_file": "benchmark/hard_cases.json"
+  },
+  {
+   "id": "hard03",
+   "category": "hard_value_spelling",
+   "query": "滑轨现在的在库数量是多少？",
+   "correct": true,
+   "predicted_sql": "SELECT m.material_name, s.on_hand_qty\nFROM material AS m\nJOIN stock_snapshot AS s ON s.material_code = m.material_code\nWHERE m.material_name LIKE '%滑轨%'\n  AND s.snapshot_date = (\n    SELECT MAX(ss.snapshot_date)\n    FROM stock_snapshot AS ss\n    WHERE ss.material_code = m.material_code\n  );",
+   "error": null,
+   "repair_used": false,
+   "recall_hit": true,
+   "retrieval_recall_hit": true,
+   "answered": true,
+   "flagged": true,
+   "degraded": false,
+   "degrade_reason": "",
+   "silent_error": false,
+   "flag_reasons": [
+    "semantic_mismatch"
+   ],
+   "mismatch": "",
+   "matched_step": null,
+   "unusable_match": false,
+   "route": "",
+   "route_signals": [],
+   "steps": [
+    {
+     "database": "wms_db",
+     "sql": "SELECT m.material_name, s.on_hand_qty\nFROM material AS m\nJOIN stock_snapshot AS s ON s.material_code = m.material_code\nWHERE m.material_name LIKE '%滑轨%'\n  AND s.snapshot_date = (\n    SELECT MAX(ss.snapshot_date)\n    FROM stock_snapshot AS ss\n    WHERE ss.material_code = m.material_code\n  );",
+     "success": true,
+     "row_count": 1
+    }
+   ],
+   "cost": {
+    "model_calls": 6,
+    "prompt_tokens": 9740,
+    "completion_tokens": 380,
+    "cache_read_tokens": 0,
+    "reasoning_tokens": 0,
+    "total_tokens": 10120,
+    "tokens_by_component": {
+     "keyword_extractor": 1827,
+     "embedding": 16,
+     "thinking": 6926,
+     "coder": 1351
+    },
+    "duration_s": 13.119,
+    "max_progress_gap_s": 4.591,
+    "max_progress_gap_after": "planning"
+   },
+   "route_cost": null,
+   "case_file": "benchmark/hard_cases.json"
+  },
+  {
+   "id": "hard04",
+   "category": "hard_value_spelling",
+   "query": "「深化图」那个节点延期了的项目有哪些？给项目名称。",
+   "correct": true,
+   "predicted_sql": "SELECT DISTINCT p.project_name\nFROM milestone AS m\nJOIN project AS p ON m.project_code = p.project_code\nWHERE m.milestone_name = '深化图纸确认'\n  AND m.ms_status = 'delayed';",
+   "error": null,
+   "repair_used": false,
+   "recall_hit": true,
+   "retrieval_recall_hit": true,
+   "answered": true,
+   "flagged": false,
+   "degraded": false,
+   "degrade_reason": "",
+   "silent_error": false,
+   "flag_reasons": [],
+   "mismatch": "",
+   "matched_step": null,
+   "unusable_match": false,
+   "route": "",
+   "route_signals": [],
+   "steps": [
+    {
+     "database": "pm_db",
+     "sql": "SELECT DISTINCT p.project_name\nFROM milestone AS m\nJOIN project AS p ON m.project_code = p.project_code\nWHERE m.milestone_name = '深化图纸确认'\n  AND m.ms_status = 'delayed';",
+     "success": true,
+     "row_count": 2
+    }
+   ],
+   "cost": {
+    "model_calls": 6,
+    "prompt_tokens": 10035,
+    "completion_tokens": 356,
+    "cache_read_tokens": 0,
+    "reasoning_tokens": 0,
+    "total_tokens": 10391,
+    "tokens_by_component": {
+     "keyword_extractor": 1839,
+     "embedding": 21,
+     "thinking": 7160,
+     "coder": 1371
+    },
+    "duration_s": 14.243,
+    "max_progress_gap_s": 5.005,
+    "max_progress_gap_after": "planning"
+   },
+   "route_cost": null,
+   "case_file": "benchmark/hard_cases.json"
+  },
+  {
+   "id": "hard05",
+   "category": "hard_value_spelling",
+   "query": "张师傅一共报了多少工时？",
+   "correct": false,
+   "predicted_sql": "SELECT SUM(hours) AS total_reported_hours\nFROM labor_hour\nWHERE worker_name = 'confirmed_worker_name';",
+   "error": null,
+   "repair_used": true,
+   "recall_hit": true,
+   "retrieval_recall_hit": true,
+   "answered": true,
+   "flagged": true,
+   "degraded": false,
+   "degrade_reason": "",
+   "silent_error": false,
+   "flag_reasons": [
+    "semantic_mismatch"
+   ],
+   "mismatch": "wrong_values",
+   "matched_step": null,
+   "unusable_match": false,
+   "route": "",
+   "route_signals": [],
+   "steps": [
+    {
+     "database": "mes_db",
+     "sql": "SELECT SUM(hours) AS total_reported_hours\nFROM labor_hour\nWHERE worker_name = 'confirmed_worker_name';",
+     "success": true,
+     "row_count": 1
+    }
+   ],
+   "cost": {
+    "model_calls": 7,
+    "prompt_tokens": 10056,
+    "completion_tokens": 379,
+    "cache_read_tokens": 0,
+    "reasoning_tokens": 35,
+    "total_tokens": 10435,
+    "tokens_by_component": {
+     "keyword_extractor": 1838,
+     "embedding": 28,
+     "thinking": 6956,
+     "coder": 1613
+    },
+    "duration_s": 17.878,
+    "max_progress_gap_s": 5.871,
+    "max_progress_gap_after": "repair"
+   },
+   "route_cost": null,
+   "case_file": "benchmark/hard_cases.json"
+  },
+  {
+   "id": "hard06",
+   "category": "hard_join_fanout",
+   "query": "有变更单的项目，合同金额合计是多少？",
+   "correct": true,
+   "predicted_sql": "SELECT SUM(p.contract_amt) AS total_contract_amt\nFROM project AS p\nJOIN (\n    SELECT DISTINCT project_code\n    FROM change_order\n) AS c ON p.project_code = c.project_code;",
+   "error": null,
+   "repair_used": false,
+   "recall_hit": true,
+   "retrieval_recall_hit": true,
+   "answered": true,
+   "flagged": false,
+   "degraded": false,
+   "degrade_reason": "",
+   "silent_error": false,
+   "flag_reasons": [],
+   "mismatch": "",
+   "matched_step": null,
+   "unusable_match": false,
+   "route": "",
+   "route_signals": [],
+   "steps": [
+    {
+     "database": "pm_db",
+     "sql": "SELECT SUM(p.contract_amt) AS total_contract_amt\nFROM project AS p\nJOIN (\n    SELECT DISTINCT project_code\n    FROM change_order\n) AS c ON p.project_code = c.project_code;",
+     "success": true,
+     "row_count": 1
+    }
+   ],
+   "cost": {
+    "model_calls": 6,
+    "prompt_tokens": 9933,
+    "completion_tokens": 345,
+    "cache_read_tokens": 0,
+    "reasoning_tokens": 0,
+    "total_tokens": 10278,
+    "tokens_by_component": {
+     "keyword_extractor": 1843,
+     "embedding": 35,
+     "thinking": 7092,
+     "coder": 1308
+    },
+    "duration_s": 12.479,
+    "max_progress_gap_s": 4.29,
+    "max_progress_gap_after": "validation"
+   },
+   "route_cost": null,
+   "case_file": "benchmark/hard_cases.json"
+  },
+  {
+   "id": "hard07",
+   "category": "hard_join_fanout",
+   "query": "下过采购单的工程，销售订单金额合计是多少？",
+   "correct": true,
+   "predicted_sql": "SELECT SUM(order_amt) AS total_order_amt\nFROM sales_order\nWHERE job_no IN (\n    SELECT DISTINCT job_no\n    FROM purchase_order\n);",
+   "error": null,
+   "repair_used": false,
+   "recall_hit": true,
+   "retrieval_recall_hit": true,
+   "answered": true,
+   "flagged": false,
+   "degraded": false,
+   "degrade_reason": "",
+   "silent_error": false,
+   "flag_reasons": [],
+   "mismatch": "",
+   "matched_step": null,
+   "unusable_match": false,
+   "route": "",
+   "route_signals": [],
+   "steps": [
+    {
+     "database": "erp_db",
+     "sql": "SELECT SUM(order_amt) AS total_order_amt\nFROM sales_order\nWHERE job_no IN (\n    SELECT DISTINCT job_no\n    FROM purchase_order\n);",
+     "success": true,
+     "row_count": 1
+    }
+   ],
+   "cost": {
+    "model_calls": 6,
+    "prompt_tokens": 9932,
+    "completion_tokens": 334,
+    "cache_read_tokens": 0,
+    "reasoning_tokens": 0,
+    "total_tokens": 10266,
+    "tokens_by_component": {
+     "keyword_extractor": 1841,
+     "embedding": 15,
+     "thinking": 7081,
+     "coder": 1329
+    },
+    "duration_s": 12.203,
+    "max_progress_gap_s": 4.397,
+    "max_progress_gap_after": "planning"
+   },
+   "route_cost": null,
+   "case_file": "benchmark/hard_cases.json"
+  },
+  {
+   "id": "hard08",
+   "category": "hard_join_fanout",
+   "query": "有报工记录的工单，按车间汇总计划数量。",
+   "correct": true,
+   "predicted_sql": "SELECT w.workshop, SUM(w.plan_qty) AS total_plan_qty\nFROM (\n    SELECT DISTINCT work_order_id\n    FROM labor_hour\n) AS l\nJOIN work_order AS w ON l.work_order_id = w.work_order_id\nGROUP BY w.workshop;",
+   "error": null,
+   "repair_used": false,
+   "recall_hit": true,
+   "retrieval_recall_hit": true,
+   "answered": true,
+   "flagged": false,
+   "degraded": false,
+   "degrade_reason": "",
+   "silent_error": false,
+   "flag_reasons": [],
+   "mismatch": "",
+   "matched_step": null,
+   "unusable_match": false,
+   "route": "",
+   "route_signals": [],
+   "steps": [
+    {
+     "database": "mes_db",
+     "sql": "SELECT w.workshop, SUM(w.plan_qty) AS total_plan_qty\nFROM (\n    SELECT DISTINCT work_order_id\n    FROM labor_hour\n) AS l\nJOIN work_order AS w ON l.work_order_id = w.work_order_id\nGROUP BY w.workshop;",
+     "success": true,
+     "row_count": 2
+    }
+   ],
+   "cost": {
+    "model_calls": 6,
+    "prompt_tokens": 9652,
+    "completion_tokens": 398,
+    "cache_read_tokens": 0,
+    "reasoning_tokens": 0,
+    "total_tokens": 10050,
+    "tokens_by_component": {
+     "keyword_extractor": 1857,
+     "embedding": 33,
+     "thinking": 6829,
+     "coder": 1331
+    },
+    "duration_s": 12.998,
+    "max_progress_gap_s": 4.663,
+    "max_progress_gap_after": "planning"
+   },
+   "route_cost": null,
+   "case_file": "benchmark/hard_cases.json"
+  },
+  {
+   "id": "hard09",
+   "category": "hard_join_fanout",
+   "query": "2024 年 4 月下过采购单的那些供应商，平均准时率是多少？",
+   "correct": true,
+   "predicted_sql": "SELECT AVG(s.on_time_rate) AS avg_on_time_rate\nFROM (\n    SELECT DISTINCT supplier_id\n    FROM purchase_order\n    WHERE po_date >= '2024-04-01'\n      AND po_date < '2024-05-01'\n) AS april_suppliers\nJOIN supplier AS s ON s.supplier_id = april_suppliers.supplier_id;",
+   "error": null,
+   "repair_used": false,
+   "recall_hit": true,
+   "retrieval_recall_hit": true,
+   "answered": true,
+   "flagged": false,
+   "degraded": false,
+   "degrade_reason": "",
+   "silent_error": false,
+   "flag_reasons": [],
+   "mismatch": "",
+   "matched_step": null,
+   "unusable_match": false,
+   "route": "",
+   "route_signals": [],
+   "steps": [
+    {
+     "database": "erp_db",
+     "sql": "SELECT AVG(s.on_time_rate) AS avg_on_time_rate\nFROM (\n    SELECT DISTINCT supplier_id\n    FROM purchase_order\n    WHERE po_date >= '2024-04-01'\n      AND po_date < '2024-05-01'\n) AS april_suppliers\nJOIN supplier AS s ON s.supplier_id = april_suppliers.supplier_id;",
+     "success": true,
+     "row_count": 1
+    }
+   ],
+   "cost": {
+    "model_calls": 6,
+    "prompt_tokens": 9860,
+    "completion_tokens": 436,
+    "cache_read_tokens": 0,
+    "reasoning_tokens": 0,
+    "total_tokens": 10296,
+    "tokens_by_component": {
+     "keyword_extractor": 1863,
+     "embedding": 34,
+     "thinking": 7025,
+     "coder": 1374
+    },
+    "duration_s": 14.53,
+    "max_progress_gap_s": 4.986,
+    "max_progress_gap_after": "planning"
+   },
+   "route_cost": null,
+   "case_file": "benchmark/hard_cases.json"
+  },
+  {
+   "id": "hard10",
+   "category": "hard_join_fanout",
+   "query": "2024 年 2 月入过库的板材和门板，一共涉及几种物料？",
+   "correct": true,
+   "predicted_sql": "SELECT COUNT(DISTINCT m.material_code) AS material_count\nFROM batch AS b\nJOIN material AS m ON b.material_code = m.material_code\nWHERE b.in_date >= '2024-02-01'\n  AND b.in_date < '2024-03-01'\n  AND m.category IN ('板材', '门板');",
+   "error": null,
+   "repair_used": false,
+   "recall_hit": true,
+   "retrieval_recall_hit": true,
+   "answered": true,
+   "flagged": false,
+   "degraded": false,
+   "degrade_reason": "",
+   "silent_error": false,
+   "flag_reasons": [],
+   "mismatch": "",
+   "matched_step": null,
+   "unusable_match": false,
+   "route": "",
+   "route_signals": [],
+   "steps": [
+    {
+     "database": "wms_db",
+     "sql": "SELECT COUNT(DISTINCT m.material_code) AS material_count\nFROM batch AS b\nJOIN material AS m ON b.material_code = m.material_code\nWHERE b.in_date >= '2024-02-01'\n  AND b.in_date < '2024-03-01'\n  AND m.category IN ('板材', '门板');",
+     "success": true,
+     "row_count": 1
+    }
+   ],
+   "cost": {
+    "model_calls": 6,
+    "prompt_tokens": 9836,
+    "completion_tokens": 412,
+    "cache_read_tokens": 0,
+    "reasoning_tokens": 0,
+    "total_tokens": 10248,
+    "tokens_by_component": {
+     "keyword_extractor": 1858,
+     "embedding": 34,
+     "thinking": 6998,
+     "coder": 1358
+    },
+    "duration_s": 14.424,
+    "max_progress_gap_s": 4.969,
+    "max_progress_gap_after": "planning"
+   },
+   "route_cost": null,
+   "case_file": "benchmark/hard_cases.json"
+  },
+  {
+   "id": "hard11",
+   "category": "hard_three_db_chain",
+   "query": "已经完工的项目在哪些供应商那里下过采购单？这些供应商 2024 年 3 月 1 日起往仓库送过哪些批次？给批次号。",
+   "correct": true,
+   "predicted_sql": "SELECT batch_no\nFROM batch\nWHERE supplier_id IN ('SUP-01', 'SUP-04')\n  AND in_date >= '2024-03-01';",
+   "error": null,
+   "repair_used": false,
+   "recall_hit": true,
+   "retrieval_recall_hit": true,
+   "answered": true,
+   "flagged": false,
+   "degraded": false,
+   "degrade_reason": "",
+   "silent_error": false,
+   "flag_reasons": [],
+   "mismatch": "",
+   "matched_step": null,
+   "unusable_match": false,
+   "route": "",
+   "route_signals": [],
+   "steps": [
+    {
+     "database": "pm_db",
+     "sql": "SELECT project_code\nFROM project\nWHERE project_status = 'completed';",
+     "success": true,
+     "row_count": 3
+    },
+    {
+     "database": "erp_db",
+     "sql": "SELECT DISTINCT supplier_id\nFROM purchase_order\nWHERE job_no IN ('J24002', 'J24005', 'J24008');",
+     "success": true,
+     "row_count": 2
+    },
+    {
+     "database": "wms_db",
+     "sql": "SELECT batch_no\nFROM batch\nWHERE supplier_id IN ('SUP-01', 'SUP-04')\n  AND in_date >= '2024-03-01';",
+     "success": true,
+     "row_count": 3
+    }
+   ],
+   "cost": {
+    "model_calls": 12,
+    "prompt_tokens": 14671,
+    "completion_tokens": 754,
+    "cache_read_tokens": 0,
+    "reasoning_tokens": 0,
+    "total_tokens": 15425,
+    "tokens_by_component": {
+     "keyword_extractor": 1900,
+     "embedding": 35,
+     "thinking": 9406,
+     "coder": 4084
+    },
+    "duration_s": 26.888,
+    "max_progress_gap_s": 7.548,
+    "max_progress_gap_after": "planning"
+   },
+   "route_cost": null,
+   "case_file": "benchmark/hard_cases.json"
+  },
+  {
+   "id": "hard12",
+   "category": "hard_three_db_chain",
+   "query": "质检合格率低于 95% 的工单所属的工程，给这些工程供过货的供应商往仓库送过哪些物料？给物料名称。",
+   "correct": true,
+   "predicted_sql": "SELECT DISTINCT m.material_name\nFROM batch AS b\nJOIN material AS m ON b.material_code = m.material_code\nWHERE b.supplier_id IN ('SUP-01', 'SUP-02', 'SUP-03', 'SUP-05');",
+   "error": null,
+   "repair_used": false,
+   "recall_hit": true,
+   "retrieval_recall_hit": true,
+   "answered": true,
+   "flagged": true,
+   "degraded": false,
+   "degrade_reason": "",
+   "silent_error": false,
+   "flag_reasons": [
+    "semantic_mismatch"
+   ],
+   "mismatch": "",
+   "matched_step": null,
+   "unusable_match": false,
+   "route": "",
+   "route_signals": [],
+   "steps": [
+    {
+     "database": "mes_db",
+     "sql": "SELECT DISTINCT wo.job_no\nFROM quality_check AS qc\nJOIN work_order AS wo ON qc.work_order_id = wo.work_order_id\nWHERE qc.yield_rate < 0.95;",
+     "success": true,
+     "row_count": 3
+    },
+    {
+     "database": "erp_db",
+     "sql": "SELECT DISTINCT supplier_id\nFROM purchase_order\nWHERE job_no IN ('J24001', 'J24003', 'J24008');",
+     "success": true,
+     "row_count": 4
+    },
+    {
+     "database": "wms_db",
+     "sql": "SELECT DISTINCT m.material_name\nFROM batch AS b\nJOIN material AS m ON b.material_code = m.material_code\nWHERE b.supplier_id IN ('SUP-01', 'SUP-02', 'SUP-03', 'SUP-05');",
+     "success": true,
+     "row_count": 6
+    }
+   ],
+   "cost": {
+    "model_calls": 12,
+    "prompt_tokens": 14678,
+    "completion_tokens": 922,
+    "cache_read_tokens": 0,
+    "reasoning_tokens": 0,
+    "total_tokens": 15600,
+    "tokens_by_component": {
+     "keyword_extractor": 1902,
+     "embedding": 41,
+     "thinking": 9285,
+     "coder": 4372
+    },
+    "duration_s": 30.134,
+    "max_progress_gap_s": 9.637,
+    "max_progress_gap_after": "planning"
+   },
+   "route_cost": null,
+   "case_file": "benchmark/hard_cases.json"
+  },
+  {
+   "id": "hard13",
+   "category": "hard_three_db_chain",
+   "query": "有里程碑延期、而且工单现在卡在排孔工序的工程，销售订单金额是多少？",
+   "correct": false,
+   "predicted_sql": "SELECT job_no, order_no, order_amt\nFROM sales_order\nWHERE job_no IN ('J24003');",
+   "error": null,
+   "repair_used": false,
+   "recall_hit": true,
+   "retrieval_recall_hit": true,
+   "answered": true,
+   "flagged": false,
+   "degraded": false,
+   "degrade_reason": "",
+   "silent_error": true,
+   "flag_reasons": [],
+   "mismatch": "extra_columns",
+   "matched_step": null,
+   "unusable_match": false,
+   "route": "",
+   "route_signals": [],
+   "steps": [
+    {
+     "database": "pm_db",
+     "sql": "SELECT DISTINCT project_code\nFROM milestone\nWHERE ms_status = 'delayed';",
+     "success": true,
+     "row_count": 2
+    },
+    {
+     "database": "mes_db",
+     "sql": "SELECT DISTINCT job_no\nFROM work_order\nWHERE job_no IN ('J24001', 'J24003')\n  AND current_process = '排孔';",
+     "success": true,
+     "row_count": 1
+    },
+    {
+     "database": "erp_db",
+     "sql": "SELECT job_no, order_no, order_amt\nFROM sales_order\nWHERE job_no IN ('J24003');",
+     "success": true,
+     "row_count": 1
+    }
+   ],
+   "cost": {
+    "model_calls": 12,
+    "prompt_tokens": 14847,
+    "completion_tokens": 765,
+    "cache_read_tokens": 0,
+    "reasoning_tokens": 0,
+    "total_tokens": 15612,
+    "tokens_by_component": {
+     "keyword_extractor": 1870,
+     "embedding": 27,
+     "thinking": 9598,
+     "coder": 4117
+    },
+    "duration_s": 28.839,
+    "max_progress_gap_s": 8.371,
+    "max_progress_gap_after": "planning"
+   },
+   "route_cost": null,
+   "case_file": "benchmark/hard_cases.json"
+  },
+  {
+   "id": "hard14",
+   "category": "hard_three_db_chain",
+   "query": "在华鹏板材下过采购单、而且实际成本超了预算的项目，它们的工单现在各在哪道工序？给工单号和当前工序。",
+   "correct": false,
+   "predicted_sql": "",
+   "error": "第 2 步查到 0 行。这一步要用那些取值，但看不出是只取这些值，还是排除它们或只拿来标注：只取这些值的话答案是没有，排除或标注的话答案是符合其它条件的全部记录。没有取值写不出这一步（条件只会被丢掉或者写成和字段自己比较），所以没有执行。",
+   "repair_used": false,
+   "recall_hit": false,
+   "retrieval_recall_hit": false,
+   "answered": false,
+   "flagged": true,
+   "degraded": false,
+   "degrade_reason": "",
+   "silent_error": false,
+   "flag_reasons": [
+    "empty_result",
+    "semantic_mismatch"
+   ],
+   "mismatch": "",
+   "matched_step": null,
+   "unusable_match": false,
+   "route": "",
+   "route_signals": [],
+   "steps": [
+    {
+     "database": "pm_db",
+     "sql": "SELECT project_code\nFROM project\nWHERE actual_cost > budget_amt;",
+     "success": true,
+     "row_count": 3
+    },
+    {
+     "database": "erp_db",
+     "sql": "SELECT DISTINCT job_no\nFROM purchase_order\nWHERE job_no IN ('J24001', 'J24003', 'J24006')\n  AND supplier_id = NULL /* 将 NULL 替换为带单引号的实际供应商编号 */;",
+     "success": true,
+     "row_count": 0
+    },
+    {
+     "database": "mes_db",
+     "sql": "",
+     "success": false,
+     "row_count": 0
+    }
+   ],
+   "cost": {
+    "model_calls": 10,
+    "prompt_tokens": 12856,
+    "completion_tokens": 775,
+    "cache_read_tokens": 0,
+    "reasoning_tokens": 40,
+    "total_tokens": 13631,
+    "tokens_by_component": {
+     "keyword_extractor": 1893,
+     "embedding": 32,
+     "thinking": 8580,
+     "coder": 3126
+    },
+    "duration_s": 32.594,
+    "max_progress_gap_s": 8.391,
+    "max_progress_gap_after": "planning"
+   },
+   "route_cost": null,
+   "case_file": "benchmark/hard_cases.json"
+  },
+  {
+   "id": "hard15",
+   "category": "hard_three_db_chain",
+   "query": "质检合格率是 100% 的工单所属的工程里，项目已经完工的，当初下过哪些采购单？给采购单号。",
+   "correct": true,
+   "predicted_sql": "SELECT DISTINCT po_no\nFROM purchase_order\nWHERE job_no IN ('J24002', 'J24005');",
+   "error": null,
+   "repair_used": false,
+   "recall_hit": true,
+   "retrieval_recall_hit": true,
+   "answered": true,
+   "flagged": true,
+   "degraded": false,
+   "degrade_reason": "",
+   "silent_error": false,
+   "flag_reasons": [
+    "semantic_mismatch"
+   ],
+   "mismatch": "",
+   "matched_step": null,
+   "unusable_match": false,
+   "route": "",
+   "route_signals": [],
+   "steps": [
+    {
+     "database": "mes_db",
+     "sql": "SELECT DISTINCT wo.job_no\nFROM quality_check AS qc\nJOIN work_order AS wo ON qc.work_order_id = wo.work_order_id\nWHERE qc.yield_rate = 1.0;",
+     "success": true,
+     "row_count": 3
+    },
+    {
+     "database": "pm_db",
+     "sql": "SELECT project_code\nFROM project\nWHERE project_code IN ('J24002', 'J24004', 'J24005')\n  AND project_status = 'completed';",
+     "success": true,
+     "row_count": 2
+    },
+    {
+     "database": "erp_db",
+     "sql": "SELECT DISTINCT po_no\nFROM purchase_order\nWHERE job_no IN ('J24002', 'J24005');",
+     "success": true,
+     "row_count": 3
+    }
+   ],
+   "cost": {
+    "model_calls": 12,
+    "prompt_tokens": 14886,
+    "completion_tokens": 802,
+    "cache_read_tokens": 0,
+    "reasoning_tokens": 0,
+    "total_tokens": 15688,
+    "tokens_by_component": {
+     "keyword_extractor": 1893,
+     "embedding": 24,
+     "thinking": 9583,
+     "coder": 4188
+    },
+    "duration_s": 48.151,
+    "max_progress_gap_s": 21.905,
+    "max_progress_gap_after": "validation"
+   },
+   "route_cost": null,
+   "case_file": "benchmark/hard_cases.json"
+  },
+  {
+   "id": "hard16",
+   "category": "hard_look_first",
+   "query": "板材最近一批是哪天入库的、入了多少？",
+   "correct": true,
+   "predicted_sql": "WITH panel_batches AS (\n    SELECT b.batch_no, b.in_date, b.in_qty\n    FROM material AS m\n    JOIN batch AS b ON m.material_code = b.material_code\n    WHERE m.category = '板材'\n)\nSELECT batch_no, in_date, in_qty\nFROM panel_batches\nWHERE in_date = (\n    SELECT in_date\n    FROM panel_batches\n    ORDER BY in_date DESC\n    LIMIT 1\n);",
+   "error": null,
+   "repair_used": false,
+   "recall_hit": true,
+   "retrieval_recall_hit": true,
+   "answered": true,
+   "flagged": true,
+   "degraded": false,
+   "degrade_reason": "",
+   "silent_error": false,
+   "flag_reasons": [
+    "semantic_mismatch"
+   ],
+   "mismatch": "",
+   "matched_step": null,
+   "unusable_match": false,
+   "route": "",
+   "route_signals": [],
+   "steps": [
+    {
+     "database": "wms_db",
+     "sql": "WITH panel_batches AS (\n    SELECT b.batch_no, b.in_date, b.in_qty\n    FROM material AS m\n    JOIN batch AS b ON m.material_code = b.material_code\n    WHERE m.category = '板材'\n)\nSELECT batch_no, in_date, in_qty\nFROM panel_batches\nWHERE in_date = (\n    SELECT in_date\n    FROM panel_batches\n    ORDER BY in_date DESC\n    LIMIT 1\n);",
+     "success": true,
+     "row_count": 1
+    }
+   ],
+   "cost": {
+    "model_calls": 6,
+    "prompt_tokens": 10865,
+    "completion_tokens": 451,
+    "cache_read_tokens": 0,
+    "reasoning_tokens": 0,
+    "total_tokens": 11316,
+    "tokens_by_component": {
+     "keyword_extractor": 1849,
+     "embedding": 16,
+     "thinking": 8042,
+     "coder": 1409
+    },
+    "duration_s": 14.779,
+    "max_progress_gap_s": 4.794,
+    "max_progress_gap_after": "validation"
+   },
+   "route_cost": null,
+   "case_file": "benchmark/hard_cases.json"
+  },
+  {
+   "id": "hard17",
+   "category": "hard_look_first",
+   "query": "最近一期产能统计里，实际产量不到计划 90% 的是哪个车间？",
+   "correct": true,
+   "predicted_sql": "SELECT DISTINCT workshop\nFROM capacity_stat\nWHERE stat_date = (SELECT MAX(stat_date) FROM capacity_stat)\n  AND actual_qty < planned_qty * 0.9;",
+   "error": null,
+   "repair_used": false,
+   "recall_hit": true,
+   "retrieval_recall_hit": true,
+   "answered": true,
+   "flagged": false,
+   "degraded": false,
+   "degrade_reason": "",
+   "silent_error": false,
+   "flag_reasons": [],
+   "mismatch": "",
+   "matched_step": null,
+   "unusable_match": false,
+   "route": "",
+   "route_signals": [],
+   "steps": [
+    {
+     "database": "mes_db",
+     "sql": "SELECT DISTINCT workshop\nFROM capacity_stat\nWHERE stat_date = (SELECT MAX(stat_date) FROM capacity_stat)\n  AND actual_qty < planned_qty * 0.9;",
+     "success": true,
+     "row_count": 1
+    }
+   ],
+   "cost": {
+    "model_calls": 6,
+    "prompt_tokens": 9857,
+    "completion_tokens": 295,
+    "cache_read_tokens": 0,
+    "reasoning_tokens": 0,
+    "total_tokens": 10152,
+    "tokens_by_component": {
+     "keyword_extractor": 1859,
+     "embedding": 30,
+     "thinking": 7040,
+     "coder": 1223
+    },
+    "duration_s": 13.975,
+    "max_progress_gap_s": 3.461,
+    "max_progress_gap_after": "validation"
+   },
+   "route_cost": null,
+   "case_file": "benchmark/hard_cases.json"
+  },
+  {
+   "id": "hard18",
+   "category": "hard_look_first",
+   "query": "以库里最新的签单日期为准，上一个自然月签了哪些销售订单？给订单号。",
+   "correct": true,
+   "predicted_sql": "WITH latest AS (\n    SELECT MAX(sign_date) AS latest_sign_date\n    FROM sales_order\n)\nSELECT s.order_no\nFROM sales_order AS s\nCROSS JOIN latest AS l\nWHERE s.sign_date >= DATE(l.latest_sign_date, 'start of month', '-1 month')\n  AND s.sign_date < DATE(l.latest_sign_date, 'start of month');",
+   "error": null,
+   "repair_used": false,
+   "recall_hit": true,
+   "retrieval_recall_hit": true,
+   "answered": true,
+   "flagged": false,
+   "degraded": false,
+   "degrade_reason": "",
+   "silent_error": false,
+   "flag_reasons": [],
+   "mismatch": "",
+   "matched_step": null,
+   "unusable_match": false,
+   "route": "",
+   "route_signals": [],
+   "steps": [
+    {
+     "database": "erp_db",
+     "sql": "WITH latest AS (\n    SELECT MAX(sign_date) AS latest_sign_date\n    FROM sales_order\n)\nSELECT s.order_no\nFROM sales_order AS s\nCROSS JOIN latest AS l\nWHERE s.sign_date >= DATE(l.latest_sign_date, 'start of month', '-1 month')\n  AND s.sign_date < DATE(l.latest_sign_date, 'start of month');",
+     "success": true,
+     "row_count": 3
+    }
+   ],
+   "cost": {
+    "model_calls": 6,
+    "prompt_tokens": 9567,
+    "completion_tokens": 370,
+    "cache_read_tokens": 0,
+    "reasoning_tokens": 0,
+    "total_tokens": 9937,
+    "tokens_by_component": {
+     "keyword_extractor": 1861,
+     "embedding": 29,
+     "thinking": 6792,
+     "coder": 1255
+    },
+    "duration_s": 12.994,
+    "max_progress_gap_s": 3.891,
+    "max_progress_gap_after": "validation"
+   },
+   "route_cost": null,
+   "case_file": "benchmark/hard_cases.json"
+  },
+  {
+   "id": "hard19",
+   "category": "hard_look_first",
+   "query": "最近一笔付款是付给哪家供应商的？",
+   "correct": true,
+   "predicted_sql": "SELECT DISTINCT s.supplier_name\nFROM payment AS p\nJOIN purchase_order AS po ON p.po_no = po.po_no\nJOIN supplier AS s ON po.supplier_id = s.supplier_id\nWHERE p.paid_date = (SELECT MAX(paid_date) FROM payment);",
+   "error": null,
+   "repair_used": false,
+   "recall_hit": true,
+   "retrieval_recall_hit": true,
+   "answered": true,
+   "flagged": true,
+   "degraded": false,
+   "degrade_reason": "",
+   "silent_error": false,
+   "flag_reasons": [
+    "semantic_mismatch"
+   ],
+   "mismatch": "",
+   "matched_step": null,
+   "unusable_match": false,
+   "route": "",
+   "route_signals": [],
+   "steps": [
+    {
+     "database": "erp_db",
+     "sql": "SELECT DISTINCT s.supplier_name\nFROM payment AS p\nJOIN purchase_order AS po ON p.po_no = po.po_no\nJOIN supplier AS s ON po.supplier_id = s.supplier_id\nWHERE p.paid_date = (SELECT MAX(paid_date) FROM payment);",
+     "success": true,
+     "row_count": 1
+    }
+   ],
+   "cost": {
+    "model_calls": 6,
+    "prompt_tokens": 9630,
+    "completion_tokens": 398,
+    "cache_read_tokens": 0,
+    "reasoning_tokens": 0,
+    "total_tokens": 10028,
+    "tokens_by_component": {
+     "keyword_extractor": 1843,
+     "embedding": 21,
+     "thinking": 6780,
+     "coder": 1384
+    },
+    "duration_s": 13.663,
+    "max_progress_gap_s": 5.076,
+    "max_progress_gap_after": "planning"
+   },
+   "route_cost": null,
+   "case_file": "benchmark/hard_cases.json"
+  },
+  {
+   "id": "hard20",
+   "category": "hard_look_first",
+   "query": "一车间最近两期的实际产量合计是多少？",
+   "correct": true,
+   "predicted_sql": "SELECT SUM(actual_qty) AS total_actual_qty\nFROM capacity_stat\nWHERE workshop = '一车间'\n  AND stat_date IN (\n    SELECT DISTINCT stat_date\n    FROM capacity_stat\n    WHERE workshop = '一车间'\n    ORDER BY stat_date DESC\n    LIMIT 2\n  );",
+   "error": null,
+   "repair_used": false,
+   "recall_hit": true,
+   "retrieval_recall_hit": true,
+   "answered": true,
+   "flagged": false,
+   "degraded": false,
+   "degrade_reason": "",
+   "silent_error": false,
+   "flag_reasons": [],
+   "mismatch": "",
+   "matched_step": null,
+   "unusable_match": false,
+   "route": "",
+   "route_signals": [],
+   "steps": [
+    {
+     "database": "mes_db",
+     "sql": "SELECT SUM(actual_qty) AS total_actual_qty\nFROM capacity_stat\nWHERE workshop = '一车间'\n  AND stat_date IN (\n    SELECT DISTINCT stat_date\n    FROM capacity_stat\n    WHERE workshop = '一车间'\n    ORDER BY stat_date DESC\n    LIMIT 2\n  );",
+     "success": true,
+     "row_count": 1
+    }
+   ],
+   "cost": {
+    "model_calls": 6,
+    "prompt_tokens": 9794,
+    "completion_tokens": 328,
+    "cache_read_tokens": 0,
+    "reasoning_tokens": 0,
+    "total_tokens": 10122,
+    "tokens_by_component": {
+     "keyword_extractor": 1846,
+     "embedding": 15,
+     "thinking": 7022,
+     "coder": 1239
+    },
+    "duration_s": 12.663,
+    "max_progress_gap_s": 4.116,
+    "max_progress_gap_after": "validation"
+   },
+   "route_cost": null,
+   "case_file": "benchmark/hard_cases.json"
+  },
+  {
+   "id": "hard21",
+   "category": "hard_large_intermediate",
+   "query": "加急生产的订单，合同金额一共是多少？",
+   "correct": false,
+   "predicted_sql": "SELECT SUM(contract_amount) AS total_contract_amount\nFROM (\n    SELECT order_no, contract_amount\n    FROM orders\n    WHERE order_no IN (\n        SELECT value\n        FROM json_each('[]')\n    )\n    GROUP BY order_no\n) AS matched_orders;",
+   "error": null,
+   "repair_used": true,
+   "recall_hit": true,
+   "retrieval_recall_hit": true,
+   "answered": true,
+   "flagged": true,
+   "degraded": false,
+   "degrade_reason": "",
+   "silent_error": false,
+   "flag_reasons": [
+    "semantic_mismatch",
+    "backfill_incomplete"
+   ],
+   "mismatch": "wrong_values",
+   "matched_step": null,
+   "unusable_match": false,
+   "route": "",
+   "route_signals": [],
+   "steps": [
+    {
+     "database": "prod_db",
+     "sql": "SELECT order_no\nFROM work_order\nWHERE is_rush = 1;",
+     "success": true,
+     "row_count": 108
+    },
+    {
+     "database": "erp_db",
+     "sql": "SELECT SUM(contract_amount) AS total_contract_amount\nFROM (\n    SELECT order_no, contract_amount\n    FROM orders\n    WHERE order_no IN (\n        SELECT value\n        FROM json_each('[]')\n    )\n    GROUP BY order_no\n) AS matched_orders;",
+     "success": true,
+     "row_count": 1
+    }
+   ],
+   "cost": {
+    "model_calls": 11,
+    "prompt_tokens": 17865,
+    "completion_tokens": 881,
+    "cache_read_tokens": 0,
+    "reasoning_tokens": 81,
+    "total_tokens": 18746,
+    "tokens_by_component": {
+     "keyword_extractor": 1496,
+     "embedding": 12,
+     "thinking": 13528,
+     "coder": 3710
+    },
+    "duration_s": 61.538,
+    "max_progress_gap_s": 32.642,
+    "max_progress_gap_after": "generation"
+   },
+   "route_cost": null,
+   "case_file": "benchmark/hard_cases_bizdb.json"
+  },
+  {
+   "id": "hard22",
+   "category": "hard_large_intermediate",
+   "query": "报过缺件的订单，按订单状态各有几张？",
+   "correct": false,
+   "predicted_sql": "SELECT order_status, COUNT(DISTINCT order_no) AS order_count\nFROM orders\nWHERE order_no IN (SELECT value FROM json_each('[]'))\nGROUP BY order_status;",
+   "error": null,
+   "repair_used": true,
+   "recall_hit": true,
+   "retrieval_recall_hit": true,
+   "answered": true,
+   "flagged": true,
+   "degraded": false,
+   "degrade_reason": "",
+   "silent_error": false,
+   "flag_reasons": [
+    "backfill_incomplete"
+   ],
+   "mismatch": "empty",
+   "matched_step": null,
+   "unusable_match": false,
+   "route": "",
+   "route_signals": [],
+   "steps": [
+    {
+     "database": "svc_db",
+     "sql": "SELECT DISTINCT order_no\nFROM service_ticket\nWHERE issue_type = '缺件';",
+     "success": true,
+     "row_count": 130
+    },
+    {
+     "database": "erp_db",
+     "sql": "SELECT order_status, COUNT(DISTINCT order_no) AS order_count\nFROM orders\nWHERE order_no IN (SELECT value FROM json_each('[]'))\nGROUP BY order_status;",
+     "success": true,
+     "row_count": 0
+    }
+   ],
+   "cost": {
+    "model_calls": 11,
+    "prompt_tokens": 18273,
+    "completion_tokens": 815,
+    "cache_read_tokens": 0,
+    "reasoning_tokens": 53,
+    "total_tokens": 19088,
+    "tokens_by_component": {
+     "keyword_extractor": 1503,
+     "embedding": 19,
+     "thinking": 13951,
+     "coder": 3615
+    },
+    "duration_s": 31.769,
+    "max_progress_gap_s": 11.152,
+    "max_progress_gap_after": "planning"
+   },
+   "route_cost": null,
+   "case_file": "benchmark/hard_cases_bizdb.json"
+  },
+  {
+   "id": "hard23",
+   "category": "hard_large_intermediate",
+   "query": "2026 年签单的订单里，生产状态还是生产中的有几张？",
+   "correct": false,
+   "predicted_sql": "SELECT COUNT(order_no) AS order_count\nFROM work_order\nWHERE production_status = '生产中'\n  AND order_no IN (SELECT value FROM json_each('[]'));",
+   "error": null,
+   "repair_used": true,
+   "recall_hit": true,
+   "retrieval_recall_hit": true,
+   "answered": true,
+   "flagged": true,
+   "degraded": false,
+   "degrade_reason": "",
+   "silent_error": false,
+   "flag_reasons": [
+    "aggregation_unrequested",
+    "backfill_incomplete"
+   ],
+   "mismatch": "wrong_values",
+   "matched_step": null,
+   "unusable_match": false,
+   "route": "",
+   "route_signals": [],
+   "steps": [
+    {
+     "database": "erp_db",
+     "sql": "SELECT order_no\nFROM orders\nWHERE signed_date >= '2026-01-01'\n  AND signed_date < '2027-01-01';",
+     "success": true,
+     "row_count": 490
+    },
+    {
+     "database": "prod_db",
+     "sql": "SELECT COUNT(order_no) AS order_count\nFROM work_order\nWHERE production_status = '生产中'\n  AND order_no IN (SELECT value FROM json_each('[]'));",
+     "success": true,
+     "row_count": 1
+    }
+   ],
+   "cost": {
+    "model_calls": 11,
+    "prompt_tokens": 17873,
+    "completion_tokens": 894,
+    "cache_read_tokens": 0,
+    "reasoning_tokens": 28,
+    "total_tokens": 18767,
+    "tokens_by_component": {
+     "keyword_extractor": 1511,
+     "embedding": 21,
+     "thinking": 13642,
+     "coder": 3593
+    },
+    "duration_s": 32.727,
+    "max_progress_gap_s": 12.252,
+    "max_progress_gap_after": "planning"
+   },
+   "route_cost": null,
+   "case_file": "benchmark/hard_cases_bizdb.json"
+  },
+  {
+   "id": "hard24",
+   "category": "hard_large_intermediate",
+   "query": "合同金额 10 万及以上的订单，有多少张已经送达？",
+   "correct": false,
+   "predicted_sql": "SELECT COUNT(DISTINCT order_no) AS delivered_order_count\nFROM delivery\nWHERE delivery_status = '已送达'\n  AND order_no IN (SELECT value FROM json_each('[]'));",
+   "error": null,
+   "repair_used": true,
+   "recall_hit": true,
+   "retrieval_recall_hit": true,
+   "answered": true,
+   "flagged": true,
+   "degraded": false,
+   "degrade_reason": "",
+   "silent_error": false,
+   "flag_reasons": [
+    "backfill_incomplete"
+   ],
+   "mismatch": "wrong_values",
+   "matched_step": null,
+   "unusable_match": false,
+   "route": "",
+   "route_signals": [],
+   "steps": [
+    {
+     "database": "erp_db",
+     "sql": "SELECT order_no\nFROM orders\nWHERE contract_amount >= 100000;",
+     "success": true,
+     "row_count": 136
+    },
+    {
+     "database": "svc_db",
+     "sql": "SELECT COUNT(DISTINCT order_no) AS delivered_order_count\nFROM delivery\nWHERE delivery_status = '已送达'\n  AND order_no IN (SELECT value FROM json_each('[]'));",
+     "success": true,
+     "row_count": 1
+    }
+   ],
+   "cost": {
+    "model_calls": 11,
+    "prompt_tokens": 18418,
+    "completion_tokens": 819,
+    "cache_read_tokens": 0,
+    "reasoning_tokens": 0,
+    "total_tokens": 19237,
+    "tokens_by_component": {
+     "keyword_extractor": 1513,
+     "embedding": 19,
+     "thinking": 14104,
+     "coder": 3601
+    },
+    "duration_s": 27.199,
+    "max_progress_gap_s": 12.063,
+    "max_progress_gap_after": "planning"
+   },
+   "route_cost": null,
+   "case_file": "benchmark/hard_cases_bizdb.json"
+  },
+  {
+   "id": "hard25",
+   "category": "hard_large_intermediate",
+   "query": "走物流配送的订单，按当前工序各有几张？",
+   "correct": false,
+   "predicted_sql": "SELECT current_stage, COUNT(*) AS order_count\nFROM work_order\nWHERE order_no IN (SELECT value FROM json_each('[]'))\nGROUP BY current_stage;",
+   "error": null,
+   "repair_used": true,
+   "recall_hit": true,
+   "retrieval_recall_hit": true,
+   "answered": true,
+   "flagged": true,
+   "degraded": false,
+   "degrade_reason": "",
+   "silent_error": false,
+   "flag_reasons": [
+    "backfill_incomplete"
+   ],
+   "mismatch": "empty",
+   "matched_step": null,
+   "unusable_match": false,
+   "route": "",
+   "route_signals": [],
+   "steps": [
+    {
+     "database": "svc_db",
+     "sql": "SELECT DISTINCT order_no\nFROM delivery\nWHERE delivery_method = '物流';",
+     "success": true,
+     "row_count": 241
+    },
+    {
+     "database": "prod_db",
+     "sql": "SELECT current_stage, COUNT(*) AS order_count\nFROM work_order\nWHERE order_no IN (SELECT value FROM json_each('[]'))\nGROUP BY current_stage;",
+     "success": true,
+     "row_count": 0
+    }
+   ],
+   "cost": {
+    "model_calls": 10,
+    "prompt_tokens": 11898,
+    "completion_tokens": 532,
+    "cache_read_tokens": 0,
+    "reasoning_tokens": 16,
+    "total_tokens": 12430,
+    "tokens_by_component": {
+     "keyword_extractor": 1501,
+     "embedding": 7,
+     "thinking": 7366,
+     "coder": 3556
+    },
+    "duration_s": 25.151,
+    "max_progress_gap_s": 6.391,
+    "max_progress_gap_after": "repair"
+   },
+   "route_cost": null,
+   "case_file": "benchmark/hard_cases_bizdb.json"
+  }
+ ],
+ "ab_batch": {
+  "index": 8,
+  "suite": "hard",
+  "mode": "pipeline",
+  "round": 1,
+  "label": "批 09/16 hard-pipeline-r1"
+ }
+}

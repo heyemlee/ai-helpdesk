@@ -1,0 +1,1676 @@
+{
+ "mode": "loop",
+ "incomplete": false,
+ "planned_total": 24,
+ "abort_reason": "",
+ "abort_detail": [],
+ "total": 24,
+ "correct": 7,
+ "accuracy": 0.2917,
+ "column_recall": 1.0,
+ "retrieval_recall": 1.0,
+ "recall_gap": 0.0,
+ "silent_error_rate": 0.5417,
+ "false_alarm_rate": 0.0,
+ "avg_retrieved_columns": 28.33,
+ "avg_column_ratio": 0.4722,
+ "grouped_accuracy": {
+  "customer": 0.2917
+ },
+ "category_accuracy": {
+  "customer": 0.2917
+ },
+ "cost": {
+  "items": 24,
+  "model_calls": {
+   "median": 5.0,
+   "p95": 11,
+   "mean": 6.542,
+   "max": 11
+  },
+  "duration_s": {
+   "median": 10.55,
+   "p95": 23.263,
+   "mean": 13.014,
+   "max": 23.817
+  },
+  "max_progress_gap_s": {
+   "median": 4.188,
+   "p95": 5.927,
+   "mean": 4.357,
+   "max": 5.927
+  },
+  "tokens": {
+   "prompt_tokens": {
+    "mean": 9402.3,
+    "sum": 225656
+   },
+   "completion_tokens": {
+    "mean": 297.6,
+    "sum": 7142
+   },
+   "cache_read_tokens": {
+    "mean": 1834.7,
+    "sum": 44032
+   },
+   "reasoning_tokens": {
+    "mean": 0.0,
+    "sum": 0
+   },
+   "total_tokens": {
+    "mean": 9699.9,
+    "sum": 232798
+   }
+  }
+ },
+ "items": [
+  {
+   "id": "c01",
+   "category": "customer",
+   "query": "我的订单 J26-00084 到哪了？",
+   "correct": false,
+   "predicted_sql": "SELECT order_no, delivery_status, delivery_method, delivered_date, delivery_notes FROM delivery WHERE order_no IN ('J26-00084')",
+   "error": null,
+   "repair_used": false,
+   "recall_hit": true,
+   "retrieval_recall_hit": true,
+   "answered": true,
+   "flagged": false,
+   "degraded": false,
+   "degrade_reason": "",
+   "silent_error": true,
+   "flag_reasons": [],
+   "mismatch": "extra_columns",
+   "matched_step": null,
+   "unusable_match": false,
+   "route": "database_query",
+   "route_signals": [
+    "model_classifier"
+   ],
+   "steps": [
+    {
+     "database": "erp_db",
+     "sql": "SELECT order_no, order_status, delivery_date AS planned_delivery_date FROM orders WHERE order_no = 'J26-00084'",
+     "success": true,
+     "row_count": 1
+    },
+    {
+     "database": "svc_db",
+     "sql": "SELECT order_no, delivery_status, delivery_method, delivered_date, delivery_notes FROM delivery WHERE order_no IN ('J26-00084')",
+     "success": true,
+     "row_count": 1
+    }
+   ],
+   "cost": {
+    "model_calls": 9,
+    "prompt_tokens": 14534,
+    "completion_tokens": 394,
+    "cache_read_tokens": 3072,
+    "reasoning_tokens": 0,
+    "total_tokens": 14928,
+    "tokens_by_component": {
+     "keyword_extractor": 1497,
+     "embedding": 29,
+     "agent_loop": 11846,
+     "thinking": 1556
+    },
+    "duration_s": 17.624,
+    "max_progress_gap_s": 4.301,
+    "max_progress_gap_after": "validation"
+   },
+   "route_cost": {
+    "model_calls": 1,
+    "prompt_tokens": 214,
+    "completion_tokens": 40,
+    "cache_read_tokens": 0,
+    "reasoning_tokens": 0,
+    "total_tokens": 254,
+    "tokens_by_component": {
+     "thinking": 254
+    },
+    "duration_s": 1.742,
+    "max_progress_gap_s": 1.742,
+    "max_progress_gap_after": "start",
+    "progress": []
+   }
+  },
+  {
+   "id": "c02",
+   "category": "customer",
+   "query": "J26-00010 这单现在做到哪一步了？",
+   "correct": false,
+   "predicted_sql": "SELECT order_no, current_stage, production_status, production_notes FROM work_order WHERE order_no = 'J26-00010'",
+   "error": null,
+   "repair_used": false,
+   "recall_hit": true,
+   "retrieval_recall_hit": true,
+   "answered": true,
+   "flagged": false,
+   "degraded": false,
+   "degrade_reason": "",
+   "silent_error": true,
+   "flag_reasons": [],
+   "mismatch": "extra_columns",
+   "matched_step": null,
+   "unusable_match": false,
+   "route": "database_query",
+   "route_signals": [
+    "model_classifier"
+   ],
+   "steps": [
+    {
+     "database": "prod_db",
+     "sql": "SELECT order_no, current_stage, production_status, production_notes FROM work_order WHERE order_no = 'J26-00010'",
+     "success": true,
+     "row_count": 1
+    }
+   ],
+   "cost": {
+    "model_calls": 5,
+    "prompt_tokens": 5832,
+    "completion_tokens": 191,
+    "cache_read_tokens": 0,
+    "reasoning_tokens": 0,
+    "total_tokens": 6023,
+    "tokens_by_component": {
+     "keyword_extractor": 1499,
+     "embedding": 21,
+     "agent_loop": 3817,
+     "thinking": 686
+    },
+    "duration_s": 8.588,
+    "max_progress_gap_s": 4.254,
+    "max_progress_gap_after": "validation"
+   },
+   "route_cost": {
+    "model_calls": 1,
+    "prompt_tokens": 217,
+    "completion_tokens": 42,
+    "cache_read_tokens": 0,
+    "reasoning_tokens": 0,
+    "total_tokens": 259,
+    "tokens_by_component": {
+     "thinking": 259
+    },
+    "duration_s": 1.672,
+    "max_progress_gap_s": 1.672,
+    "max_progress_gap_after": "start",
+    "progress": []
+   }
+  },
+  {
+   "id": "c03",
+   "category": "customer",
+   "query": "我这单 J26-00044 还要多久能送到？",
+   "correct": false,
+   "predicted_sql": "SELECT order_no, delivery_status, delivered_date, delivery_notes FROM delivery WHERE order_no IN ('J26-00044')",
+   "error": null,
+   "repair_used": false,
+   "recall_hit": true,
+   "retrieval_recall_hit": true,
+   "answered": true,
+   "flagged": true,
+   "degraded": false,
+   "degrade_reason": "",
+   "silent_error": false,
+   "flag_reasons": [
+    "semantic_mismatch",
+    "semantic_mismatch"
+   ],
+   "mismatch": "wrong_values",
+   "matched_step": null,
+   "unusable_match": false,
+   "route": "database_query",
+   "route_signals": [
+    "model_classifier"
+   ],
+   "steps": [
+    {
+     "database": "erp_db",
+     "sql": "SELECT order_no, order_status, delivery_date AS planned_delivery_date, date('now') AS reference_date, CAST(julianday(date(delivery_date))-julianday(date('now')) AS INTEGER) AS days_until_planned_delivery FROM orders WHERE order_no = 'J26-00044'",
+     "success": true,
+     "row_count": 1
+    },
+    {
+     "database": "svc_db",
+     "sql": "SELECT order_no, delivery_status, delivered_date, delivery_notes FROM delivery WHERE order_no IN ('J26-00044')",
+     "success": true,
+     "row_count": 1
+    }
+   ],
+   "cost": {
+    "model_calls": 10,
+    "prompt_tokens": 19500,
+    "completion_tokens": 577,
+    "cache_read_tokens": 6656,
+    "reasoning_tokens": 0,
+    "total_tokens": 20077,
+    "tokens_by_component": {
+     "keyword_extractor": 1500,
+     "embedding": 18,
+     "agent_loop": 16932,
+     "thinking": 1627
+    },
+    "duration_s": 23.263,
+    "max_progress_gap_s": 4.496,
+    "max_progress_gap_after": "validation"
+   },
+   "route_cost": {
+    "model_calls": 1,
+    "prompt_tokens": 219,
+    "completion_tokens": 42,
+    "cache_read_tokens": 0,
+    "reasoning_tokens": 0,
+    "total_tokens": 261,
+    "tokens_by_component": {
+     "thinking": 261
+    },
+    "duration_s": 1.828,
+    "max_progress_gap_s": 1.828,
+    "max_progress_gap_after": "start",
+    "progress": []
+   }
+  },
+  {
+   "id": "c04",
+   "category": "customer",
+   "query": "J25-00213 怎么还没发货？",
+   "correct": false,
+   "predicted_sql": "SELECT order_no, delivery_status, delivered_date, delivery_notes FROM delivery WHERE order_no IN ('J25-00213')",
+   "error": null,
+   "repair_used": false,
+   "recall_hit": true,
+   "retrieval_recall_hit": true,
+   "answered": true,
+   "flagged": true,
+   "degraded": false,
+   "degrade_reason": "",
+   "silent_error": false,
+   "flag_reasons": [
+    "semantic_mismatch",
+    "semantic_mismatch"
+   ],
+   "mismatch": "extra_columns",
+   "matched_step": null,
+   "unusable_match": false,
+   "route": "database_query",
+   "route_signals": [
+    "model_classifier"
+   ],
+   "steps": [
+    {
+     "database": "erp_db",
+     "sql": "SELECT order_no, order_status, delivery_date, order_notes FROM orders WHERE order_no = 'J25-00213'",
+     "success": true,
+     "row_count": 1
+    },
+    {
+     "database": "prod_db",
+     "sql": "SELECT order_no, production_status, current_stage, production_notes FROM work_order WHERE order_no IN ('J25-00213')",
+     "success": true,
+     "row_count": 1
+    },
+    {
+     "database": "svc_db",
+     "sql": "SELECT order_no, delivery_status, delivered_date, delivery_notes FROM delivery WHERE order_no IN ('J25-00213')",
+     "success": true,
+     "row_count": 1
+    }
+   ],
+   "cost": {
+    "model_calls": 11,
+    "prompt_tokens": 15335,
+    "completion_tokens": 564,
+    "cache_read_tokens": 3072,
+    "reasoning_tokens": 0,
+    "total_tokens": 15899,
+    "tokens_by_component": {
+     "keyword_extractor": 1494,
+     "embedding": 14,
+     "agent_loop": 12164,
+     "thinking": 2227
+    },
+    "duration_s": 22.337,
+    "max_progress_gap_s": 4.091,
+    "max_progress_gap_after": "validation"
+   },
+   "route_cost": {
+    "model_calls": 1,
+    "prompt_tokens": 214,
+    "completion_tokens": 50,
+    "cache_read_tokens": 0,
+    "reasoning_tokens": 0,
+    "total_tokens": 264,
+    "tokens_by_component": {
+     "thinking": 264
+    },
+    "duration_s": 2.105,
+    "max_progress_gap_s": 2.105,
+    "max_progress_gap_after": "start",
+    "progress": []
+   }
+  },
+  {
+   "id": "c05",
+   "category": "customer",
+   "query": "J26-00910 怎么还没做完？现在卡在哪道工序，什么原因？",
+   "correct": false,
+   "predicted_sql": "SELECT order_no, production_status, current_stage, production_notes FROM work_order WHERE order_no = 'J26-00910'",
+   "error": null,
+   "repair_used": false,
+   "recall_hit": true,
+   "retrieval_recall_hit": true,
+   "answered": true,
+   "flagged": false,
+   "degraded": false,
+   "degrade_reason": "",
+   "silent_error": true,
+   "flag_reasons": [],
+   "mismatch": "extra_columns",
+   "matched_step": null,
+   "unusable_match": false,
+   "route": "database_query",
+   "route_signals": [
+    "model_classifier"
+   ],
+   "steps": [
+    {
+     "database": "prod_db",
+     "sql": "SELECT order_no, production_status, current_stage, production_notes FROM work_order WHERE order_no = 'J26-00910'",
+     "success": true,
+     "row_count": 1
+    }
+   ],
+   "cost": {
+    "model_calls": 5,
+    "prompt_tokens": 5989,
+    "completion_tokens": 218,
+    "cache_read_tokens": 0,
+    "reasoning_tokens": 0,
+    "total_tokens": 6207,
+    "tokens_by_component": {
+     "keyword_extractor": 1517,
+     "embedding": 27,
+     "agent_loop": 3963,
+     "thinking": 700
+    },
+    "duration_s": 9.989,
+    "max_progress_gap_s": 4.602,
+    "max_progress_gap_after": "validation"
+   },
+   "route_cost": {
+    "model_calls": 1,
+    "prompt_tokens": 224,
+    "completion_tokens": 64,
+    "cache_read_tokens": 0,
+    "reasoning_tokens": 0,
+    "total_tokens": 288,
+    "tokens_by_component": {
+     "thinking": 288
+    },
+    "duration_s": 2.215,
+    "max_progress_gap_s": 2.215,
+    "max_progress_gap_after": "start",
+    "progress": []
+   }
+  },
+  {
+   "id": "c06",
+   "category": "customer",
+   "query": "我家柜子 J26-00038 是哪天送到的？",
+   "correct": true,
+   "predicted_sql": "SELECT order_no, delivered_date FROM delivery WHERE order_no = 'J26-00038'",
+   "error": null,
+   "repair_used": false,
+   "recall_hit": true,
+   "retrieval_recall_hit": true,
+   "answered": true,
+   "flagged": false,
+   "degraded": false,
+   "degrade_reason": "",
+   "silent_error": false,
+   "flag_reasons": [],
+   "mismatch": "",
+   "matched_step": 1,
+   "unusable_match": false,
+   "route": "database_query",
+   "route_signals": [
+    "model_classifier"
+   ],
+   "steps": [
+    {
+     "database": "svc_db",
+     "sql": "SELECT order_no, delivered_date FROM delivery WHERE order_no = 'J26-00038'",
+     "success": true,
+     "row_count": 1
+    }
+   ],
+   "cost": {
+    "model_calls": 5,
+    "prompt_tokens": 5743,
+    "completion_tokens": 171,
+    "cache_read_tokens": 0,
+    "reasoning_tokens": 0,
+    "total_tokens": 5914,
+    "tokens_by_component": {
+     "keyword_extractor": 1498,
+     "embedding": 19,
+     "agent_loop": 3741,
+     "thinking": 656
+    },
+    "duration_s": 7.924,
+    "max_progress_gap_s": 3.573,
+    "max_progress_gap_after": "validation"
+   },
+   "route_cost": {
+    "model_calls": 1,
+    "prompt_tokens": 219,
+    "completion_tokens": 43,
+    "cache_read_tokens": 0,
+    "reasoning_tokens": 0,
+    "total_tokens": 262,
+    "tokens_by_component": {
+     "thinking": 262
+    },
+    "duration_s": 1.756,
+    "max_progress_gap_s": 1.756,
+    "max_progress_gap_after": "start",
+    "progress": []
+   }
+  },
+  {
+   "id": "c07",
+   "category": "customer",
+   "query": "我这单 J26-00099 一共多少钱？",
+   "correct": true,
+   "predicted_sql": "SELECT order_no AS 订单号, contract_amount AS \"合同总额（美元，不含税）\" FROM orders WHERE order_no = 'J26-00099'",
+   "error": null,
+   "repair_used": false,
+   "recall_hit": true,
+   "retrieval_recall_hit": true,
+   "answered": true,
+   "flagged": false,
+   "degraded": false,
+   "degrade_reason": "",
+   "silent_error": false,
+   "flag_reasons": [],
+   "mismatch": "",
+   "matched_step": 1,
+   "unusable_match": false,
+   "route": "database_query",
+   "route_signals": [
+    "model_classifier"
+   ],
+   "steps": [
+    {
+     "database": "erp_db",
+     "sql": "SELECT order_no AS 订单号, contract_amount AS \"合同总额（美元，不含税）\" FROM orders WHERE order_no = 'J26-00099'",
+     "success": true,
+     "row_count": 1
+    }
+   ],
+   "cost": {
+    "model_calls": 5,
+    "prompt_tokens": 6695,
+    "completion_tokens": 203,
+    "cache_read_tokens": 0,
+    "reasoning_tokens": 0,
+    "total_tokens": 6898,
+    "tokens_by_component": {
+     "keyword_extractor": 1489,
+     "embedding": 16,
+     "agent_loop": 4594,
+     "thinking": 799
+    },
+    "duration_s": 9.014,
+    "max_progress_gap_s": 3.904,
+    "max_progress_gap_after": "validation"
+   },
+   "route_cost": {
+    "model_calls": 1,
+    "prompt_tokens": 215,
+    "completion_tokens": 44,
+    "cache_read_tokens": 0,
+    "reasoning_tokens": 0,
+    "total_tokens": 259,
+    "tokens_by_component": {
+     "thinking": 259
+    },
+    "duration_s": 2.407,
+    "max_progress_gap_s": 2.407,
+    "max_progress_gap_after": "start",
+    "progress": []
+   }
+  },
+  {
+   "id": "c08",
+   "category": "customer",
+   "query": "J26-00108 我订了哪些东西，每样几件？",
+   "correct": false,
+   "predicted_sql": "SELECT order_no AS 订单号, product_name AS 产品名称, model AS 型号, SUM(quantity) AS 数量 FROM order_item WHERE order_no = 'J26-00108' GROUP BY order_no, product_name, model ORDER BY product_name, model",
+   "error": null,
+   "repair_used": false,
+   "recall_hit": true,
+   "retrieval_recall_hit": true,
+   "answered": true,
+   "flagged": false,
+   "degraded": false,
+   "degrade_reason": "",
+   "silent_error": true,
+   "flag_reasons": [],
+   "mismatch": "extra_columns",
+   "matched_step": null,
+   "unusable_match": false,
+   "route": "database_query",
+   "route_signals": [
+    "model_classifier"
+   ],
+   "steps": [
+    {
+     "database": "erp_db",
+     "sql": "SELECT order_no AS 订单号, product_name AS 产品名称, model AS 型号, SUM(quantity) AS 数量 FROM order_item WHERE order_no = 'J26-00108' GROUP BY order_no, product_name, model ORDER BY product_name, model",
+     "success": true,
+     "row_count": 3
+    }
+   ],
+   "cost": {
+    "model_calls": 5,
+    "prompt_tokens": 5938,
+    "completion_tokens": 249,
+    "cache_read_tokens": 0,
+    "reasoning_tokens": 0,
+    "total_tokens": 6187,
+    "tokens_by_component": {
+     "keyword_extractor": 1500,
+     "embedding": 26,
+     "agent_loop": 3913,
+     "thinking": 748
+    },
+    "duration_s": 10.857,
+    "max_progress_gap_s": 5.085,
+    "max_progress_gap_after": "validation"
+   },
+   "route_cost": {
+    "model_calls": 1,
+    "prompt_tokens": 218,
+    "completion_tokens": 46,
+    "cache_read_tokens": 0,
+    "reasoning_tokens": 0,
+    "total_tokens": 264,
+    "tokens_by_component": {
+     "thinking": 264
+    },
+    "duration_s": 1.893,
+    "max_progress_gap_s": 1.893,
+    "max_progress_gap_after": "start",
+    "progress": []
+   }
+  },
+  {
+   "id": "c09",
+   "category": "customer",
+   "query": "我那单 J25-00046 是不是被取消了？",
+   "correct": true,
+   "predicted_sql": "SELECT order_no, order_status FROM orders WHERE order_no = 'J25-00046'",
+   "error": null,
+   "repair_used": false,
+   "recall_hit": true,
+   "retrieval_recall_hit": true,
+   "answered": true,
+   "flagged": false,
+   "degraded": false,
+   "degrade_reason": "",
+   "silent_error": false,
+   "flag_reasons": [],
+   "mismatch": "",
+   "matched_step": 1,
+   "unusable_match": false,
+   "route": "database_query",
+   "route_signals": [
+    "model_classifier"
+   ],
+   "steps": [
+    {
+     "database": "erp_db",
+     "sql": "SELECT order_no, order_status FROM orders WHERE order_no = 'J25-00046'",
+     "success": true,
+     "row_count": 1
+    }
+   ],
+   "cost": {
+    "model_calls": 5,
+    "prompt_tokens": 6440,
+    "completion_tokens": 170,
+    "cache_read_tokens": 0,
+    "reasoning_tokens": 0,
+    "total_tokens": 6610,
+    "tokens_by_component": {
+     "keyword_extractor": 1491,
+     "embedding": 14,
+     "agent_loop": 4436,
+     "thinking": 669
+    },
+    "duration_s": 9.799,
+    "max_progress_gap_s": 3.59,
+    "max_progress_gap_after": "validation"
+   },
+   "route_cost": {
+    "model_calls": 1,
+    "prompt_tokens": 217,
+    "completion_tokens": 46,
+    "cache_read_tokens": 0,
+    "reasoning_tokens": 0,
+    "total_tokens": 263,
+    "tokens_by_component": {
+     "thinking": 263
+    },
+    "duration_s": 1.93,
+    "max_progress_gap_s": 1.93,
+    "max_progress_gap_after": "start",
+    "progress": []
+   }
+  },
+  {
+   "id": "c10",
+   "category": "customer",
+   "query": "J25-00036 之前报的缺件，现在处理得怎么样了？",
+   "correct": false,
+   "predicted_sql": "SELECT * FROM replacement_part WHERE order_no='J25-00036' AND part_notes LIKE '%补件原因：缺件%'",
+   "error": null,
+   "repair_used": false,
+   "recall_hit": true,
+   "retrieval_recall_hit": true,
+   "answered": true,
+   "flagged": false,
+   "degraded": false,
+   "degrade_reason": "",
+   "silent_error": true,
+   "flag_reasons": [],
+   "mismatch": "row_count",
+   "matched_step": null,
+   "unusable_match": false,
+   "route": "database_query",
+   "route_signals": [
+    "model_classifier"
+   ],
+   "steps": [
+    {
+     "database": "svc_db",
+     "sql": "SELECT * FROM service_ticket WHERE order_no='J25-00036' AND issue_type='缺件'",
+     "success": true,
+     "row_count": 1
+    },
+    {
+     "database": "svc_db",
+     "sql": "SELECT * FROM replacement_part WHERE order_no='J25-00036' AND part_notes LIKE '%补件原因：缺件%'",
+     "success": true,
+     "row_count": 2
+    }
+   ],
+   "cost": {
+    "model_calls": 11,
+    "prompt_tokens": 19111,
+    "completion_tokens": 484,
+    "cache_read_tokens": 6656,
+    "reasoning_tokens": 0,
+    "total_tokens": 19595,
+    "tokens_by_component": {
+     "keyword_extractor": 1505,
+     "embedding": 57,
+     "agent_loop": 16449,
+     "thinking": 1584
+    },
+    "duration_s": 23.817,
+    "max_progress_gap_s": 5.177,
+    "max_progress_gap_after": "validation"
+   },
+   "route_cost": {
+    "model_calls": 1,
+    "prompt_tokens": 220,
+    "completion_tokens": 49,
+    "cache_read_tokens": 0,
+    "reasoning_tokens": 0,
+    "total_tokens": 269,
+    "tokens_by_component": {
+     "thinking": 269
+    },
+    "duration_s": 1.893,
+    "max_progress_gap_s": 1.893,
+    "max_progress_gap_after": "start",
+    "progress": []
+   }
+  },
+  {
+   "id": "c11",
+   "category": "customer",
+   "query": "J25-00137 我们报的几个问题现在都处理好了吗？",
+   "correct": false,
+   "predicted_sql": "SELECT order_no, issue_type, description, service_status, service_notes, reported_date FROM service_ticket WHERE order_no = 'J25-00137' ORDER BY reported_date",
+   "error": null,
+   "repair_used": false,
+   "recall_hit": true,
+   "retrieval_recall_hit": true,
+   "answered": true,
+   "flagged": false,
+   "degraded": false,
+   "degrade_reason": "",
+   "silent_error": true,
+   "flag_reasons": [],
+   "mismatch": "extra_columns",
+   "matched_step": null,
+   "unusable_match": false,
+   "route": "database_query",
+   "route_signals": [
+    "model_classifier"
+   ],
+   "steps": [
+    {
+     "database": "svc_db",
+     "sql": "SELECT order_no, issue_type, description, service_status, service_notes, reported_date FROM service_ticket WHERE order_no = 'J25-00137' ORDER BY reported_date",
+     "success": true,
+     "row_count": 2
+    }
+   ],
+   "cost": {
+    "model_calls": 5,
+    "prompt_tokens": 5964,
+    "completion_tokens": 215,
+    "cache_read_tokens": 0,
+    "reasoning_tokens": 0,
+    "total_tokens": 6179,
+    "tokens_by_component": {
+     "keyword_extractor": 1502,
+     "embedding": 23,
+     "agent_loop": 3949,
+     "thinking": 705
+    },
+    "duration_s": 9.592,
+    "max_progress_gap_s": 4.037,
+    "max_progress_gap_after": "validation"
+   },
+   "route_cost": {
+    "model_calls": 1,
+    "prompt_tokens": 220,
+    "completion_tokens": 47,
+    "cache_read_tokens": 0,
+    "reasoning_tokens": 0,
+    "total_tokens": 267,
+    "tokens_by_component": {
+     "thinking": 267
+    },
+    "duration_s": 1.766,
+    "max_progress_gap_s": 1.766,
+    "max_progress_gap_after": "start",
+    "progress": []
+   }
+  },
+  {
+   "id": "c12",
+   "category": "customer",
+   "query": "J25-00759 补发的铰链寄出来了没有？哪天寄的？",
+   "correct": false,
+   "predicted_sql": "SELECT order_no AS 订单号, part_name AS 补件名称, CASE WHEN NULLIF(TRIM(shipped_date), '') IS NOT NULL THEN '已寄出' ELSE '无寄出日期记录' END AS 寄出情况, shipped_date AS 寄出日期 FROM replacement_part WHERE order_no = 'J25-00759' AND (LOWER(part_name) LIKE '%hinge%' OR part_name LIKE '%铰链%')",
+   "error": null,
+   "repair_used": false,
+   "recall_hit": true,
+   "retrieval_recall_hit": true,
+   "answered": true,
+   "flagged": false,
+   "degraded": false,
+   "degrade_reason": "",
+   "silent_error": true,
+   "flag_reasons": [],
+   "mismatch": "extra_columns",
+   "matched_step": null,
+   "unusable_match": false,
+   "route": "database_query",
+   "route_signals": [
+    "model_classifier"
+   ],
+   "steps": [
+    {
+     "database": "svc_db",
+     "sql": "SELECT order_no AS 订单号, part_name AS 补件名称, CASE WHEN NULLIF(TRIM(shipped_date), '') IS NOT NULL THEN '已寄出' ELSE '无寄出日期记录' END AS 寄出情况, shipped_date AS 寄出日期 FROM replacement_part WHERE order_no = 'J25-00759' AND (LOWER(part_name) LIKE '%hinge%' OR part_name LIKE '%铰链%')",
+     "success": true,
+     "row_count": 1
+    }
+   ],
+   "cost": {
+    "model_calls": 5,
+    "prompt_tokens": 6197,
+    "completion_tokens": 357,
+    "cache_read_tokens": 0,
+    "reasoning_tokens": 0,
+    "total_tokens": 6554,
+    "tokens_by_component": {
+     "keyword_extractor": 1518,
+     "embedding": 28,
+     "agent_loop": 4115,
+     "thinking": 893
+    },
+    "duration_s": 11.47,
+    "max_progress_gap_s": 5.202,
+    "max_progress_gap_after": "validation"
+   },
+   "route_cost": {
+    "model_calls": 1,
+    "prompt_tokens": 225,
+    "completion_tokens": 56,
+    "cache_read_tokens": 0,
+    "reasoning_tokens": 0,
+    "total_tokens": 281,
+    "tokens_by_component": {
+     "thinking": 281
+    },
+    "duration_s": 2.099,
+    "max_progress_gap_s": 2.099,
+    "max_progress_gap_after": "start",
+    "progress": []
+   }
+  },
+  {
+   "id": "c13",
+   "category": "customer",
+   "query": "J25-00443 申请补发的件现在什么状态？",
+   "correct": false,
+   "predicted_sql": "SELECT order_no, part_name, quantity, requested_date, part_status, shipped_date, part_notes FROM replacement_part WHERE order_no = 'J25-00443' ORDER BY requested_date, part_name",
+   "error": null,
+   "repair_used": false,
+   "recall_hit": true,
+   "retrieval_recall_hit": true,
+   "answered": true,
+   "flagged": false,
+   "degraded": false,
+   "degrade_reason": "",
+   "silent_error": true,
+   "flag_reasons": [],
+   "mismatch": "extra_columns",
+   "matched_step": null,
+   "unusable_match": false,
+   "route": "database_query",
+   "route_signals": [
+    "model_classifier"
+   ],
+   "steps": [
+    {
+     "database": "svc_db",
+     "sql": "SELECT order_no, part_name, quantity, requested_date, part_status, shipped_date, part_notes FROM replacement_part WHERE order_no = 'J25-00443' ORDER BY requested_date, part_name",
+     "success": true,
+     "row_count": 1
+    }
+   ],
+   "cost": {
+    "model_calls": 5,
+    "prompt_tokens": 6004,
+    "completion_tokens": 243,
+    "cache_read_tokens": 0,
+    "reasoning_tokens": 0,
+    "total_tokens": 6247,
+    "tokens_by_component": {
+     "keyword_extractor": 1499,
+     "embedding": 24,
+     "agent_loop": 3965,
+     "thinking": 759
+    },
+    "duration_s": 9.158,
+    "max_progress_gap_s": 4.509,
+    "max_progress_gap_after": "validation"
+   },
+   "route_cost": {
+    "model_calls": 1,
+    "prompt_tokens": 218,
+    "completion_tokens": 49,
+    "cache_read_tokens": 0,
+    "reasoning_tokens": 0,
+    "total_tokens": 267,
+    "tokens_by_component": {
+     "thinking": 267
+    },
+    "duration_s": 1.939,
+    "max_progress_gap_s": 1.939,
+    "max_progress_gap_after": "start",
+    "progress": []
+   }
+  },
+  {
+   "id": "c14",
+   "category": "customer",
+   "query": "我有两单 J26-00010 和 J26-00011，分别什么时候交货？",
+   "correct": true,
+   "predicted_sql": "SELECT order_no, delivery_date AS 计划交货日期 FROM orders WHERE order_no IN ('J26-00010', 'J26-00011') ORDER BY order_no",
+   "error": null,
+   "repair_used": false,
+   "recall_hit": true,
+   "retrieval_recall_hit": true,
+   "answered": true,
+   "flagged": false,
+   "degraded": false,
+   "degrade_reason": "",
+   "silent_error": false,
+   "flag_reasons": [],
+   "mismatch": "",
+   "matched_step": 1,
+   "unusable_match": false,
+   "route": "database_query",
+   "route_signals": [
+    "model_classifier"
+   ],
+   "steps": [
+    {
+     "database": "erp_db",
+     "sql": "SELECT order_no, delivery_date AS 计划交货日期 FROM orders WHERE order_no IN ('J26-00010', 'J26-00011') ORDER BY order_no",
+     "success": true,
+     "row_count": 2
+    }
+   ],
+   "cost": {
+    "model_calls": 5,
+    "prompt_tokens": 5835,
+    "completion_tokens": 204,
+    "cache_read_tokens": 0,
+    "reasoning_tokens": 0,
+    "total_tokens": 6039,
+    "tokens_by_component": {
+     "keyword_extractor": 1506,
+     "embedding": 14,
+     "agent_loop": 3797,
+     "thinking": 722
+    },
+    "duration_s": 10.448,
+    "max_progress_gap_s": 5.927,
+    "max_progress_gap_after": "validation"
+   },
+   "route_cost": {
+    "model_calls": 1,
+    "prompt_tokens": 224,
+    "completion_tokens": 38,
+    "cache_read_tokens": 0,
+    "reasoning_tokens": 0,
+    "total_tokens": 262,
+    "tokens_by_component": {
+     "thinking": 262
+    },
+    "duration_s": 1.603,
+    "max_progress_gap_s": 1.603,
+    "max_progress_gap_after": "start",
+    "progress": []
+   }
+  },
+  {
+   "id": "c15",
+   "category": "customer",
+   "query": "j26-00070 到哪了",
+   "correct": false,
+   "predicted_sql": "SELECT order_no, delivery_status, delivered_date, delivery_notes FROM delivery WHERE order_no IN ('J26-00070')",
+   "error": null,
+   "repair_used": false,
+   "recall_hit": true,
+   "retrieval_recall_hit": true,
+   "answered": true,
+   "flagged": true,
+   "degraded": false,
+   "degrade_reason": "",
+   "silent_error": false,
+   "flag_reasons": [
+    "semantic_mismatch"
+   ],
+   "mismatch": "extra_columns",
+   "matched_step": null,
+   "unusable_match": false,
+   "route": "database_query",
+   "route_signals": [
+    "model_classifier"
+   ],
+   "steps": [
+    {
+     "database": "erp_db",
+     "sql": "SELECT order_no,order_status,delivery_date,order_notes FROM orders WHERE order_no='J26-00070'",
+     "success": true,
+     "row_count": 1
+    },
+    {
+     "database": "svc_db",
+     "sql": "SELECT order_no, delivery_status, delivered_date, delivery_notes FROM delivery WHERE order_no IN ('J26-00070')",
+     "success": true,
+     "row_count": 1
+    }
+   ],
+   "cost": {
+    "model_calls": 9,
+    "prompt_tokens": 14582,
+    "completion_tokens": 399,
+    "cache_read_tokens": 6144,
+    "reasoning_tokens": 0,
+    "total_tokens": 14981,
+    "tokens_by_component": {
+     "keyword_extractor": 1495,
+     "embedding": 10,
+     "agent_loop": 11957,
+     "thinking": 1519
+    },
+    "duration_s": 17.172,
+    "max_progress_gap_s": 3.788,
+    "max_progress_gap_after": "validation"
+   },
+   "route_cost": {
+    "model_calls": 1,
+    "prompt_tokens": 212,
+    "completion_tokens": 46,
+    "cache_read_tokens": 0,
+    "reasoning_tokens": 0,
+    "total_tokens": 258,
+    "tokens_by_component": {
+     "thinking": 258
+    },
+    "duration_s": 1.826,
+    "max_progress_gap_s": 1.826,
+    "max_progress_gap_after": "start",
+    "progress": []
+   }
+  },
+  {
+   "id": "c16",
+   "category": "customer",
+   "query": "你好，我们是 J26-00014 那个项目，柜子开始做了没有？工地那边催得紧",
+   "correct": false,
+   "predicted_sql": "SELECT order_no, production_status, current_stage, production_notes FROM work_order WHERE order_no = 'J26-00014'",
+   "error": null,
+   "repair_used": false,
+   "recall_hit": true,
+   "retrieval_recall_hit": true,
+   "answered": true,
+   "flagged": false,
+   "degraded": false,
+   "degrade_reason": "",
+   "silent_error": true,
+   "flag_reasons": [],
+   "mismatch": "extra_columns",
+   "matched_step": null,
+   "unusable_match": false,
+   "route": "database_query",
+   "route_signals": [
+    "model_classifier"
+   ],
+   "steps": [
+    {
+     "database": "prod_db",
+     "sql": "SELECT order_no, production_status, current_stage, production_notes FROM work_order WHERE order_no = 'J26-00014'",
+     "success": true,
+     "row_count": 1
+    }
+   ],
+   "cost": {
+    "model_calls": 5,
+    "prompt_tokens": 6027,
+    "completion_tokens": 202,
+    "cache_read_tokens": 0,
+    "reasoning_tokens": 0,
+    "total_tokens": 6229,
+    "tokens_by_component": {
+     "keyword_extractor": 1519,
+     "embedding": 25,
+     "agent_loop": 3994,
+     "thinking": 691
+    },
+    "duration_s": 8.05,
+    "max_progress_gap_s": 3.441,
+    "max_progress_gap_after": "validation"
+   },
+   "route_cost": {
+    "model_calls": 1,
+    "prompt_tokens": 230,
+    "completion_tokens": 46,
+    "cache_read_tokens": 0,
+    "reasoning_tokens": 0,
+    "total_tokens": 276,
+    "tokens_by_component": {
+     "thinking": 276
+    },
+    "duration_s": 1.834,
+    "max_progress_gap_s": 1.834,
+    "max_progress_gap_after": "start",
+    "progress": []
+   }
+  },
+  {
+   "id": "c17",
+   "category": "customer",
+   "query": "J26-00039 是你们送货上门，还是要我们自己去提？",
+   "correct": true,
+   "predicted_sql": "SELECT order_no, delivery_method FROM delivery WHERE order_no = 'J26-00039'",
+   "error": null,
+   "repair_used": false,
+   "recall_hit": true,
+   "retrieval_recall_hit": true,
+   "answered": true,
+   "flagged": false,
+   "degraded": false,
+   "degrade_reason": "",
+   "silent_error": false,
+   "flag_reasons": [],
+   "mismatch": "",
+   "matched_step": 1,
+   "unusable_match": false,
+   "route": "database_query",
+   "route_signals": [
+    "model_classifier"
+   ],
+   "steps": [
+    {
+     "database": "svc_db",
+     "sql": "SELECT order_no, delivery_method FROM delivery WHERE order_no = 'J26-00039'",
+     "success": true,
+     "row_count": 1
+    }
+   ],
+   "cost": {
+    "model_calls": 5,
+    "prompt_tokens": 5777,
+    "completion_tokens": 187,
+    "cache_read_tokens": 0,
+    "reasoning_tokens": 0,
+    "total_tokens": 5964,
+    "tokens_by_component": {
+     "keyword_extractor": 1504,
+     "embedding": 22,
+     "agent_loop": 3770,
+     "thinking": 668
+    },
+    "duration_s": 11.811,
+    "max_progress_gap_s": 4.025,
+    "max_progress_gap_after": "validation"
+   },
+   "route_cost": {
+    "model_calls": 1,
+    "prompt_tokens": 223,
+    "completion_tokens": 48,
+    "cache_read_tokens": 0,
+    "reasoning_tokens": 0,
+    "total_tokens": 271,
+    "tokens_by_component": {
+     "thinking": 271
+    },
+    "duration_s": 1.703,
+    "max_progress_gap_s": 1.703,
+    "max_progress_gap_after": "start",
+    "progress": []
+   }
+  },
+  {
+   "id": "c18",
+   "category": "customer",
+   "query": "J26-00024 现在什么进度了？",
+   "correct": false,
+   "predicted_sql": "SELECT order_no, order_status, delivery_date, order_notes FROM orders WHERE order_no = 'J26-00024'",
+   "error": null,
+   "repair_used": false,
+   "recall_hit": true,
+   "retrieval_recall_hit": true,
+   "answered": true,
+   "flagged": false,
+   "degraded": false,
+   "degrade_reason": "",
+   "silent_error": true,
+   "flag_reasons": [],
+   "mismatch": "extra_columns",
+   "matched_step": null,
+   "unusable_match": false,
+   "route": "database_query",
+   "route_signals": [
+    "model_classifier"
+   ],
+   "steps": [
+    {
+     "database": "erp_db",
+     "sql": "SELECT order_no, order_status, delivery_date, order_notes FROM orders WHERE order_no = 'J26-00024'",
+     "success": true,
+     "row_count": 1
+    }
+   ],
+   "cost": {
+    "model_calls": 8,
+    "prompt_tokens": 18106,
+    "completion_tokens": 395,
+    "cache_read_tokens": 9216,
+    "reasoning_tokens": 0,
+    "total_tokens": 18501,
+    "tokens_by_component": {
+     "keyword_extractor": 1501,
+     "embedding": 15,
+     "agent_loop": 16312,
+     "thinking": 673
+    },
+    "duration_s": 16.998,
+    "max_progress_gap_s": 4.192,
+    "max_progress_gap_after": "validation"
+   },
+   "route_cost": {
+    "model_calls": 1,
+    "prompt_tokens": 215,
+    "completion_tokens": 46,
+    "cache_read_tokens": 0,
+    "reasoning_tokens": 0,
+    "total_tokens": 261,
+    "tokens_by_component": {
+     "thinking": 261
+    },
+    "duration_s": 1.919,
+    "max_progress_gap_s": 1.919,
+    "max_progress_gap_after": "start",
+    "progress": []
+   }
+  },
+  {
+   "id": "c19",
+   "category": "customer",
+   "query": "J25-00068 是加急单吗？",
+   "correct": false,
+   "predicted_sql": "SELECT order_no, CASE is_rush WHEN 1 THEN '是' WHEN 0 THEN '否' ELSE '未知' END AS 是否加急 FROM work_order WHERE order_no = 'J25-00068'",
+   "error": null,
+   "repair_used": false,
+   "recall_hit": true,
+   "retrieval_recall_hit": true,
+   "answered": true,
+   "flagged": false,
+   "degraded": false,
+   "degrade_reason": "",
+   "silent_error": true,
+   "flag_reasons": [],
+   "mismatch": "wrong_values",
+   "matched_step": null,
+   "unusable_match": false,
+   "route": "database_query",
+   "route_signals": [
+    "model_classifier"
+   ],
+   "steps": [
+    {
+     "database": "prod_db",
+     "sql": "SELECT order_no, CASE is_rush WHEN 1 THEN '是' WHEN 0 THEN '否' ELSE '未知' END AS 是否加急 FROM work_order WHERE order_no = 'J25-00068'",
+     "success": true,
+     "row_count": 1
+    }
+   ],
+   "cost": {
+    "model_calls": 5,
+    "prompt_tokens": 6804,
+    "completion_tokens": 212,
+    "cache_read_tokens": 0,
+    "reasoning_tokens": 0,
+    "total_tokens": 7016,
+    "tokens_by_component": {
+     "keyword_extractor": 1489,
+     "embedding": 18,
+     "agent_loop": 4779,
+     "thinking": 730
+    },
+    "duration_s": 8.994,
+    "max_progress_gap_s": 4.183,
+    "max_progress_gap_after": "validation"
+   },
+   "route_cost": {
+    "model_calls": 1,
+    "prompt_tokens": 214,
+    "completion_tokens": 48,
+    "cache_read_tokens": 0,
+    "reasoning_tokens": 0,
+    "total_tokens": 262,
+    "tokens_by_component": {
+     "thinking": 262
+    },
+    "duration_s": 1.845,
+    "max_progress_gap_s": 1.845,
+    "max_progress_gap_after": "start",
+    "progress": []
+   }
+  },
+  {
+   "id": "c20",
+   "category": "customer",
+   "query": "J26-00119 的送货地址是哪个？我想核对一下",
+   "correct": true,
+   "predicted_sql": "SELECT order_no, address FROM orders WHERE order_no = 'J26-00119'",
+   "error": null,
+   "repair_used": false,
+   "recall_hit": true,
+   "retrieval_recall_hit": true,
+   "answered": true,
+   "flagged": false,
+   "degraded": false,
+   "degrade_reason": "",
+   "silent_error": false,
+   "flag_reasons": [],
+   "mismatch": "",
+   "matched_step": 1,
+   "unusable_match": false,
+   "route": "database_query",
+   "route_signals": [
+    "model_classifier"
+   ],
+   "steps": [
+    {
+     "database": "erp_db",
+     "sql": "SELECT order_no, address FROM orders WHERE order_no = 'J26-00119'",
+     "success": true,
+     "row_count": 1
+    }
+   ],
+   "cost": {
+    "model_calls": 5,
+    "prompt_tokens": 6957,
+    "completion_tokens": 167,
+    "cache_read_tokens": 0,
+    "reasoning_tokens": 0,
+    "total_tokens": 7124,
+    "tokens_by_component": {
+     "keyword_extractor": 1494,
+     "embedding": 15,
+     "agent_loop": 4950,
+     "thinking": 665
+    },
+    "duration_s": 8.099,
+    "max_progress_gap_s": 3.675,
+    "max_progress_gap_after": "validation"
+   },
+   "route_cost": {
+    "model_calls": 1,
+    "prompt_tokens": 221,
+    "completion_tokens": 43,
+    "cache_read_tokens": 0,
+    "reasoning_tokens": 0,
+    "total_tokens": 264,
+    "tokens_by_component": {
+     "thinking": 264
+    },
+    "duration_s": 1.993,
+    "max_progress_gap_s": 1.993,
+    "max_progress_gap_after": "start",
+    "progress": []
+   }
+  },
+  {
+   "id": "c21",
+   "category": "customer",
+   "query": "Where is my order J26-00142?",
+   "correct": false,
+   "predicted_sql": "SELECT order_no, delivery_status, delivery_method, delivered_date, delivery_notes FROM delivery WHERE order_no IN ('J26-00142')",
+   "error": null,
+   "repair_used": false,
+   "recall_hit": true,
+   "retrieval_recall_hit": true,
+   "answered": true,
+   "flagged": false,
+   "degraded": false,
+   "degrade_reason": "",
+   "silent_error": true,
+   "flag_reasons": [],
+   "mismatch": "extra_columns",
+   "matched_step": null,
+   "unusable_match": false,
+   "route": "database_query",
+   "route_signals": [
+    "model_classifier"
+   ],
+   "steps": [
+    {
+     "database": "erp_db",
+     "sql": "SELECT order_no, order_status, delivery_date AS scheduled_delivery_date FROM orders WHERE order_no = 'J26-00142'",
+     "success": true,
+     "row_count": 1
+    },
+    {
+     "database": "svc_db",
+     "sql": "SELECT order_no, delivery_status, delivery_method, delivered_date, delivery_notes FROM delivery WHERE order_no IN ('J26-00142')",
+     "success": true,
+     "row_count": 1
+    }
+   ],
+   "cost": {
+    "model_calls": 9,
+    "prompt_tokens": 14252,
+    "completion_tokens": 405,
+    "cache_read_tokens": 6144,
+    "reasoning_tokens": 0,
+    "total_tokens": 14657,
+    "tokens_by_component": {
+     "keyword_extractor": 1492,
+     "embedding": 15,
+     "agent_loop": 11615,
+     "thinking": 1535
+    },
+    "duration_s": 17.13,
+    "max_progress_gap_s": 4.1,
+    "max_progress_gap_after": "validation"
+   },
+   "route_cost": {
+    "model_calls": 1,
+    "prompt_tokens": 213,
+    "completion_tokens": 55,
+    "cache_read_tokens": 0,
+    "reasoning_tokens": 0,
+    "total_tokens": 268,
+    "tokens_by_component": {
+     "thinking": 268
+    },
+    "duration_s": 1.996,
+    "max_progress_gap_s": 1.996,
+    "max_progress_gap_after": "start",
+    "progress": []
+   }
+  },
+  {
+   "id": "c22",
+   "category": "customer",
+   "query": "When will order J25-00988 be delivered?",
+   "correct": true,
+   "predicted_sql": "SELECT order_no, delivery_date AS scheduled_delivery_date FROM orders WHERE order_no = 'J25-00988'",
+   "error": null,
+   "repair_used": false,
+   "recall_hit": true,
+   "retrieval_recall_hit": true,
+   "answered": true,
+   "flagged": false,
+   "degraded": false,
+   "degrade_reason": "",
+   "silent_error": false,
+   "flag_reasons": [],
+   "mismatch": "",
+   "matched_step": 1,
+   "unusable_match": false,
+   "route": "database_query",
+   "route_signals": [
+    "model_classifier"
+   ],
+   "steps": [
+    {
+     "database": "erp_db",
+     "sql": "SELECT order_no, delivery_date AS scheduled_delivery_date FROM orders WHERE order_no = 'J25-00988'",
+     "success": true,
+     "row_count": 1
+    }
+   ],
+   "cost": {
+    "model_calls": 5,
+    "prompt_tokens": 6909,
+    "completion_tokens": 181,
+    "cache_read_tokens": 0,
+    "reasoning_tokens": 0,
+    "total_tokens": 7090,
+    "tokens_by_component": {
+     "keyword_extractor": 1498,
+     "embedding": 26,
+     "agent_loop": 4893,
+     "thinking": 673
+    },
+    "duration_s": 10.653,
+    "max_progress_gap_s": 5.927,
+    "max_progress_gap_after": "validation"
+   },
+   "route_cost": {
+    "model_calls": 1,
+    "prompt_tokens": 214,
+    "completion_tokens": 44,
+    "cache_read_tokens": 0,
+    "reasoning_tokens": 0,
+    "total_tokens": 258,
+    "tokens_by_component": {
+     "thinking": 258
+    },
+    "duration_s": 2.085,
+    "max_progress_gap_s": 2.085,
+    "max_progress_gap_after": "start",
+    "progress": []
+   }
+  },
+  {
+   "id": "c23",
+   "category": "customer",
+   "query": "Why hasn't J25-00094 shipped yet?",
+   "correct": false,
+   "predicted_sql": "SELECT order_no,delivery_status,delivered_date,delivery_notes FROM delivery WHERE order_no='J25-00094'",
+   "error": null,
+   "repair_used": false,
+   "recall_hit": true,
+   "retrieval_recall_hit": true,
+   "answered": true,
+   "flagged": true,
+   "degraded": false,
+   "degrade_reason": "",
+   "silent_error": false,
+   "flag_reasons": [
+    "semantic_mismatch",
+    "semantic_mismatch"
+   ],
+   "mismatch": "extra_columns",
+   "matched_step": null,
+   "unusable_match": false,
+   "route": "database_query",
+   "route_signals": [
+    "model_classifier"
+   ],
+   "steps": [
+    {
+     "database": "erp_db",
+     "sql": "SELECT order_no,order_status,delivery_date,order_notes FROM orders WHERE order_no='J25-00094'",
+     "success": true,
+     "row_count": 1
+    },
+    {
+     "database": "prod_db",
+     "sql": "SELECT order_no,production_status,current_stage,production_notes FROM work_order WHERE order_no='J25-00094'",
+     "success": true,
+     "row_count": 1
+    },
+    {
+     "database": "svc_db",
+     "sql": "SELECT order_no,delivery_status,delivered_date,delivery_notes FROM delivery WHERE order_no='J25-00094'",
+     "success": true,
+     "row_count": 1
+    }
+   ],
+   "cost": {
+    "model_calls": 10,
+    "prompt_tokens": 11151,
+    "completion_tokens": 562,
+    "cache_read_tokens": 3072,
+    "reasoning_tokens": 0,
+    "total_tokens": 11713,
+    "tokens_by_component": {
+     "keyword_extractor": 1491,
+     "embedding": 14,
+     "agent_loop": 7960,
+     "thinking": 2248
+    },
+    "duration_s": 21.083,
+    "max_progress_gap_s": 4.349,
+    "max_progress_gap_after": "generation"
+   },
+   "route_cost": {
+    "model_calls": 1,
+    "prompt_tokens": 213,
+    "completion_tokens": 48,
+    "cache_read_tokens": 0,
+    "reasoning_tokens": 0,
+    "total_tokens": 261,
+    "tokens_by_component": {
+     "thinking": 261
+    },
+    "duration_s": 1.815,
+    "max_progress_gap_s": 1.815,
+    "max_progress_gap_after": "start",
+    "progress": []
+   }
+  },
+  {
+   "id": "c24",
+   "category": "customer",
+   "query": "Has the replacement part for order J25-00060 been shipped?",
+   "correct": false,
+   "predicted_sql": "SELECT order_no, part_name, shipped_date FROM replacement_part WHERE order_no = 'J25-00060'",
+   "error": null,
+   "repair_used": false,
+   "recall_hit": true,
+   "retrieval_recall_hit": true,
+   "answered": true,
+   "flagged": false,
+   "degraded": false,
+   "degrade_reason": "",
+   "silent_error": true,
+   "flag_reasons": [],
+   "mismatch": "wrong_values",
+   "matched_step": null,
+   "unusable_match": false,
+   "route": "database_query",
+   "route_signals": [
+    "model_classifier"
+   ],
+   "steps": [
+    {
+     "database": "svc_db",
+     "sql": "SELECT order_no, part_name, shipped_date FROM replacement_part WHERE order_no = 'J25-00060'",
+     "success": true,
+     "row_count": 1
+    }
+   ],
+   "cost": {
+    "model_calls": 5,
+    "prompt_tokens": 5974,
+    "completion_tokens": 192,
+    "cache_read_tokens": 0,
+    "reasoning_tokens": 0,
+    "total_tokens": 6166,
+    "tokens_by_component": {
+     "keyword_extractor": 1499,
+     "embedding": 20,
+     "agent_loop": 3967,
+     "thinking": 680
+    },
+    "duration_s": 8.477,
+    "max_progress_gap_s": 4.138,
+    "max_progress_gap_after": "validation"
+   },
+   "route_cost": {
+    "model_calls": 1,
+    "prompt_tokens": 217,
+    "completion_tokens": 51,
+    "cache_read_tokens": 0,
+    "reasoning_tokens": 0,
+    "total_tokens": 268,
+    "tokens_by_component": {
+     "thinking": 268
+    },
+    "duration_s": 2.219,
+    "max_progress_gap_s": 2.219,
+    "max_progress_gap_after": "start",
+    "progress": []
+   }
+  }
+ ],
+ "ab_batch": {
+  "index": 14,
+  "suite": "customer",
+  "mode": "loop",
+  "round": 1,
+  "label": "批 15/16 customer-loop-r1"
+ }
+}
