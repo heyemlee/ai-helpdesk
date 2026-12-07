@@ -148,7 +148,7 @@ class LoopFlowTest(_LoopCase):
         self.assertEqual([request.messages[0]["content"] for request in second.requests], [system, system])
         self.assertNotIn("<<", system)
         self.assertNotIn("带上业务编号", system, "这句会让模型多带编号")
-        # 12-06 第二轮试跑：这句让列表只剩金额，丢了每条记录的单号
+        # 12-06 第二轮试跑：这句比流水线严，列表只剩金额，丢了每条记录的单号
         self.assertNotIn("问到哪个字段就只给哪个字段", system)
         for rule in (
             "最多再带一个识别这条记录的编号或名称",
@@ -156,17 +156,21 @@ class LoopFlowTest(_LoopCase):
             "取值原样输出",
             "不要用 CASE 把编码、状态或 1/0 翻成文字",
             "不要用 LEFT JOIN 和 COALESCE",
-            # 列多条记录的数值：每行带一个识别字段（流水线规划规则 9、11 的另一半）
-            "每行先带一个认得出它的字段，再放数值：单据带单号",
-            "问的是它下面的明细时，各行不用再带这个编号",
-            "按有编号的对象分组就输出编号，名称不能代替编号",
+            "快照编号、流水号这类只在系统内部用的编号，也不拿它们标识记录",
+            "问题没问的状态、备注、日期、单位，不把它们当成补充信息带上",
+            # 规划规则 12：按明细表分组
+            "按明细表里的 X 分组即可，不要以 X 的主表为准",
         ):
             self.assertIn(rule, system)
-        # DISTINCT 只给「有哪些取值」和一对多关联带出来的重复：两条同名的明细是两件东西，合并了就少报一件
-        self.assertIn("名称相同也不合并", system)
-        self.assertIn("问的是有哪些人、哪些取值时，同一个取值只列一次，加 DISTINCT", system)
-        # 只要记录里登记的人名这类取值时，问的是有哪些人，不是逐条记录
-        self.assertIn("只要记录里登记的人名、地点这类取值", system)
+        # 规划规则 9、11 区分逐条明细和属性取值，看的是输出列，不是问题里有没有「记录」两个字：
+        # 有度量的逐条明细带着各自的编号、不去重，同名的明细也就不会被合并；只有取值的才去重
+        for rule in (
+            "「逐条」只是不汇总，不等于不去重，要看输出列",
+            "是逐条明细：每条记录各占一行，带上这条记录自己的业务编号，不去重",
+            "是属性取值：同一个取值重复出现没有意义，加 DISTINCT 去重",
+            "逐条明细输出问到的字段和每条记录自己的业务编号",
+        ):
+            self.assertIn(rule, system)
 
     def test_cross_database_answer_expands_the_handle_and_keeps_its_dependency(self):
         model = self.script(
