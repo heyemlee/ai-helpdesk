@@ -163,7 +163,7 @@ class LoopFlowTest(_LoopCase):
         ):
             self.assertIn(rule, system)
         # 规划规则 9、11 区分逐条明细和属性取值，看的是输出列，不是问题里有没有「记录」两个字：
-        # 有度量的逐条明细带着各自的编号、不去重，同名的明细也就不会被合并；只有取值的才去重
+        # 有度量的逐条明细带着各自的编号、不去重；只有取值的才去重
         for rule in (
             "「逐条」只是不汇总，不等于不去重，要看输出列",
             "是逐条明细：每条记录各占一行，带上这条记录自己的业务编号，不去重",
@@ -171,6 +171,12 @@ class LoopFlowTest(_LoopCase):
             "逐条明细输出问到的字段和每条记录自己的业务编号",
         ):
             self.assertIn(rule, system)
+        # 规划规则 11：上级记录下的各条明细靠类型、名称区分，这些是明细行的标识，不是取值。
+        # 没有度量也不能去重：两条同名的明细是两件东西，合并了就少报一件（PR #51 审查）。
+        # 只在问题给了上级编号时成立，免得「工时记录中的工人姓名」这类取值题也不去重（q043）
+        self.assertIn("问题给了一条上级记录的编号、问它下面的各条明细时", system)
+        self.assertIn("也是逐条明细，每条明细各占一行，不去重，名称相同也不合并", system,
+                      "两条同名的明细是两件东西，合并了就少报一件")
 
     def test_cross_database_answer_expands_the_handle_and_keeps_its_dependency(self):
         model = self.script(
