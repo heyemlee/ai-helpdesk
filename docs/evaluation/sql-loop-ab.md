@@ -1,28 +1,30 @@
 # SQL agent: pipeline vs. tool loop
 
-[SQL agent](../../ai-sql-agent/README.md#features) · [Raw results, in Chinese](../../ai-sql-agent/benchmark/baseline/2026-12-04/README.md) · [Tool-loop A/B in the support agent](tool-loop-ab.md)
+[SQL agent](../../ai-sql-agent/README.md#features) · Raw results, in Chinese: [run 1](../../ai-sql-agent/benchmark/baseline/2026-12-04/README.md), [run 2](../../ai-sql-agent/benchmark/baseline/2026-12-07/README.md) · [Tool-loop A/B in the support agent](tool-loop-ab.md)
 
-After retrieval, the SQL agent can answer in two ways. The pipeline (`AI_SQL_AGENT_MODE=pipeline`, the default) plans one step per data source, has the coder model write each step's SQL, checks it and runs it. The tool loop (`loop`) gives the coder model three tools, `search_schema`, `run_sql` and `submit`, and lets it pick the next step from what each one returns, within a fixed budget; a step on another database takes the earlier result as a `{{rK.column}}` reference inside `IN ( )`. Before an answer is accepted, pre-delivery checks can send it back to the model, once per check and statement. This run compares the two modes on the same questions, pair by pair, and checks the five conditions the loop has to meet to become the default.
+After retrieval, the SQL agent can answer in two ways. The pipeline (`AI_SQL_AGENT_MODE=pipeline`, the default) plans one step per data source, has the coder model write each step's SQL, checks it and runs it. The tool loop (`loop`) gives the coder model three tools, `search_schema`, `run_sql` and `submit`, and lets it pick the next step from what each one returns, within a fixed budget; a step on another database takes the earlier result as a `{{rK.column}}` reference inside `IN ( )`. Before an answer is accepted, pre-delivery checks can send it back to the model, once per check and statement. Two runs compare the two modes on the same questions, pair by pair, against the five conditions the loop has to meet to become the default. The second reran only the loop, after its prompt took over the pipeline's output rules.
 
 ## Result
 
-The pipeline stays the default. The loop meets two of the five conditions, hard cases and cost, and misses the other three.
+The pipeline is still the default. In run 1 the loop met two of the five conditions. Between the runs only the loop's system prompt changed, so run 2 reran the loop alone and compares it with run 1's pipeline numbers. The loop now meets four conditions. It misses condition 1 on one of the eight gate lines, the share of columns sent to the model: 40.26% against a 40% limit. The pipeline misses that line too, at 40.32%, and the line measures the retrieval step both modes share.
 
-| Condition                                       | Pipeline              | Loop                  | Required                         | Met |
-| ----------------------------------------------- | --------------------- | --------------------- | -------------------------------- | --- |
-| 1. Gate: the eight release-gate lines           | 6 of 8 pass           | 5 of 8 pass           | all eight pass for the loop      | no  |
-| 1. Gate: overall accuracy                       | 96.89%                | 88.89%                | at most 1 point below            | no  |
-| 1. Gate: pass^3                                 | 72 of 75              | 66 of 75              | no lower                         | no  |
-| 2. Hard cases: correct per round                | 15.33                 | 22.67                 | 5 more or better                 | yes |
-| 3. Customer phrasings: correct                  | 18 of 24              | 7 of 24               | no lower                         | no  |
-| 4. Silent error rate: gate / hard / customer    | 3.11% / 8.00% / 25.0% | 7.56% / 2.67% / 54.2% | no higher in any of the three    | no  |
-| 5. Cost: median model calls a question          | 5                     | 4                     | at most one more                 | yes |
-| 5. Cost: loop latency, 95th percentile          | —                     | 23.3 s                | 40 s or less                     | yes |
-| 5. Cost: loop runs that hit the budget or gave no answer | —            | 0                     | 5% or less                       | yes |
+| Condition                                       | Pipeline, run 1       | Loop, run 1           | Loop, run 2           | Required                         | Met in run 2 |
+| ----------------------------------------------- | --------------------- | --------------------- | --------------------- | -------------------------------- | ------------ |
+| 1. Gate: the eight release-gate lines           | 6 of 8 pass           | 5 of 8 pass           | 7 of 8 pass           | all eight pass for the loop      | no           |
+| 1. Gate: overall accuracy                       | 96.89%                | 88.89%                | 96.44%                | at most 1 point below            | yes          |
+| 1. Gate: pass^3                                 | 72 of 75              | 66 of 75              | 72 of 75              | no lower                         | yes          |
+| 2. Hard cases: correct per round                | 15.33                 | 22.67                 | 25.00                 | 5 more or better                 | yes          |
+| 3. Customer phrasings: correct                  | 18 of 24              | 7 of 24               | 23 of 24              | no lower                         | yes          |
+| 4. Silent error rate: gate / hard / customer    | 3.11% / 8.00% / 25.0% | 7.56% / 2.67% / 54.2% | 1.78% / 0% / 4.2%     | no higher in any of the three    | yes          |
+| 5. Cost: median model calls a question          | 5                     | 4                     | 4                     | at most one more                 | yes          |
+| 5. Cost: loop latency, 95th percentile          | —                     | 23.3 s                | 20.4 s                | 40 s or less                     | yes          |
+| 5. Cost: loop runs that hit the budget or gave no answer | —            | 0                     | 0                     | 5% or less                       | yes          |
 
-The loop lost at the last step: where it was wrong and the pipeline right, the error was in what it output, not in its filters or joins. It added or swapped columns (11 gate runs, 9 customer questions) or rewrote the values it returned (8 gate runs, 2 customer questions). Where the pipeline is weak, the loop was clearly better: on large intermediate results it went from 0 of 15 to 15 of 15.
+In run 1 the loop lost at the last step: where it was wrong and the pipeline right, the error was in what it output, not in its filters or joins. It added or swapped columns (11 gate runs, 9 customer questions) or rewrote the values it returned (8 gate runs, 2 customer questions). With the pipeline's output rules in its prompt, run 2 got 17 of those 19 gate runs and 10 of those 11 customer questions right. On the gate the loop is still wrong in 8 of 225 runs, all on which column identifies a record. Where the pipeline is weak, the loop stayed ahead: 25 of 25 hard cases in every round, where the pipeline averaged 15.33.
 
 ## Conditions
+
+These are run 1's. Run 2 kept them except where [its section](#run-2-the-loop-with-the-pipelines-output-rules) says otherwise.
 
 - **Code:** `7a2d3ef`, the main branch after the tool loop (`0116785`), its pre-delivery checks (`870109f`) and its observability (`b7e126d`) were merged. A clean worktree; both arms in one process, differing only in the query mode.
 - **Model:** `gpt-6.2-sol` for chat and coder, provider `openai`, through an OpenAI-compatible relay. The loop uses the coder model.
@@ -43,14 +45,16 @@ The loop lost at the last step: where it was wrong and the pipeline right, the e
 
 ## Reproduce
 
-From `ai-sql-agent/`, every number below can be recomputed from the committed files, offline:
+From `ai-sql-agent/`, every number below can be recomputed from the committed files, offline. Run 1, and run 2 against run 1's pipeline:
 
 ```bash
 PYTHONPATH=src:. .venv/bin/python benchmark/baseline/2026-12-04/ab_stats.py \
   benchmark/baseline/2026-12-04 "$TMPDIR/ab-check"
+PYTHONPATH=src:. .venv/bin/python benchmark/baseline/2026-12-07/run2_stats.py \
+  benchmark/baseline/2026-12-04 benchmark/baseline/2026-12-07 "$TMPDIR/run2-check"
 ```
 
-A new run spends about 4,300 chat requests, 8M tokens and three hours. With a model and remote embeddings configured:
+A new run of both arms spends about 4,300 chat requests, 8M tokens and three hours; run 2, the loop arm alone, spent 1,725 requests, 3.5M tokens and 66 minutes. With a model and remote embeddings configured:
 
 ```bash
 AI_SQL_SEMANTIC_DIR= AI_SQL_PGVECTOR_DSN= AI_SQL_HTTP_MAX_RETRIES=5 \
@@ -59,6 +63,8 @@ PYTHONPATH=src:. .venv/bin/python benchmark/baseline/2026-12-04/ab_run.py out/ \
   --chat-cap 5300 --embed-cap 1300 --per-category 10 --rounds 3 --seed 20261202 --full-categories cross_db
 PYTHONPATH=src:. .venv/bin/python benchmark/baseline/2026-12-04/ab_stats.py out/
 ```
+
+For the loop arm alone, as in run 2, run `benchmark/baseline/2026-12-07/ab_run.py` with the same settings and `--modes loop --only-suites gate,hard,customer --check-first gate-r1:72,customer-r1:18 --chat-cap 2000 --embed-cap 600`, then `run2_stats.py benchmark/baseline/2026-12-04 out/`.
 
 ## Run 1: the loop as merged
 
@@ -132,20 +138,103 @@ Paired differences, loop minus pipeline, with bootstrap 95% intervals: on the ga
 
 All 364 loop runs ended with `submit`; none hit the budget. A run took a median of one model call in the loop (95th percentile 3, at most 4), since `run_sql` with `final` set runs and delivers in the same call, and a median of one SQL statement (at most 4). The pre-delivery checks sent an answer back 14 times: for an aggregation the question did not ask for 11 times, and 9 of those runs ended right; for an empty result 3 times, and none of those did; they ran 10 probe queries of their own.
 
+## Run 2: the loop with the pipeline's output rules
+
+Commit `f583802`, 2026-12-07, 21:00–22:06 UTC. From `7a2d3ef` the only change under `ai-sql-agent/src` is the loop's `SYSTEM_PROMPT` in [pipeline/agent_loop.py](../../ai-sql-agent/src/ai_sql_agent/pipeline/agent_loop.py), so the pipeline runs the same code on both commits. Rules 1 and 3 of the loop's prompt now follow planning rules 9 and 11: a detail row carries its own business number and is not deduplicated, a list of values is deduplicated and carries no number, and nothing goes out that the question did not ask for. A new rule 4 returns values as stored: no rounding, scaling, `CASE` translation or filling unless the question asks for it. Rule 5 groups on the detail table, as planning rule 12 does.
+
+- **Run:** the loop arm only, with run 1's model, retrieval, call settings, loop budget and cases.
+  - It ran the gate subset and the hard cases in three rounds each, and the customer phrasings in one.
+  - The held-out set was not rerun. It measures retrieval only, which both modes share and which did not change; its gate line reuses run 1's loop batch.
+  - Batches keep run 1's numbers and file names.
+- **Early stop:** gate round 1 and the customer phrasings ran first. The run was set to stop if the loop answered fewer than 72 of 75 or 18 of 24.
+  - The loop's pass^3 cannot exceed its first round, and 72 and 18 are the pipeline's pass^3 and customer score.
+  - The loop answered 72 and 23, so the other five batches ran.
+- **Calls:** 1,725 chat requests (cap 2,000) and 341 embedding requests (cap 600), all successful at the first attempt. The median chat call per batch was 2.03–2.17 s, against 1.89–2.36 s in run 1.
+- **Two earlier attempts are not in the record:**
+  - On 2026-12-06, on `5dc2ef3`, where the prompt restated the rules in its own words, the relay returned 503s during gate round 2 and the run stopped. Round 1 had scored 66 of 75, and its new losses all dropped the record numbers from listings. That led to porting the planning rules' own wording.
+  - On 2026-12-07, a run on `7952ae4` was stopped by hand after 12 questions, when that port replaced it.
+
+### Gate subset
+
+| Line                                    | Threshold        | Pipeline, run 1 | Loop, run 2                     |
+| --------------------------------------- | ---------------- | --------------- | ------------------------------- |
+| Column recall, evaluation set           | 95% or more      | 100%            | 100%                            |
+| Column recall, held-out set             | 85% or more      | 100%            | 100% (run 1's batch)            |
+| Share of columns sent to the model      | 40% or less      | 40.32% ✗        | 40.26% ✗ (39.97, 40.20, 40.62)  |
+| Single-database accuracy                | 85% or more      | 99.33%          | 98.00%                          |
+| Cross-database accuracy                 | 90% or more      | 92.00%          | 93.33% (92, 92, 96)             |
+| Silent error rate                       | 3% or less       | 3.11% ✗         | 1.78%                           |
+| Correct answers flagged as risky        | 20% or less      | 10.09%          | 16.58%                          |
+| Gap between retrieval and prompt recall | 3 points or less | 0               | 0                               |
+
+The share of columns is counted on the schema graph that retrieval builds before the mode is chosen. Columns the loop looks up later with `search_schema` are not in it. The two arms were within 0.2 points of each other on this line in both runs, and both were above it. Reweighted to the full gate's mix: accuracy 98.11% against 97.22%, silent errors 1.89% for both, false alarms 6.67% against 10.63%.
+
+By category, correct out of three rounds: multi_join 29 → 27 of 30, cross_db 69 → 70 of 75; the other four 30 of 30 in both.
+
+Of 225 pairs, the loop did better in 3 and worse in 4, which comes to 0.33 fewer correct a round. It did better on q110 in every round, which both arms got wrong in run 1. It did worse on q049 and q108 in rounds 1 and 2. Both were right in 214 pairs, and both wrong in 4: q117 in every round and q049 in round 3. Of the 19 runs the loop lost in run 1, 17 are now right: q043, q069, q103, q111 and q125 in every round, and q056 in rounds 2 and 3. All 8 of the loop's wrong runs come down to the column that identifies a record:
+
+| Task                                                        | Runs            | Loop, run 2                        | Gold                                  |
+| ----------------------------------------------------------- | --------------- | ---------------------------------- | ------------------------------------- |
+| q049, on-hand quantity of sheet materials                   | 3, all silent   | `material_code, on_hand_qty`       | `material_name, on_hand_qty`          |
+| q117, contract amount of projects with finished work orders | 3, one silent   | `project_code, contract_amt`       | `DISTINCT project_name, contract_amt` |
+| q108, current production step of over-budget projects       | 2, both flagged | `DISTINCT current_process`, 4 rows | `job_no, current_process`, 5 rows     |
+
+- **q049 and q117** return a measure. Rule 1 therefore treats each row as a detail row with the record's own business number, and the loop returned the code where the gold has the name. The pipeline returns the code for q117 in every round and for q049 in round 3. Scoring allows one extra column, so returning both would have passed.
+- **q108** was right in all six runs of run 1 and in round 3 here (`DISTINCT job_no, current_process`). In rounds 1 and 2 the loop treated the steps as a list of values. The over-budget projects are picked by a condition rather than named, and the output has no measure; for that case rules 1 and 3 say to deduplicate and leave the number out. Four steps came back with no way to tell which project is at which. The semantic check flagged both runs.
+
+### Hard cases
+
+The loop answered 25 of 25 in every round, with no silent errors. By category, against the loop in run 1:
+- large intermediate results stayed at 15 of 15;
+- value spelling and three-database chains went from 12 to 15 of 15;
+- join fan-out went from 14 to 15 of 15.
+
+Of 75 pairs against the pipeline, the loop did better in 29 and worse in none.
+
+### Customer phrasings
+
+The loop answered 23 of 24, against 18 for the pipeline and 7 for the loop in run 1. Against the pipeline, it did better on six questions and worse on one.
+- Five of the six, c08 and c10–c13, ask about the lines of one order. The pipeline returned two columns the gold does not have: the order number, plus a description, part name or model. The loop returned at most one, which the scoring allows.
+- The one it got wrong, c02, asks where an order is. The loop returned the order number, the current step and the production status; the gold has only the step. The values are right, but two extra columns count as wrong, and it was not flagged.
+
+### Cost
+
+Over the three scored suites, 324 runs per arm.
+
+|                                               | Pipeline, run 1        | Loop, run 2           |
+| --------------------------------------------- | ---------------------- | --------------------- |
+| Model calls a question, median / p95 / mean   | 5 / 10 / 6.37          | 4 / 8 / 5.25          |
+| Latency, median / p95 / mean                  | 13.1 / 32.6 / 17.8 s   | 10.0 / 20.4 / 12.1 s  |
+| Longest wait between progress events, p95     | 12.9 s                 | 5.5 s                 |
+| Tokens a question, input / output / cached    | 12,044 / 431 / 2,121   | 10,664 / 258 / 3,297  |
+
+The longer prompt raised the loop's input from 9,454 tokens a question in run 1 to 10,664, still below the pipeline. Paired differences, loop minus pipeline, with bootstrap 95% intervals:
+- Gate: −1.20 model calls [−1.30, −1.11], −5.88 s [−7.13, −4.79] and −2,172 input tokens [−2,515, −1,777].
+- Hard cases: −1.00 calls [−1.41, −0.52] and −6.56 s [−8.83, −4.60], with no clear difference in input tokens.
+- Customer phrasings: no clear difference.
+
+The two arms ran on different days, so the latency differences rest on the relay's speed being close on both (see Calls above).
+
+### Loop behaviour
+
+All 324 runs ended with `submit`; none hit the budget. A run took a median of one model call in the loop (95th percentile 3, at most 5) and one SQL statement (95th percentile 3, at most 4). The pre-delivery checks sent an answer back 9 times, each for an aggregation the question did not ask for, and all 9 runs ended right.
+
 ## Decision
 
-The loop does not become the default. `AI_SQL_AGENT_MODE` stays `pipeline` and production is unchanged; callers listed in `AI_SQL_AGENT_MODE_CALLERS` (none by default) can still ask for the loop per request.
+The default stays `pipeline` after both runs, and production is unchanged. Callers listed in `AI_SQL_AGENT_MODE_CALLERS` (none by default) can still ask for the loop per request. The rules set before the runs need all five conditions, and in run 2 the loop misses one line of condition 1. Changing the default would be a separate decision and a separate change.
 
 ## Next
 
-Most of the gap traces to the loop's system prompt. The next change ports the pipeline's output-shape rules into it and adds one rule neither prompt has: return values as stored, with no rounding, scaling, `CASE` translation or filling unless the question asks for it. The pipeline's prompt stays as it is; changing it needs its own gate run.
+Two things are open after run 2:
 
-How much that recovers is known only after another run, which will be added here as run 2. It spends real model calls, so it runs only once approved: about 1,740 chat requests and 1.2 hours for the loop arm alone against the pipeline numbers above, or about 3,830 requests and 2.8 hours for both arms on one commit. Neither needs the held-out set again, since it measures retrieval only.
+- **The column-share line.** It fails for both arms on this subset. It measures the retrieval both modes share, and the full gate on this model measured 39.23% (see run 1).
+- **Which column identifies a record.** The new rules give a detail row its business number, yet the gold for q049 and q117 has the name. In q108 the rules read a per-project question as a list of values. The rules were written after seeing run 1's losses on these questions, so only cases the prompt has not been tuned on would show whether they hold beyond them.
 
 ## Limits
 
-- One model, one relay, one evening. Alternating batches spread the relay's changes in speed over both arms (the median chat call per batch stayed between 1.89 and 2.36 s), but the result does not carry over to `gpt-6.1-sol` or another model.
+- One model and one relay, on two evenings. In run 1, alternating batches spread the relay's changes in speed over both arms; the median chat call per batch stayed between 1.89 and 2.36 s. Run 2 ran the loop alone, at 2.03–2.17 s. The result does not carry over to `gpt-6.1-sol` or another model.
+- Run 2 compares the loop with the pipeline from another commit and another day. The pipeline's code is the same on both commits, but no pair ran in the same hour.
 - The gate subset is not the full gate; see the reweighted numbers above. The column-share line has no per-item data and cannot be reweighted.
 - 24 customer phrasings in one round and 25 hard cases in three: one question moves the customer accuracy by about four points.
 - The demo databases with built-in metadata, not a deployed semantic layer: these numbers say nothing about accuracy on a real business database.
-- The loop is compared as merged. Its prompt is the main known gap, and the pipeline has rules the loop lacked; porting them may not be enough, since the pipeline still gets q110 and q117 wrong with them.
+- The loop's prompt was changed after seeing run 1's losses on these questions. Its examples avoid the cases' wording, and a test checks that. But the held-out set measures retrieval only, so no unseen set checks the output rules.
