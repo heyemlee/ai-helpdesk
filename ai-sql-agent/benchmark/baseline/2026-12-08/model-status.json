@@ -1,0 +1,50 @@
+{
+ "masked_status": {
+  "editable": false,
+  "reason": "read_only",
+  "source": "page",
+  "provider": "openai",
+  "api_mode": "chat",
+  "chat_model": "gpt-6.2-sol",
+  "coder_model": "gpt-6.2-sol",
+  "key_configured": true,
+  "embedding": {
+   "source": "page",
+   "backend": "remote",
+   "model": "Qwen/Qwen3-Embedding-0.6B",
+   "dimensions": 1024,
+   "key_configured": true,
+   "active": {},
+   "fallback": ""
+  }
+ },
+ "settings_facts": {
+  "page_store_in_use": true,
+  "model_provider": "openai",
+  "openai_api_mode": "chat",
+  "chat_model": "gpt-6.2-sol",
+  "coder_model": "gpt-6.2-sol",
+  "chat_path": "/v1/chat/completions",
+  "embedding_backend": "remote",
+  "embedding_model": "Qwen/Qwen3-Embedding-0.6B",
+  "embedding_dimensions": 1024,
+  "embedding_batch_size": 10,
+  "embedding_timeout_seconds": 15.0,
+  "embedding_path": "/v1/embeddings",
+  "rerank_remote": false,
+  "reasoning_effort": "low",
+  "max_output_tokens": 4096,
+  "max_completion_tokens": 8192,
+  "http_timeout_seconds": 60.0,
+  "http_max_retries": 5,
+  "agent_mode_default": "pipeline",
+  "loop_max_turns": 6,
+  "loop_max_sql_runs": 8,
+  "loop_wall_clock_s": 60.0,
+  "semantic_dir": "",
+  "pgvector_dsn_set": false,
+  "certified_sql_enabled": true,
+  "has_chat_key": true,
+  "has_embedding_key": true
+ }
+}
