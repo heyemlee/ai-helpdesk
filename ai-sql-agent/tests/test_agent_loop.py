@@ -53,6 +53,14 @@ PO_SQL = (
     "SELECT job_no, SUM(po_amt) AS total_po_amt FROM purchase_order "
     "WHERE job_no IN ({{r1.project_code}}) GROUP BY job_no"
 )
+STOCK_QUERY = "统计所有物料的在库数量合计"
+# 评测 q074 的写法：SQLite 的空值安全等于 `a IS b` 做联接，SQLite 认得、sqlglot 认不出（test_unparseable_sql.py）
+STOCK_IS_JOIN_SQL = (
+    "SELECT SUM(s.on_hand_qty) AS total_on_hand_qty FROM stock_snapshot AS s "
+    "JOIN (SELECT material_code, MAX(snapshot_date) AS latest_date FROM stock_snapshot GROUP BY material_code) AS l "
+    "ON s.material_code IS l.material_code AND s.snapshot_date = l.latest_date"
+)
+STOCK_SQL = STOCK_IS_JOIN_SQL.replace("s.material_code IS l.material_code", "s.material_code = l.material_code")
 
 
 def answer(sql: str = SUPPLIER_SQL, database: str = "erp_db"):
@@ -611,6 +619,33 @@ class AccessTest(_LoopCase):
             [(allowed_sql, "answer"), (SUPPLIER_SQL, "explore")],
         )
         self.assertTrue(set(result.denied_tables) <= set(summary.denied_tables))
+
+    def test_unparseable_sql_is_an_ordinary_error_the_model_can_rewrite(self):
+        """
+        SQL 解析不了：照样不执行，但不是越权。模型拿到的是「无法解析、不用申请权限、换一种写法」，
+        不是「没有访问权限……改写 SQL 也拿不到权限」，换一条能解析的照常交付。
+        """
+        model = self.script(
+            reply(call("run_sql", database="wms_db", sql=STOCK_IS_JOIN_SQL, purpose="最新快照的在库数量合计")),
+            answer(STOCK_SQL, database="wms_db"),
+        )
+        result = self.pipeline.run(STOCK_QUERY)
+        model.assert_exhausted()
+
+        self.assertEqual([entry["outcome"] for entry in self.entries(result, "run_sql")], ["error", "ok"])
+        (refused,) = model.requests[1].tool_results()
+        self.assertTrue(refused["is_error"])
+        self.assertIn("生成的 SQL 无法解析，没有执行", refused["content"])
+        self.assertIn("「IS」", refused["content"])
+        self.assertIn("不用申请权限", refused["content"])
+        for wrong in ("没有访问权限", "改写 SQL 也拿不到权限", "\x1b"):
+            self.assertNotIn(wrong, refused["content"])
+
+        (log,) = result.step_logs
+        self.assertTrue(log.execution_result["success"], log.execution_result["error"])
+        self.assertEqual((log.database, log.final_sql), ("wms_db", STOCK_SQL))
+        self.assertEqual(result.denied_tables, [])
+        self.assertEqual(summary_of(result).denied_tables, [])
 
     def test_no_visible_tables_answers_like_the_pipeline_without_a_model_call(self):
         model = self.script()

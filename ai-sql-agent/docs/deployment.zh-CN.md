@@ -365,7 +365,7 @@ Pipeline 与 Schema 索引在进程内共享，多 worker 会各建一份。
 | `ai_sql_stage_duration_seconds{stage,status}` | histogram | 哪一段慢（检索/规划/生成/执行/修复） |
 | `ai_sql_model_calls_total{component,status,error_category}` | counter | 模型失败率、限流次数 |
 | `ai_sql_model_tokens_total{component,kind}` | counter | Token 消耗与成本 |
-| `ai_sql_sql_executions_total{database,status}` | counter | SQL 成功率、越权次数 |
+| `ai_sql_sql_executions_total{database,status}` | counter | SQL 成功率、越权次数（`status`：`ok`、`error`、`denied`；生成的 SQL 解析不了、没有执行的记 `unparseable`） |
 | `ai_sql_sql_repairs_total{result}` | counter | 修复回路的实际收益 |
 | `ai_sql_access_denied_total{database}` | counter | 数据权限拦截 |
 | `ai_sql_limit_rejections_total{reason}` | counter | 限流/配额拒绝 |
