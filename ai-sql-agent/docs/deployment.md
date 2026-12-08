@@ -416,7 +416,7 @@ in-project with no external dependency:
 | `ai_sql_stage_duration_seconds{stage,status}` | histogram | Which stage is slow (retrieval/planning/generation/execution/repair) |
 | `ai_sql_model_calls_total{component,status,error_category}` | counter | Model failure rate, rate-limit hits |
 | `ai_sql_model_tokens_total{component,kind}` | counter | Token consumption and cost |
-| `ai_sql_sql_executions_total{database,status}` | counter | SQL success rate, permission violations |
+| `ai_sql_sql_executions_total{database,status}` | counter | SQL success rate, permission violations (`status`: `ok`, `error`, `denied`, or `unparseable` for generated SQL the guard could not parse, which is not run) |
 | `ai_sql_sql_repairs_total{result}` | counter | What the repair loop actually recovers |
 | `ai_sql_access_denied_total{database}` | counter | Permission blocks |
 | `ai_sql_limit_rejections_total{reason}` | counter | Rate-limit and quota rejections |

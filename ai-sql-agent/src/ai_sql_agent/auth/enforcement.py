@@ -139,12 +139,25 @@ class AuthorizationDecision:
     目录扫描失败的库。拒绝的原因是「不知道」，不是「没权限」，处理办法也不同
     （重载 schema / 修视图），所以单独一个字段。
     """
+    unparseable: str = ""
+    """
+    SQL 本身解析不了时的原因（一行，不带终端控制码）。照样拒、不执行，但原因是「看不懂这条
+    SQL」，不是「没权限」：申请权限没用，换一种写法重写就可能过。所以单独一个字段，调用方据此
+    不记越权，流水线可以让模型带着原因改写（`Text2SQLPipeline._execute_with_access_check`）。
+    """
 
     @property
     def audit_error(self) -> str:
         """执行结果里那句错误文案。表名要带上，调用方才知道该申请什么权限。"""
         if self.allowed:
             return ""
+        if self.unparseable:
+            # 不能带「没有访问权限」：结果摘要、catalog 和控制台都按这几个字认越权。
+            # 「无法解析」留着，控制台按它显示「执行前被安全检查拦下」
+            return (
+                f"生成的 SQL 无法解析，没有执行（{self.unparseable.rstrip('。')}）。"
+                "这不是权限问题，不用申请权限；需要换一种写法重写这条 SQL。"
+            )
         if self.denied_internal:
             return f"不允许查询数据库引擎内部对象：{', '.join(self.denied_internal)}。"
         if self.denied_functions:
@@ -330,9 +343,12 @@ def check_sql_access(
     analysis: SqlAnalysis = analyze_sql(sql, dialect=dialect)
     if not analysis.parsed:
         # 提取不到 ≠ 没有越权。解析不了就拒，这是本次改动的核心一条。
+        # 拒的理由是看不懂、不是没权限：原因放进 `unparseable`，不进越权的那几个字段
+        unparseable = analysis.error or "SQL 无法解析。"
         return AuthorizationDecision(
             allowed=False,
-            reason=f"SQL 无法解析，出于安全拒绝执行：{analysis.error}",
+            reason=f"SQL 无法解析，出于安全拒绝执行：{unparseable}",
+            unparseable=unparseable,
         )
 
     # 引擎内部对象先于一切策略判定，也先于下面的「没有表」：
@@ -410,7 +426,8 @@ def check_sql_access(
 
 def authorize_sql(*, database: str, sql: str, dialect: str = "") -> AuthorizationDecision:
     """
-    执行器入口的强制关卡。拒绝时记审计日志并打指标。
+    执行器入口的强制关卡。拒绝时记审计日志并打指标；SQL 解析不了的照样拒，只记日志、
+    不打越权的指标（见 `AuthorizationDecision.unparseable`）。
 
     没有绑定授权作用域 = 拒绝。见模块文档。
     """
@@ -429,7 +446,19 @@ def authorize_sql(*, database: str, sql: str, dialect: str = "") -> Authorizatio
     decision = check_sql_access(
         scope.access, database=database, sql=sql, dialect=dialect, views=scope.views
     )
-    if not decision.allowed:
+    if decision.unparseable:
+        # 照样拒，但不是越权：记日志，不打越权的指标
+        log_event(
+            _logger,
+            logging.WARNING,
+            "access.unparseable",
+            database=database,
+            caller=scope.caller,
+            user_id=scope.user_id,
+            reason=decision.unparseable,
+            sql=sql,
+        )
+    elif not decision.allowed:
         _audit_denied(decision, database=database, sql=sql, scope=scope)
     return decision
 
