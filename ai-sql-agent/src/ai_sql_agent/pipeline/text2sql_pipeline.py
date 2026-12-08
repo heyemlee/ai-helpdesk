@@ -1947,8 +1947,8 @@ class Text2SQLPipeline:
 
         denied = list(decision.denied_tables) or list(decision.denied_columns)
         if not denied:
-            # 解析失败这类没有具体名字的拒绝：给出理由，别返回空列表——
-            # 空列表在调用点等于「放行」。
+            # 引擎内部对象、绕过权限的函数、确认不了来源的对象这类没有表名列名的拒绝：
+            # 给出理由，别返回空列表——空列表在调用点等于「放行」。
             denied = [decision.reason]
 
         log_event(
