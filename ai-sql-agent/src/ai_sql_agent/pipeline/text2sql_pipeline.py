@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any, Callable, Dict, FrozenSet, List, Mapping, Optional, Sequence, Tuple
 
 from ai_sql_agent.auth import (
+    AuthorizationDecision,
     ViewCatalog,
     authorization_scope,
     check_sql_access,
@@ -1173,6 +1174,8 @@ class Text2SQLPipeline:
         final_sql = sql_result.sql
         repair_attempts: List[dict] = []
 
+        # 越权（denied 非空）不修复：改 SQL 也拿不到权限。SQL 解析不了的不算越权，和执行报错一样
+        # 进修复回路，带着那句报错重写；改写出来的照样过执行器的关卡，还是解析不了就照样不执行
         if not execution_result.success and self.config.enable_repair and not denied:
             try:
                 with stage(
@@ -1897,11 +1900,28 @@ class Text2SQLPipeline:
         )
         return changed
 
+    def _access_decision(
+        self,
+        database: str,
+        sql: str,
+        access: SchemaAccessFilter,
+    ) -> AuthorizationDecision:
+        """执行前的预判结论，按这个库的方言和视图目录判。判据与关卡同源（`check_sql_access`）。"""
+        return check_sql_access(
+            access,
+            database=database,
+            sql=sql,
+            dialect=self._dialect_name(database),
+            views=self.view_catalog,
+        )
+
     def _check_table_access(
         self,
         database: str,
         sql: str,
         access: SchemaAccessFilter,
+        *,
+        decision: Optional[AuthorizationDecision] = None,
     ) -> List[str]:
         """
         执行前的数据权限预判，返回被拒的表 / 列标识。
@@ -1914,21 +1934,21 @@ class Text2SQLPipeline:
         `denied_tables`。
 
         判据与关卡同源（`check_sql_access`），所以两处不会给出不同答案。
+
+        SQL 解析不了时也返回非空（原因），调用点照样不执行；但那不是越权，不记 `access.denied`。
+        要把它和越权分开处理的调用点（`_execute_with_access_check`）自己先判、把 `decision` 传进来。
         """
-        decision = check_sql_access(
-            access,
-            database=database,
-            sql=sql,
-            dialect=self._dialect_name(database),
-            views=self.view_catalog,
-        )
+        if decision is None:
+            decision = self._access_decision(database=database, sql=sql, access=access)
         if decision.allowed:
             return []
+        if decision.unparseable:
+            return [decision.unparseable]
 
         denied = list(decision.denied_tables) or list(decision.denied_columns)
         if not denied:
-            # 解析失败这类没有具体名字的拒绝：给出理由，别返回空列表——
-            # 空列表在调用点等于「放行」。
+            # 引擎内部对象、绕过权限的函数、确认不了来源的对象这类没有表名列名的拒绝：
+            # 给出理由，别返回空列表——空列表在调用点等于「放行」。
             denied = [decision.reason]
 
         log_event(
@@ -2155,8 +2175,32 @@ class Text2SQLPipeline:
         返回 `(执行结果, 被拒的表或列)`；没被拒时第二项是空列表。被拒的当成一次失败的执行，
         不进执行器。流水线的每一步和工具循环的 run_sql 都走这里，所以两边的预判、指标和
         阶段字段一样；执行器里的授权关卡和只读校验照旧兜底。
+
+        SQL 解析不了的同样不进执行器（看不懂就不执行），但它不是越权：第二项是空列表，报错说清
+        是 SQL 无法解析、不用申请权限，不记越权的指标（执行指标记 `unparseable`）。调用方就把它
+        当成一次可以改写的失败：流水线进修复回路，带着这句报错重写；工具循环交还模型换一条写。
+        以前它被包成「没有访问权限」：不修复、用户被叫去找管理员要权限、报错的碎片还被当成表名进了审计。
         """
-        denied = self._check_table_access(database=database, sql=sql, access=access)
+        decision = self._access_decision(database=database, sql=sql, access=access)
+        if decision.unparseable:
+            execution_result = MCPExecutionResult(
+                database=database, sql=sql, success=False, error=decision.audit_error
+            )
+            log_event(
+                _logger,
+                logging.WARNING,
+                "access.unparseable",
+                database=database,
+                reason=decision.unparseable,
+                sql=sql,
+            )
+            SQL_EXECUTIONS.inc(database=database, status="unparseable")
+            execution_stage.set(success=False, row_count=0, error=execution_result.error)
+            return execution_result, []
+
+        denied = self._check_table_access(
+            database=database, sql=sql, access=access, decision=decision
+        )
         if denied:
             execution_result = MCPExecutionResult(
                 database=database,

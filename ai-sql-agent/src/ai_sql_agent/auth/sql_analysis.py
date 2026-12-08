@@ -34,6 +34,7 @@ sqlglot 按方言解析，然后按作用域解析每个列引用的归属。
 """
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from typing import Dict, List, Optional, Set, Tuple
 
@@ -41,6 +42,41 @@ from .identifiers import referenced_name
 
 # sqlglot 方言名；执行器的 `dialect` 属性直接对得上，认不出来就用通用解析。
 _KNOWN_DIALECTS = {"sqlite", "postgres", "postgresql", "mysql", "duckdb", "snowflake"}
+
+# sqlglot 的报错给认不出的那个词加终端下划线（`\x1b[4mIS\x1b[0m`），原样带出去就是乱码
+_ANSI = re.compile(r"\x1b\[[0-9;]*m")
+_TOKEN_CHARS = 40
+_DETAIL_CHARS = 300
+
+
+def _one_line(text: str) -> str:
+    """去掉终端控制码，多行压成一行。"""
+    return " ".join(_ANSI.sub("", text).split())
+
+
+def _parse_failure_detail(exc: Exception) -> str:
+    r"""
+    sqlglot 解析失败的原因，一行：第几行第几列、认不出的是哪个词、sqlglot 怎么说。
+
+    `str(exc)` 不能直接用：它有好几行，带着一段 SQL 上下文和终端下划线码，原样进了报错，
+    用户、模型和日志看到的都是 `\x1b[4mIS\x1b[0m`。
+    """
+    errors = getattr(exc, "errors", None)
+    first = errors[0] if isinstance(errors, list) and errors and isinstance(errors[0], dict) else None
+    if first is None:
+        message = _one_line(str(exc))
+        detail = f"{type(exc).__name__}：{message}" if message else type(exc).__name__
+    else:
+        description = _one_line(str(first.get("description") or "")) or type(exc).__name__
+        token = _one_line(str(first.get("highlight") or ""))
+        if len(token) > _TOKEN_CHARS:
+            token = token[:_TOKEN_CHARS] + "…"
+        line, col = first.get("line"), first.get("col")
+        where = f"第 {line} 行第 {col} 列附近" if line and col else ""
+        if token:
+            where = f"{where}的「{token}」" if where else f"「{token}」"
+        detail = f"{where}：{description}" if where else description
+    return detail if len(detail) <= _DETAIL_CHARS else detail[:_DETAIL_CHARS] + "…"
 
 
 @dataclass(frozen=True)
@@ -190,7 +226,7 @@ def analyze_sql(sql: str, dialect: str = "") -> SqlAnalysis:
     try:
         statements = sqlglot.parse(text, read=read)
     except Exception as exc:
-        return SqlAnalysis(parsed=False, error=f"SQL 无法解析（{type(exc).__name__}）：{exc}")
+        return SqlAnalysis(parsed=False, error=_parse_failure_detail(exc))
 
     statements = [item for item in statements if item is not None]
     if not statements:
@@ -203,7 +239,10 @@ def analyze_sql(sql: str, dialect: str = "") -> SqlAnalysis:
     try:
         root = build_scope(tree)
     except Exception as exc:
-        return SqlAnalysis(parsed=False, error=f"无法解析 SQL 的作用域（{type(exc).__name__}）：{exc}")
+        return SqlAnalysis(
+            parsed=False,
+            error=f"无法解析 SQL 的作用域（{type(exc).__name__}）：{_one_line(str(exc))[:_DETAIL_CHARS]}",
+        )
 
     if root is None:
         # build_scope 只认 SELECT / UNION 一类的查询表达式；其余形状交给
