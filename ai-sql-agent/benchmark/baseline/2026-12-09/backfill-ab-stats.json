@@ -1,0 +1,580 @@
+{
+ "script_sha256": "aa5e922662874131a356f3dfe7ec0090391c42c0af11510dc1f6e6a6c5b7c336",
+ "case_file_sha256": "eab24332040845710d625b6e1f8d7b2c46604912607de0ab2ea5ef7a25778e0a",
+ "run_dir": "benchmark/baseline/2026-12-09",
+ "prerequisites_text": {
+  "legs": "§8.1 的三条腿都过（不在这个脚本里判，开跑前由主对话核对）。",
+  "complete": "6 个批次都完整：包装脚本退出码 0；计划里正好 6 批、每组每轮正好一批；每批都跑完、没标 incomplete；每批正好是 hard21–25 各一题；没有降级答复；每题都记了对话调用数。",
+  "coverage": "路径覆盖 100%：P1 每个依赖步骤都有流水线自己的回填记录（path_from 是 pipeline，backfill_path 是 literal / handle / flagged）；一个依赖步骤都没有也不算满足。"
+ },
+ "criteria_text": {
+  "a": "答对：P1 ≥ 12/15。",
+  "b": "静默错误：P1 为 0（答错又没被标记的，一条都不行）。",
+  "c": "成本：P1 的每题对话调用中位数不超过 P0；P1 的耗时 p95 ≤ 40 秒。"
+ },
+ "thresholds": {
+  "min_correct": 12,
+  "max_silent": 0,
+  "max_p95_s": 40.0
+ },
+ "prerequisites": {
+  "complete": {
+   "ok": true,
+   "problems": []
+  },
+  "coverage": {
+   "ok": true,
+   "dependent_steps": 15,
+   "covered": 15,
+   "missing": []
+  }
+ },
+ "criteria": {
+  "a": {
+   "ok": true,
+   "p1_correct": 15,
+   "p1_items": 15,
+   "threshold": 12
+  },
+  "b": {
+   "ok": true,
+   "p1_silent": 0,
+   "p1_silent_items": [],
+   "threshold": 0
+  },
+  "c": {
+   "ok": true,
+   "chat_calls_median_p0": 10,
+   "chat_calls_median_p1": 9,
+   "median_ok": true,
+   "duration_p95_p1": 31.417,
+   "p95_threshold_s": 40.0,
+   "p95_ok": true
+  }
+ },
+ "all_criteria_met": true,
+ "decision": "判据全部满足：PR-H2 把默认改成开（部署另定）。",
+ "order": {
+  "expected": [
+   [
+    "P0",
+    1
+   ],
+   [
+    "P1",
+    1
+   ],
+   [
+    "P1",
+    2
+   ],
+   [
+    "P0",
+    2
+   ],
+   [
+    "P0",
+    3
+   ],
+   [
+    "P1",
+    3
+   ]
+  ],
+  "actual": [
+   [
+    "P0",
+    1
+   ],
+   [
+    "P1",
+    1
+   ],
+   [
+    "P1",
+    2
+   ],
+   [
+    "P0",
+    2
+   ],
+   [
+    "P0",
+    3
+   ],
+   [
+    "P1",
+    3
+   ]
+  ],
+  "ok": true
+ },
+ "groups": {
+  "P0": {
+   "backfill": "literal",
+   "items": 15,
+   "correct": 0,
+   "silent": 0,
+   "flagged": 15,
+   "chat_calls": {
+    "n": 15,
+    "median": 10,
+    "p95": 10,
+    "mean": 9.8,
+    "min": 9,
+    "max": 10
+   },
+   "model_calls": {
+    "n": 15,
+    "median": 11,
+    "p95": 11,
+    "mean": 10.8,
+    "min": 10,
+    "max": 11
+   },
+   "duration_s": {
+    "n": 15,
+    "median": 32.788,
+    "p95": 38.088,
+    "mean": 31.89,
+    "min": 23.361,
+    "max": 38.088
+   }
+  },
+  "P1": {
+   "backfill": "handle",
+   "items": 15,
+   "correct": 15,
+   "silent": 0,
+   "flagged": 5,
+   "chat_calls": {
+    "n": 15,
+    "median": 9,
+    "p95": 9,
+    "mean": 8.8,
+    "min": 8,
+    "max": 9
+   },
+   "model_calls": {
+    "n": 15,
+    "median": 10,
+    "p95": 10,
+    "mean": 9.8,
+    "min": 9,
+    "max": 10
+   },
+   "duration_s": {
+    "n": 15,
+    "median": 28.018,
+    "p95": 31.417,
+    "mean": 27.701,
+    "min": 20.979,
+    "max": 31.417
+   }
+  }
+ },
+ "report_only": {
+  "by_group": {
+   "P0": {
+    "dependent_steps": 15,
+    "first_copy": {
+     "with_placeholder": 0,
+     "rate": 0.0
+    },
+    "handle_errors": {},
+    "repairs": {
+     "steps_repaired": 15,
+     "total": 15
+    },
+    "sql_bytes": {
+     "n": 15,
+     "median": 161,
+     "p95": 344,
+     "mean": 178.067,
+     "min": 115,
+     "max": 344
+    },
+    "paths": {
+     "flagged": 15
+    }
+   },
+   "P1": {
+    "dependent_steps": 15,
+    "first_copy": {
+     "with_placeholder": 15,
+     "rate": 1.0
+    },
+    "handle_errors": {},
+    "repairs": {
+     "steps_repaired": 0,
+     "total": 0
+    },
+    "sql_bytes": {
+     "n": 15,
+     "median": 1894,
+     "p95": 6490,
+     "mean": 2993.133,
+     "min": 1488,
+     "max": 6490
+    },
+    "paths": {
+     "handle": 15
+    }
+   }
+  },
+  "p0_vs_1204": {
+   "expected": "0/15 答对、15/15 被标记",
+   "p0": {
+    "items": 15,
+    "correct": 0,
+    "flagged": 15,
+    "silent": 0,
+    "silent_items": []
+   },
+   "p0_as_expected": true,
+   "dec04": {
+    "items": 15,
+    "correct": 0,
+    "flagged": 15,
+    "silent": 0,
+    "silent_items": []
+   },
+   "dec04_as_expected": true,
+   "consistent": true
+  }
+ },
+ "pairs": [
+  {
+   "id": "hard21",
+   "round": 1,
+   "P0": {
+    "correct": false,
+    "backfill": "flagged",
+    "silent": false,
+    "chat_calls": 10,
+    "duration_s": 26.127
+   },
+   "P1": {
+    "correct": true,
+    "backfill": "handle",
+    "silent": false,
+    "chat_calls": 9,
+    "duration_s": 30.044
+   }
+  },
+  {
+   "id": "hard21",
+   "round": 2,
+   "P0": {
+    "correct": false,
+    "backfill": "flagged",
+    "silent": false,
+    "chat_calls": 10,
+    "duration_s": 34.156
+   },
+   "P1": {
+    "correct": true,
+    "backfill": "handle",
+    "silent": false,
+    "chat_calls": 9,
+    "duration_s": 28.774
+   }
+  },
+  {
+   "id": "hard21",
+   "round": 3,
+   "P0": {
+    "correct": false,
+    "backfill": "flagged",
+    "silent": false,
+    "chat_calls": 9,
+    "duration_s": 26.618
+   },
+   "P1": {
+    "correct": true,
+    "backfill": "handle",
+    "silent": false,
+    "chat_calls": 8,
+    "duration_s": 20.979
+   }
+  },
+  {
+   "id": "hard22",
+   "round": 1,
+   "P0": {
+    "correct": false,
+    "backfill": "flagged",
+    "silent": false,
+    "chat_calls": 10,
+    "duration_s": 33.787
+   },
+   "P1": {
+    "correct": true,
+    "backfill": "handle",
+    "silent": false,
+    "chat_calls": 9,
+    "duration_s": 29.178
+   }
+  },
+  {
+   "id": "hard22",
+   "round": 2,
+   "P0": {
+    "correct": false,
+    "backfill": "flagged",
+    "silent": false,
+    "chat_calls": 10,
+    "duration_s": 37.124
+   },
+   "P1": {
+    "correct": true,
+    "backfill": "handle",
+    "silent": false,
+    "chat_calls": 9,
+    "duration_s": 27.595
+   }
+  },
+  {
+   "id": "hard22",
+   "round": 3,
+   "P0": {
+    "correct": false,
+    "backfill": "flagged",
+    "silent": false,
+    "chat_calls": 10,
+    "duration_s": 32.788
+   },
+   "P1": {
+    "correct": true,
+    "backfill": "handle",
+    "silent": false,
+    "chat_calls": 9,
+    "duration_s": 25.672
+   }
+  },
+  {
+   "id": "hard23",
+   "round": 1,
+   "P0": {
+    "correct": false,
+    "backfill": "flagged",
+    "silent": false,
+    "chat_calls": 10,
+    "duration_s": 34.826
+   },
+   "P1": {
+    "correct": true,
+    "backfill": "handle",
+    "silent": false,
+    "chat_calls": 9,
+    "duration_s": 31.417
+   }
+  },
+  {
+   "id": "hard23",
+   "round": 2,
+   "P0": {
+    "correct": false,
+    "backfill": "flagged",
+    "silent": false,
+    "chat_calls": 10,
+    "duration_s": 30.758
+   },
+   "P1": {
+    "correct": true,
+    "backfill": "handle",
+    "silent": false,
+    "chat_calls": 8,
+    "duration_s": 28.018
+   }
+  },
+  {
+   "id": "hard23",
+   "round": 3,
+   "P0": {
+    "correct": false,
+    "backfill": "flagged",
+    "silent": false,
+    "chat_calls": 10,
+    "duration_s": 37.204
+   },
+   "P1": {
+    "correct": true,
+    "backfill": "handle",
+    "silent": false,
+    "chat_calls": 9,
+    "duration_s": 30.448
+   }
+  },
+  {
+   "id": "hard24",
+   "round": 1,
+   "P0": {
+    "correct": false,
+    "backfill": "flagged",
+    "silent": false,
+    "chat_calls": 10,
+    "duration_s": 37.027
+   },
+   "P1": {
+    "correct": true,
+    "backfill": "handle",
+    "silent": false,
+    "chat_calls": 9,
+    "duration_s": 28.667
+   }
+  },
+  {
+   "id": "hard24",
+   "round": 2,
+   "P0": {
+    "correct": false,
+    "backfill": "flagged",
+    "silent": false,
+    "chat_calls": 10,
+    "duration_s": 38.088
+   },
+   "P1": {
+    "correct": true,
+    "backfill": "handle",
+    "silent": false,
+    "chat_calls": 9,
+    "duration_s": 27.839
+   }
+  },
+  {
+   "id": "hard24",
+   "round": 3,
+   "P0": {
+    "correct": false,
+    "backfill": "flagged",
+    "silent": false,
+    "chat_calls": 10,
+    "duration_s": 32.311
+   },
+   "P1": {
+    "correct": true,
+    "backfill": "handle",
+    "silent": false,
+    "chat_calls": 9,
+    "duration_s": 29.861
+   }
+  },
+  {
+   "id": "hard25",
+   "round": 1,
+   "P0": {
+    "correct": false,
+    "backfill": "flagged",
+    "silent": false,
+    "chat_calls": 10,
+    "duration_s": 30.446
+   },
+   "P1": {
+    "correct": true,
+    "backfill": "handle",
+    "silent": false,
+    "chat_calls": 9,
+    "duration_s": 27.52
+   }
+  },
+  {
+   "id": "hard25",
+   "round": 2,
+   "P0": {
+    "correct": false,
+    "backfill": "flagged",
+    "silent": false,
+    "chat_calls": 9,
+    "duration_s": 23.723
+   },
+   "P1": {
+    "correct": true,
+    "backfill": "handle",
+    "silent": false,
+    "chat_calls": 8,
+    "duration_s": 22.489
+   }
+  },
+  {
+   "id": "hard25",
+   "round": 3,
+   "P0": {
+    "correct": false,
+    "backfill": "flagged",
+    "silent": false,
+    "chat_calls": 9,
+    "duration_s": 23.361
+   },
+   "P1": {
+    "correct": true,
+    "backfill": "handle",
+    "silent": false,
+    "chat_calls": 9,
+    "duration_s": 27.012
+   }
+  }
+ ],
+ "batches": [
+  {
+   "index": 0,
+   "group": "P0",
+   "backfill": "literal",
+   "round": 1,
+   "file": "00-hard-literal-r1.json",
+   "items": 5,
+   "correct": 0,
+   "finished_at": "2026-12-09T19:30:13Z"
+  },
+  {
+   "index": 1,
+   "group": "P1",
+   "backfill": "handle",
+   "round": 1,
+   "file": "01-hard-handle-r1.json",
+   "items": 5,
+   "correct": 5,
+   "finished_at": "2026-12-09T19:32:40Z"
+  },
+  {
+   "index": 2,
+   "group": "P1",
+   "backfill": "handle",
+   "round": 2,
+   "file": "02-hard-handle-r2.json",
+   "items": 5,
+   "correct": 5,
+   "finished_at": "2026-12-09T19:34:55Z"
+  },
+  {
+   "index": 3,
+   "group": "P0",
+   "backfill": "literal",
+   "round": 2,
+   "file": "03-hard-literal-r2.json",
+   "items": 5,
+   "correct": 0,
+   "finished_at": "2026-12-09T19:37:39Z"
+  },
+  {
+   "index": 4,
+   "group": "P0",
+   "backfill": "literal",
+   "round": 3,
+   "file": "04-hard-literal-r3.json",
+   "items": 5,
+   "correct": 0,
+   "finished_at": "2026-12-09T19:40:12Z"
+  },
+  {
+   "index": 5,
+   "group": "P1",
+   "backfill": "handle",
+   "round": 3,
+   "file": "05-hard-handle-r3.json",
+   "items": 5,
+   "correct": 5,
+   "finished_at": "2026-12-09T19:42:26Z"
+  }
+ ]
+}
