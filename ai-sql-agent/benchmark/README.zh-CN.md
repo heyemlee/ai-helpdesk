@@ -527,6 +527,37 @@ python -m benchmark.run_benchmark --hard --category hard_large_intermediate
   （`tools/sim_erp/build.py`，`SEED` 和 `TODAY` 都写死），金标不会漂；
 - gold_columns 都在各自的语义层里；题号两份之间、和别的题集之间都不撞。
 
+### 回填路径和大中间结果的评测工具
+
+跨库计划里，依赖上一步的步骤拿上一步的结果回填：每列不超过 50 个取值时给字面量 `IN` 列表；超过 50 个
+就不给，这一步又用到了，校验结论里记一条 `backfill_incomplete`。流水线之后会改成给结果句柄；在测出来
+之前，报告先逐步记下走了哪条路。
+
+- `--backfill literal`（只对流水线，默认值，目前也只有这一个取值）记在 `options.backfill` 和每一轮的
+  `backfill_setting` 里。
+- 每一步加 `backfill_source`（依赖第几步，没有是 null）、`backfill_path`（`none`、`literal`、`handle`、
+  `flagged`）、`path_from`（流水线自己记的是 `pipeline`，评测按步骤日志推出来的是 `derived`）、`expanded`、
+  `handle_error`、`sql_bytes`、`repairs`、`placeholder_before_repair`；每题加 `backfill`，取最重的那条路：
+  flagged > handle > literal，没有依赖步骤是 `none`。`--mode loop` 下除了 `sql_bytes` 和 `repairs` 都是 null。
+
+配套三个脚本，都离线跑：
+
+```bash
+python -m benchmark.golden_pipeline            # hard21–25 的金标回放
+python -m benchmark.backfill_audit             # 哪些步骤有可能拿到句柄
+python -m benchmark.backfill_ab_stats RUN_DIR  # 成对真跑的汇总和事先定好的判据
+```
+
+- `golden_pipeline`：规划和 SQL 生成按脚本出，其余在精简业务库上照真的走。第一步跑题目的
+  `first_step_sql`，第二步从回填的 JSON 里抄列出来的单号。今天的结果是 0/5 答对、每题都是 `flagged`、
+  没有静默错误；不是这样就以 1 退出——模型没参与，错的只能是管道。配着模型凭证、远端 Embedding 或
+  Rerank 的 Key 时拒绝回放。报告带 `golden_replay: true`，`compare.py` 不收。
+- `backfill_audit`：扫入库的三轮 A/B 批次（`baseline/2026-12-04`、`2026-12-07`、`2026-12-08`），列出
+  不是最后一步、又超过 50 行的步骤——只有它们的下一步可能拿到句柄。扫出来只有 hard21–25。
+- `backfill_ab_stats`：读成对真跑的结果（`ab-calls.json` 加 `batches/*.json`），按开跑前定好的判据判：
+  前提是 6 批都完整、P1 每个依赖步骤都有流水线的记录；判据是 P1 ≥ 12/15 答对、0 条静默错误、每题对话
+  调用中位数不超过 P0、耗时 p95 不超过 40 秒。退出码 0 全部满足，1 有没满足的，3 不下结论，2 输入读不了。
+
 ## 重新生成数据集
 
 ```bash

@@ -4,6 +4,7 @@ import argparse
 import sys
 
 from ai_sql_agent.core import get_settings
+from benchmark.backfill import BACKFILL_SETTINGS, check_backfill, path_counts
 from benchmark.cost import describe_costs, summarize_costs
 from benchmark.report import (
     build_run_report,
@@ -103,6 +104,7 @@ def _write_run_report(args, suite, reports, started_at) -> None:
             "repair": not args.no_repair,
             "categories": args.category or [],
             "limit": args.limit,
+            "backfill": getattr(args, "backfill", None),
         },
         golden_replay=golden,
     )
@@ -278,6 +280,16 @@ def main() -> int:
         ),
     )
     parser.add_argument(
+        "--backfill",
+        choices=BACKFILL_SETTINGS,
+        default=None,
+        help=(
+            "流水线跨库时上一步结果怎么回填给下一步，记进报告，报告里逐步、逐题记走了哪条路"
+            "（none / literal / flagged）。literal（默认）是今天的做法：每列不超过 50 个取值时给字面量，"
+            "超过就不给、用到了就标记 backfill_incomplete。只对流水线有用，--mode loop 不能给。"
+        ),
+    )
+    parser.add_argument(
         "--output",
         help=(
             "运行报告写到哪里。每次运行都会写：不指定就写到 runtime_data/benchmark/"
@@ -315,6 +327,10 @@ def main() -> int:
         parser.error(str(exc))
     if args.repeat < 1:
         parser.error("--repeat 至少是 1")
+    try:
+        args.backfill = check_backfill(args.backfill, mode=args.mode)
+    except ValueError as exc:
+        parser.error(str(exc))
     if args.customer and (args.smoke or args.dataset or args.category):
         parser.error("--customer 自带题集和业务库，不能和 --smoke / --dataset / --category 一起用")
     if args.hard and (args.customer or args.smoke or args.dataset):
@@ -344,13 +360,17 @@ def main() -> int:
     if args.customer:
         from benchmark.customer import customer_runner
 
-        with customer_runner(enable_repair=not args.no_repair, mode=args.mode) as runner:
+        with customer_runner(
+            enable_repair=not args.no_repair, mode=args.mode, backfill=args.backfill
+        ) as runner:
             return _run(runner, args, "customer")
 
     if args.hard:
         from benchmark.hard import hard_runner
 
-        with hard_runner(enable_repair=not args.no_repair, mode=args.mode) as runner:
+        with hard_runner(
+            enable_repair=not args.no_repair, mode=args.mode, backfill=args.backfill
+        ) as runner:
             return _run(runner, args, "hard")
 
     if _golden(args):
@@ -363,6 +383,7 @@ def main() -> int:
         enable_repair=not args.no_repair,
         dataset_path=args.dataset,
         mode=args.mode,
+        backfill=args.backfill,
     )
     return _run(runner, args, "benchmark")
 
@@ -385,6 +406,7 @@ def _run(runner, args, suite="benchmark") -> int:
     print("=" * 60)
     print(
         f"模式：{'关闭回溯' if args.no_repair else '开启回溯'}  --mode {args.mode}"
+        + (f"  --backfill {args.backfill}" if getattr(args, "backfill", None) else "")
         + ("（金标轨迹回放，不调模型）" if _golden(args) else "")
     )
     print(f"总计：{report.correct}/{report.total}  执行准确率={report.accuracy:.2%}")
@@ -419,6 +441,9 @@ def _run(runner, args, suite="benchmark") -> int:
         print(line)
     for line in customer_summary(report):
         print(line)
+    if report.backfill_setting:
+        paths = path_counts([item.backfill for item in report.items])
+        print("回填路径：" + "，".join(f"{path} {count} 题" for path, count in paths))
 
     if silent_items:
         print(f"\n静默错误样例（前 5 条 / 共 {len(silent_items)} 条）：")
