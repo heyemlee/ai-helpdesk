@@ -662,6 +662,46 @@ values). `tests/test_hard_cases.py` locks that:
 - gold columns exist in each file's semantic layer, and ids collide neither across the two
   files nor with other case files.
 
+### Backfill paths and the large-intermediate harness
+
+In a cross-database plan, a step that depends on the previous one gets that step's result
+as backfill: up to 50 values per column as a literal `IN` list. Past 50 the list is
+withheld, and if the step needed it, its validation carries `backfill_incomplete`. The
+pipeline will learn to hand over a result handle instead; until that is measured, the
+report records which path every step took.
+
+- `--backfill literal` (pipeline only, the default and for now the only value) is
+  recorded as `options.backfill` and `backfill_setting` on each round.
+- Each step adds `backfill_source` (the step it depends on, or null), `backfill_path`
+  (`none`, `literal`, `handle` or `flagged`), `path_from` (`pipeline` when the pipeline
+  recorded it, `derived` when the benchmark worked it out from the step log), `expanded`,
+  `handle_error`, `sql_bytes`, `repairs` and `placeholder_before_repair`. Each item adds
+  `backfill`, its heaviest path: flagged > handle > literal, `none` with no dependent
+  step. Under `--mode loop` these are null apart from `sql_bytes` and `repairs`.
+
+Three scripts go with it, all offline:
+
+```bash
+python -m benchmark.golden_pipeline            # golden replay of hard21–25
+python -m benchmark.backfill_audit             # which steps could ever get a handle
+python -m benchmark.backfill_ab_stats RUN_DIR  # stats and fixed criteria for the paired run
+```
+
+- `golden_pipeline` scripts the planner and SQL generation and runs everything else for
+  real on the simplified business databases: step 1 runs the case's `first_step_sql`,
+  step 2 copies the values listed in the backfill JSON. Today that gives 0/5 correct, every
+  item `flagged`, no silent error; anything else exits 1, since no model took part. It
+  refuses to run with model credentials, a remote embedding backend or a rerank key. The
+  report carries `golden_replay: true` and `compare.py` refuses it.
+- `backfill_audit` scans the committed A/B batches (`baseline/2026-12-04`, `2026-12-07`,
+  `2026-12-08`) for steps that are not the last and returned more than 50 rows; only those
+  can hand the next step a handle. It finds hard21–25 and nothing else.
+- `backfill_ab_stats` reads the paired run (`ab-calls.json` plus `batches/*.json`) and
+  applies the criteria fixed before the run: all 6 batches complete and every dependent P1
+  step recorded by the pipeline, then P1 ≥ 12/15 correct, 0 silent errors, a median of
+  chat calls per item no higher than P0 and a p95 duration of at most 40 s. Exit 0 means
+  all met, 1 means not all met, 3 means no conclusion, 2 means unreadable input.
+
 ## Regenerating the dataset
 
 ```bash
