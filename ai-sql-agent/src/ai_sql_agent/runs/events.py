@@ -19,7 +19,8 @@ STAGE_FINISHED = "stage.finished"
 FLUSH_ON = frozenset({STAGE_FINISHED, RUN_CANCEL_REQUESTED, RUN_FINISHED})
 """遇到这几类事件就把缓冲落库：一次请求十几次提交，崩溃最多丢掉当前 stage 的事件。"""
 
-_STRING_LIMITS = {"sql": 8192, "final_sql": 8192, "error": 1024}
+_STRING_LIMITS = {"sql": 8192, "final_sql": 8192, "template": 8192, "error": 1024}
+"""`template` 是流水线回填里模型写的、带句柄占位符的 SQL（`pipeline.backfill` 事件），和 `sql` 同一个上限。"""
 _DEFAULT_STRING_LIMIT = 1024
 _MAX_ITEMS = 50
 

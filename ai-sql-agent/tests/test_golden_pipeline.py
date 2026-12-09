@@ -2,7 +2,9 @@
 流水线的金标轨迹（`benchmark/golden_pipeline.py`，设计稿 pipeline-large-intermediate §8.1 第 2 条）。
 
 规划和 SQL 生成按脚本回放 hard21–25，其余照真的走。`--backfill literal`（今天的流水线）预期 0/5 答对、
-5/5 回填路径 flagged、0 条静默错误；报告标 `golden_replay`，`benchmark.compare` 不收。
+5/5 回填路径 flagged、0 条静默错误；`--backfill handle`（开着句柄回填）预期 5/5 答对、5/5 走 handle、0 条静默
+错误。两条反例只在 handle 下回放：占位符写在 IN 外面 → 展开报 bad_position → 按脚本修复后答对；给了引用却
+照抄 JSON → 被标记。报告标 `golden_replay`，`benchmark.compare` 不收。
 
 脚本本身也要对：第一步的 SQL 就是题目的 `first_step_sql`，第二步的模板就是金标 SQL 把跨库子查询换成
 `{{r1.order_no}}`；模板换上第一步的全部单号，跑出来就是标准答案——PR-H1 的句柄分支靠的就是这一点。
@@ -162,10 +164,11 @@ class OfflineGuardTest(unittest.TestCase):
         self.assertNotIn("secret-k", listed)
 
 
-def _item(item_id, *, correct=False, backfill="flagged", silent=False, error=None):
+def _item(item_id, *, correct=False, backfill="flagged", silent=False, error=None, handle_error=None, repairs=0):
     # 静默错误 = 答错、给了答案、没被标记（`BenchmarkItemResult.silent_error`）
+    steps = [{"row_count": 108, "success": True}, {"handle_error": handle_error, "repairs": repairs, "success": True}]
     return BenchmarkItemResult(item_id=item_id, category="hard", query="q", correct=correct, backfill=backfill,
-                               answered=True, flagged=not silent, error=error)
+                               answered=True, flagged=not silent, error=error, steps=steps)
 
 
 class VerdictTest(unittest.TestCase):
@@ -191,6 +194,26 @@ class VerdictTest(unittest.TestCase):
         for expected, items in cases.items():
             with self.subTest(expected=expected):
                 self.assertIn(expected, "；".join(self.verdict(items)))
+
+    def test_counterexample_checks_the_handle_error_and_repairs(self):
+        scenario = golden.SCENARIOS["misplaced_placeholder"]
+
+        def verdict(items):
+            report = BenchmarkReport(total=len(items), correct=sum(1 for item in items if item.correct))
+            report.items.extend(items)
+            return golden.verdict(report, scenario=scenario, backfill="handle")
+
+        ids = golden.GOLDEN_IDS
+        right = dict(correct=True, backfill="handle", handle_error="bad_position", repairs=1)
+        self.assertEqual(verdict([_item(item_id, **right) for item_id in ids]), [])
+        cases = {
+            "hard21=None": [_item(ids[0], **{**right, "handle_error": None}), *(_item(i, **right) for i in ids[1:])],
+            "hard22=0": [_item(ids[0], **right), _item(ids[1], **{**right, "repairs": 0}),
+                         *(_item(i, **right) for i in ids[2:])],
+        }
+        for expected, items in cases.items():
+            with self.subTest(expected=expected):
+                self.assertIn(expected, "；".join(verdict(items)))
 
 
 class ReplayTest(unittest.TestCase):
@@ -247,10 +270,82 @@ class ReplayTest(unittest.TestCase):
                 self.assertEqual(first["row_count"], first_rows[item_id])
                 self.assertEqual((first["backfill_source"], first["backfill_path"]), (None, "none"))
                 self.assertEqual((second["backfill_source"], second["backfill_path"]), (1, "flagged"))
-                self.assertEqual(second["path_from"], "derived", "PR-H0 的流水线还不记回填")
+                self.assertEqual(second["path_from"], "pipeline", "开关关着，流水线也记回填路径")
                 self.assertEqual((second["repairs"], second["placeholder_before_repair"]), (0, False))
                 self.assertEqual(second["sql"].count("'J"), 50, "只抄到了列出来的 50 个单号")
                 self.assertEqual(item["cost"]["model_calls"], 0, "回放不算模型调用")
+
+    def test_handle_replay_is_right_everywhere(self):
+        code, stdout, stderr = self.run_main(["--backfill", "handle"])
+        self.assertEqual(code, 0, stdout + stderr)
+        self.assertIn("金标轨迹符合预期：答对 5/5，回填路径全是 handle，静默错误 0 条", stdout)
+        _path, report = self.report()
+        self.assertEqual(report["options"]["backfill"], "handle")
+        (round_,) = report["rounds"]
+        self.assertEqual(round_["backfill_setting"], "handle")
+        first_rows = {"hard21": 108, "hard22": 130, "hard23": 490, "hard24": 136, "hard25": 241}
+        for item in round_["items"]:
+            item_id = item["id"]
+            with self.subTest(item_id=item_id):
+                self.assertTrue(item["correct"])
+                self.assertFalse(item["silent_error"])
+                self.assertNotIn("backfill_incomplete", item["flag_reasons"])
+                self.assertEqual(item["backfill"], "handle")
+                first, second = item["steps"]
+                self.assertEqual((first["backfill_path"], first["path_from"]), ("none", "derived"))
+                self.assertEqual(
+                    (second["backfill_source"], second["backfill_path"], second["path_from"]), (1, "handle", "pipeline")
+                )
+                self.assertEqual(second["expanded"], {"r1.order_no": first_rows[item_id]})
+                self.assertEqual((second["handle_error"], second["repairs"]), (None, 0))
+                self.assertIs(second["placeholder_before_repair"], True)
+                self.assertNotIn("{{", second["sql"], "报告里是展开后实际执行的 SQL")
+                self.assertEqual(second["sql_bytes"], len(second["sql"].encode("utf-8")))
+                self.assertEqual(item["cost"]["model_calls"], 0, "回放不算模型调用")
+
+    def test_handle_replay_shows_the_reference_line_and_still_fifty_json_rows(self):
+        scenario = golden.SCENARIOS["golden"]
+        with golden.golden_pipeline_runner(backfill="handle") as runner:
+            report = runner.run(ids=list(scenario.ids))
+            coders = runner.pipeline.coders
+        self.assertEqual(golden.verdict(report, scenario=scenario, backfill="handle"), [])
+        for item_id in golden.GOLDEN_IDS:
+            with self.subTest(item_id=item_id):
+                prompt = coders[item_id].prompts[1]
+                self.assertIn("  order_no IN ({{r1.order_no}})", prompt)
+                self.assertNotIn("取值太多", prompt)
+                self.assertEqual(len(golden.listed_backfill(prompt)["rows"]), 50, "JSON 照旧只列 50 行")
+
+    def test_misplaced_placeholder_is_repaired_once(self):
+        code, stdout, stderr = self.run_main(["--backfill", "handle", "--scenario", "misplaced_placeholder"])
+        self.assertEqual(code, 0, stdout + stderr)
+        self.assertIn("句柄报错 bad_position · 修复 1 次", stdout)
+        _path, report = self.report()
+        self.assertEqual(report["options"]["scenario"], "misplaced_placeholder")
+        for item in report["rounds"][0]["items"]:
+            with self.subTest(item_id=item["id"]):
+                second = item["steps"][1]
+                self.assertTrue(item["correct"])
+                self.assertEqual((second["backfill_path"], second["handle_error"], second["repairs"]),
+                                 ("handle", "bad_position", 1))
+                self.assertIs(second["placeholder_before_repair"], True)
+
+    def test_copying_the_json_under_a_handle_is_flagged(self):
+        code, stdout, stderr = self.run_main(["--backfill", "handle", "--scenario", "copied_under_handle"])
+        self.assertEqual(code, 0, stdout + stderr)
+        self.assertIn("金标轨迹符合预期：答对 0/5，回填路径全是 flagged，静默错误 0 条", stdout)
+        _path, report = self.report()
+        for item in report["rounds"][0]["items"]:
+            with self.subTest(item_id=item["id"]):
+                self.assertIn("backfill_incomplete", item["flag_reasons"])
+                self.assertEqual(item["steps"][1]["expanded"], {})
+
+    def test_counterexamples_only_replay_with_handles(self):
+        for scenario in ("misplaced_placeholder", "copied_under_handle"):
+            with self.subTest(scenario=scenario):
+                code, _stdout, stderr = self.run_main(["--scenario", scenario])
+                self.assertEqual(code, 2)
+                self.assertIn(f"回放脚本 {scenario} 没有写 --backfill literal 下的预期", stderr)
 
     def test_second_step_sees_at_most_fifty_listed_values(self):
         scenario = golden.SCENARIOS["golden"]

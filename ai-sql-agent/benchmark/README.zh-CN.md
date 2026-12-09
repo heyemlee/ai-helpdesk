@@ -530,15 +530,19 @@ python -m benchmark.run_benchmark --hard --category hard_large_intermediate
 ### 回填路径和大中间结果的评测工具
 
 跨库计划里，依赖上一步的步骤拿上一步的结果回填：每列不超过 50 个取值时给字面量 `IN` 列表；超过 50 个
-就不给，这一步又用到了，校验结论里记一条 `backfill_incomplete`。流水线之后会改成给结果句柄；在测出来
-之前，报告先逐步记下走了哪条路。
+就不给，这一步又用到了，校验结论里记一条 `backfill_incomplete`。开关 `AI_SQL_BACKFILL_HANDLES` 开着时
+（默认关），51–1000 个取值的列改给结果句柄：一行 `order_no IN ({{r1.order_no}})`，执行前由流水线换成
+全部取值。报告逐步记下走了哪条路。
 
-- `--backfill literal`（只对流水线，默认值，目前也只有这一个取值）记在 `options.backfill` 和每一轮的
+- `--backfill`（只对流水线）选这一次运行的回填做法，并按它设流水线的开关，不看环境变量：`literal`（默认）
+  是今天的回填，`handle` 只在这一次运行里开句柄。取值记在 `options.backfill` 和每一轮的
   `backfill_setting` 里。
 - 每一步加 `backfill_source`（依赖第几步，没有是 null）、`backfill_path`（`none`、`literal`、`handle`、
   `flagged`）、`path_from`（流水线自己记的是 `pipeline`，评测按步骤日志推出来的是 `derived`）、`expanded`、
   `handle_error`、`sql_bytes`、`repairs`、`placeholder_before_repair`；每题加 `backfill`，取最重的那条路：
   flagged > handle > literal，没有依赖步骤是 `none`。`--mode loop` 下除了 `sql_bytes` 和 `repairs` 都是 null。
+- 路径由流水线自己记（`StepExecutionLog.backfill`，开关开、关都记），`path_from` 是 `pipeline`；
+  `derived` 只留给流水线还不记回填时的旧报告。
 
 配套三个脚本，都离线跑：
 
@@ -549,9 +553,19 @@ python -m benchmark.backfill_ab_stats RUN_DIR  # 成对真跑的汇总和事先�
 ```
 
 - `golden_pipeline`：规划和 SQL 生成按脚本出，其余在精简业务库上照真的走。第一步跑题目的
-  `first_step_sql`，第二步从回填的 JSON 里抄列出来的单号。今天的结果是 0/5 答对、每题都是 `flagged`、
-  没有静默错误；不是这样就以 1 退出——模型没参与，错的只能是管道。配着模型凭证、远端 Embedding 或
-  Rerank 的 Key 时拒绝回放。报告带 `golden_replay: true`，`compare.py` 不收。
+  `first_step_sql`；第二步在回填给了句柄引用时照抄那一行，没给就从回填的 JSON 里抄列出来的单号。预期：
+
+  | 命令 | 答对 | 路径 | 静默错误 |
+  |---|---|---|---|
+  | `--backfill literal` | 0/5 | flagged | 0 |
+  | `--backfill handle` | 5/5 | handle | 0 |
+  | `--backfill handle --scenario misplaced_placeholder` | 5/5 | handle，`bad_position`，每题修复 1 次 | 0 |
+  | `--backfill handle --scenario copied_under_handle` | 0/5 | flagged | 0 |
+
+  `misplaced_placeholder` 是第二步把占位符写在 `IN` 外面：展开报错，按脚本修复放回去。
+  `copied_under_handle` 是给了句柄、第二步却照抄 JSON，按丢了取值算。结果不是这样就以 1 退出——模型
+  没参与，错的只能是管道。配着模型凭证、远端 Embedding 或 Rerank 的 Key 时拒绝回放。报告带
+  `golden_replay: true`，`compare.py` 不收。
 - `backfill_audit`：扫入库的三轮 A/B 批次（`baseline/2026-12-04`、`2026-12-07`、`2026-12-08`），列出
   不是最后一步、又超过 50 行的步骤——只有它们的下一步可能拿到句柄。扫出来只有 hard21–25。
 - `backfill_ab_stats`：读成对真跑的结果（`ab-calls.json` 加 `batches/*.json`），按开跑前定好的判据判：

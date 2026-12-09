@@ -666,18 +666,23 @@ values). `tests/test_hard_cases.py` locks that:
 
 In a cross-database plan, a step that depends on the previous one gets that step's result
 as backfill: up to 50 values per column as a literal `IN` list. Past 50 the list is
-withheld, and if the step needed it, its validation carries `backfill_incomplete`. The
-pipeline will learn to hand over a result handle instead; until that is measured, the
-report records which path every step took.
+withheld, and if the step needed it, its validation carries `backfill_incomplete`. With
+`AI_SQL_BACKFILL_HANDLES` on (default off), a column with 51–1000 values gets a result
+handle instead: a line `order_no IN ({{r1.order_no}})` that the pipeline expands into
+every value just before the SQL runs. The report records which path every step took.
 
-- `--backfill literal` (pipeline only, the default and for now the only value) is
-  recorded as `options.backfill` and `backfill_setting` on each round.
+- `--backfill` (pipeline only) picks the backfill for this run and sets the pipeline's
+  switch, whatever the environment says. `literal` (the default) is today's backfill;
+  `handle` turns handles on for this run only. The value is recorded as
+  `options.backfill` and as `backfill_setting` on each round.
 - Each step adds `backfill_source` (the step it depends on, or null), `backfill_path`
   (`none`, `literal`, `handle` or `flagged`), `path_from` (`pipeline` when the pipeline
   recorded it, `derived` when the benchmark worked it out from the step log), `expanded`,
   `handle_error`, `sql_bytes`, `repairs` and `placeholder_before_repair`. Each item adds
   `backfill`, its heaviest path: flagged > handle > literal, `none` with no dependent
   step. Under `--mode loop` these are null apart from `sql_bytes` and `repairs`.
+- The pipeline records the path itself (`StepExecutionLog.backfill`, switch on or off),
+  so `path_from` is `pipeline`. `derived` is left for reports written before it did.
 
 Three scripts go with it, all offline:
 
@@ -688,11 +693,23 @@ python -m benchmark.backfill_ab_stats RUN_DIR  # stats and fixed criteria for th
 ```
 
 - `golden_pipeline` scripts the planner and SQL generation and runs everything else for
-  real on the simplified business databases: step 1 runs the case's `first_step_sql`,
-  step 2 copies the values listed in the backfill JSON. Today that gives 0/5 correct, every
-  item `flagged`, no silent error; anything else exits 1, since no model took part. It
-  refuses to run with model credentials, a remote embedding backend or a rerank key. The
-  report carries `golden_replay: true` and `compare.py` refuses it.
+  real on the simplified business databases. Step 1 runs the case's `first_step_sql`.
+  Step 2 writes the handle line when the backfill offers one, and otherwise copies the
+  values listed in the backfill JSON. Expected results:
+
+  | Command | Correct | Path | Silent |
+  |---|---|---|---|
+  | `--backfill literal` | 0/5 | flagged | 0 |
+  | `--backfill handle` | 5/5 | handle | 0 |
+  | `--backfill handle --scenario misplaced_placeholder` | 5/5 | handle, `bad_position`, 1 repair each | 0 |
+  | `--backfill handle --scenario copied_under_handle` | 0/5 | flagged | 0 |
+
+  In `misplaced_placeholder`, step 2 puts the placeholder outside `IN`. Expansion fails,
+  and the scripted repair moves it back. In `copied_under_handle`, step 2 ignores the
+  handle and copies the JSON, which counts as lost values. Any other result exits 1,
+  since no model took part. The script refuses to run with model credentials, a remote
+  embedding backend or a rerank key. The report carries `golden_replay: true`, and
+  `compare.py` refuses it.
 - `backfill_audit` scans the committed A/B batches (`baseline/2026-12-04`, `2026-12-07`,
   `2026-12-08`) for steps that are not the last and returned more than 50 rows; only those
   can hand the next step a handle. It finds hard21–25 and nothing else.

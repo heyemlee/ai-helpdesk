@@ -7,19 +7,23 @@
 
 1. 规划给两步：第一步在一个库里查出相关的订单号，第二步到另一个库里按这些单号算答案；
 2. 第一步写题目里的 `first_step_sql`（去掉 `erp.` / `prod.` / `svc.` 这样的库别名）；
-3. 第二步照回填写。这一版只有今天的写法（`copy_listed_values`）：从回填的 JSON 里抄列出来的单号，
-   最多 50 个，模拟今天的失败——答案只算了一部分，回填完整性检查给第二步记一条 `backfill_incomplete`。
+3. 第二步照回填写（`write_placeholder_or_copy`）：回填给了句柄引用（提示词里有
+   `order_no IN ({{r1.order_no}})` 那一行）就照抄那一行，写题目的模板（`GoldenCase.second.sql`）；没给就是
+   今天的写法（`copy_listed_values`），从回填的 JSON 里抄列出来的单号，最多 50 个，模拟今天的失败——答案
+   只算了一部分，回填完整性检查给第二步记一条 `backfill_incomplete`。
 
-所以 `--backfill literal` 预期 0/5 答对、5/5 的回填路径是 flagged、0 条静默错误；不是这样就以非零退出：
-模型没参与，错的只能是管道。判的是回填路径，不是「有没有风险提示」：hard23 问的是「有几张」，句子里
-没有「多少」「统计」这类词，`COUNT(*)` 又把结果收成一行，形状检查会另记一条 `aggregation_unrequested`，
-答对的时候也有（12-04、12-07 循环答对的 hard23 都带着它）。
+所以 `--backfill literal` 预期 0/5 答对、5/5 的回填路径是 flagged、0 条静默错误；`--backfill handle`
+（开着句柄回填）预期 5/5 答对、5/5 走 handle、0 条静默错误。不是这样就以非零退出：模型没参与，错的只能
+是管道。判的是回填路径，不是「有没有风险提示」：hard23 问的是「有几张」，句子里没有「多少」「统计」这类
+词，`COUNT(*)` 又把结果收成一行，形状检查会另记一条 `aggregation_unrequested`，答对的时候也有（12-04、
+12-07 循环答对的 hard23 都带着它）。
 
-**PR-H1 在这里接句柄**，管道不用改：
-- 第二步换成「给了引用就写带 `{{r1.order_no}}` 的模板（`GoldenCase.second.sql`），没给就照抄」，
-  `golden` 的 `expected` 加上 handle：5/5 答对、5/5 走 handle；
-- 两条反例各加一个 `Scenario`：占位符放在 IN 外面 → 展开报错 → 修复（`repairs` 里按顺序给修复调用的
-  回答）改对；给了引用却照抄 JSON → 被标记。
+两条反例（`--scenario`，都只在 `--backfill handle` 下回放）：
+- `misplaced_placeholder`：给了引用，第二步却把占位符写在 IN 外面（`order_no = {{r1.order_no}}`）→ 展开报
+  `bad_position`，当成一次执行失败进修复 → 修复（`repairs` 里按顺序给修复调用的回答）照修复提示词里
+  占位符那一条把它放回 `IN ( )` → 重新展开、执行。预期 5/5 答对、5/5 走 handle、每题修复 1 次；
+- `copied_under_handle`：给了引用，第二步却照今天的写法从 JSON 里抄单号 → 引用没展开，按丢了取值算
+  （设计稿 §5.4），被标记。预期 0/5 答对、5/5 flagged、0 条静默错误。
 
 规划、生成之外还会调模型的环节（抽词、语义自检、Rerank、Embedding）不替换，所以只在离线环境回放：
 没有模型凭证、Embedding 走本地、没有 Rerank 的 Key——这时它们走规则或 Mock，和离线 CI 一样。配了任何
@@ -45,7 +49,7 @@ from ai_sql_agent.pipeline import Text2SQLPipeline
 from ai_sql_agent.pipeline import text2sql_pipeline as pipeline_module
 from ai_sql_agent.pipeline.objects import PipelineConfig
 from ai_sql_agent.planning.cot_planner import CotPlanner
-from benchmark.backfill import BACKFILL_SETTINGS, DEFAULT_BACKFILL, PATH_FLAGGED
+from benchmark.backfill import BACKFILL_SETTINGS, DEFAULT_BACKFILL, PATH_FLAGGED, PATH_HANDLE
 from benchmark.runner import HARD_CASES_BIZDB, BenchmarkReport, BenchmarkRunner
 
 DATASET = HARD_CASES_BIZDB
@@ -217,6 +221,55 @@ def _sql_literal(value: Any) -> str:
     return "'" + str(value).replace("'", "''") + "'"
 
 
+def _offered_reference(case: GoldenCase, prompt: str) -> bool:
+    """回填给了这一列的句柄引用：提示词里有 `order_no IN ({{r1.order_no}})` 那一行（`_serialize_step_result`）。"""
+    return f"  {case.key} IN ({case.placeholder})" in prompt
+
+
+def write_placeholder_or_copy(case: GoldenCase, prompt: str) -> str:
+    """
+    第二步：回填给了引用就照抄那一行，写题目的模板（`GoldenCase.second.sql`），执行前展开成全部单号；
+    没给就是今天的写法（`copy_listed_values`）。
+    """
+    if _offered_reference(case, prompt):
+        return case.second.sql
+    return copy_listed_values(case, prompt)
+
+
+def misplace_placeholder(case: GoldenCase, prompt: str) -> str:
+    """
+    反例一：回填给了引用，第二步却把占位符写在 IN 外面（`order_no = {{r1.order_no}}`）。展开时报
+    `bad_position`，当成一次执行失败进修复。
+    """
+    if not _offered_reference(case, prompt):
+        raise GoldenReplayError(f"{case.item_id} 第二步的提示词里没有句柄引用：回填没有给引用")
+    written = f"IN ({case.placeholder})"
+    if written not in case.second.sql:
+        raise GoldenReplayError(f"{case.item_id} 的模板里没有 {written}")
+    return case.second.sql.replace(written, f"= {case.placeholder}", 1)
+
+
+def repair_placeholder(case: GoldenCase, prompt: str) -> str:
+    """
+    反例一的修复：照修复提示词里占位符那一条（`repairer.PLACEHOLDER_RULE`），把占位符放回 `IN ( )`，
+    写回题目的模板。修复看的是模板，提示词里没有那一条、或者拿到的不是模板，就是没照脚本走。
+    """
+    from ai_sql_agent.repair.repairer import PLACEHOLDER_RULE
+
+    if PLACEHOLDER_RULE not in prompt:
+        raise GoldenReplayError(f"{case.item_id} 的修复提示词里没有占位符那一条")
+    if case.placeholder not in prompt:
+        raise GoldenReplayError(f"{case.item_id} 的修复提示词里没有模板：修复拿到的是展开后的 SQL")
+    return case.second.sql
+
+
+def copy_despite_reference(case: GoldenCase, prompt: str) -> str:
+    """反例二：回填给了引用，第二步却照今天的写法从 JSON 里抄单号（`copy_listed_values`）。"""
+    if not _offered_reference(case, prompt):
+        raise GoldenReplayError(f"{case.item_id} 第二步的提示词里没有句柄引用：回填没有给引用")
+    return copy_listed_values(case, prompt)
+
+
 def copy_listed_values(case: GoldenCase, prompt: str) -> str:
     """
     今天的写法：从回填的 JSON 里抄列出来的单号（JSON 最多列 50 行），写成字面量 IN 列表。
@@ -240,6 +293,11 @@ class Expectation:
     """每一题的回填路径（`benchmark.backfill`）。"""
 
     silent: int = 0
+    handle_error: Optional[str] = None
+    """每一题第二步记的句柄展开报错码（`steps[].handle_error`）；None 是没有报错。"""
+
+    repairs: int = 0
+    """每一题第二步修复了几次。"""
 
 
 @dataclass(frozen=True)
@@ -247,8 +305,8 @@ class Scenario:
     """
     一套回放脚本：第二步怎么写、修复调用怎么回答、回放哪几题，以及在各种回填做法下应该得到什么。
 
-    第一步的 SQL 所有脚本都一样（`first_step_sql`）。修复调用按顺序取 `repairs` 里的回答；这一版的脚本
-    不该触发修复，触发了就是没照脚本走。
+    第一步的 SQL 所有脚本都一样（`first_step_sql`）。修复调用按顺序取 `repairs` 里的回答；脚本里没写
+    修复的回答却触发了修复，就是没照脚本走。
     """
 
     name: str
@@ -262,12 +320,30 @@ class Scenario:
 SCENARIOS: Dict[str, Scenario] = {
     "golden": Scenario(
         name="golden",
-        description="今天的流水线：第二步从回填的 JSON 里抄列出来的单号（最多 50 个）",
-        second_step=copy_listed_values,
-        expected={"literal": Expectation(correct=0, backfill=PATH_FLAGGED)},
+        description="第二步照回填写：给了句柄引用就写模板，没给就从 JSON 里抄列出来的单号（最多 50 个）",
+        second_step=write_placeholder_or_copy,
+        expected={
+            "literal": Expectation(correct=0, backfill=PATH_FLAGGED),
+            "handle": Expectation(correct=5, backfill=PATH_HANDLE),
+        },
+    ),
+    "misplaced_placeholder": Scenario(
+        name="misplaced_placeholder",
+        description="反例：占位符写在 IN 外面，展开报 bad_position，修复放回 IN ( ) 后答对",
+        second_step=misplace_placeholder,
+        repairs=(repair_placeholder,),
+        expected={
+            "handle": Expectation(correct=5, backfill=PATH_HANDLE, handle_error="bad_position", repairs=1),
+        },
+    ),
+    "copied_under_handle": Scenario(
+        name="copied_under_handle",
+        description="反例：给了句柄引用，第二步却从 JSON 里抄单号，被标记",
+        second_step=copy_despite_reference,
+        expected={"handle": Expectation(correct=0, backfill=PATH_FLAGGED)},
     ),
 }
-"""按名字找回放脚本（`--scenario`）。PR-H1 在这里加句柄的写法和两条反例。"""
+"""按名字找回放脚本（`--scenario`）。"""
 
 
 class ScriptedPlanner:
@@ -468,7 +544,27 @@ def verdict(report: BenchmarkReport, *, scenario: Scenario, backfill: str) -> Li
     silent = [item.item_id for item in items if item.silent_error]
     if len(silent) != expected.silent:
         problems.append(f"静默错误 {len(silent)} 条（{'、'.join(silent) or '无'}），预期 {expected.silent} 条")
+    other_errors = [
+        f"{item.item_id}={_second_step(item).get('handle_error')}"
+        for item in items
+        if _second_step(item).get("handle_error") != expected.handle_error
+    ]
+    if other_errors:
+        problems.append(f"第二步的句柄报错应该都是 {expected.handle_error}，这几题不是：{'、'.join(other_errors)}")
+    other_repairs = [
+        f"{item.item_id}={_second_step(item).get('repairs')}"
+        for item in items
+        if (_second_step(item).get("repairs") or 0) != expected.repairs
+    ]
+    if other_repairs:
+        problems.append(f"第二步应该都修复 {expected.repairs} 次，这几题不是：{'、'.join(other_repairs)}")
     return problems
+
+
+def _second_step(item) -> Mapping[str, Any]:
+    """一题报告里第二步的字段（`benchmark.backfill.STEP_FIELDS`）；没有第二步时是空的。"""
+    steps = list(item.steps or [])
+    return steps[1] if len(steps) > 1 and isinstance(steps[1], Mapping) else {}
 
 
 def describe_item(item) -> str:
@@ -478,9 +574,17 @@ def describe_item(item) -> str:
         for number, step in enumerate(item.steps or [], start=1)
     )
     flags = "、".join(item.flag_reasons) or "无"
+    second = _second_step(item)
+    extras = "".join(
+        part
+        for part in (
+            f" · 句柄报错 {second['handle_error']}" if second.get("handle_error") else "",
+            f" · 修复 {second['repairs']} 次" if second.get("repairs") else "",
+        )
+    )
     line = (
         f"  [{item.item_id}] {'答对' if item.correct else '答错'} · 回填路径 {item.backfill} · "
-        f"风险提示 {flags} · {steps or '没有步骤'}"
+        f"风险提示 {flags} · {steps or '没有步骤'}{extras}"
     )
     return line + (f"\n      error: {item.error}" if item.error else "")
 
@@ -495,7 +599,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         "--backfill",
         choices=BACKFILL_SETTINGS,
         default=DEFAULT_BACKFILL,
-        help="流水线的回填做法，同 run_benchmark --backfill（默认 literal：今天的做法）",
+        help="流水线的回填做法，同 run_benchmark --backfill（默认 literal：今天的做法；handle 开句柄回填）",
     )
     parser.add_argument(
         "--scenario",
