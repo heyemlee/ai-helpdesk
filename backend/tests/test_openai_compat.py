@@ -146,7 +146,7 @@ def _rejecting(param: str, message: str):
             if param in kwargs:
                 raise BadRequestError(
                     message,
-                    response=httpx.Response(400, request=httpx.Request("POST", "https://gw/v1")),
+                    response=httpx.Response(400, request=httpx.Request("POST", "https://gw.example/v1")),
                     body=None,
                 )
             return _FakeResponse(content="ok")
@@ -185,7 +185,7 @@ async def test_both_renames_can_happen_on_the_same_request(monkeypatch):
     class _VeryPicky(_FakeCompletions):
         async def create(self, **kwargs):
             self.calls.append(kwargs)
-            request = httpx.Request("POST", "https://gw/v1")
+            request = httpx.Request("POST", "https://gw.example/v1")
             if "reasoning_effort" in kwargs:
                 raise BadRequestError("Unsupported parameter: 'reasoning_effort'.",
                                       response=httpx.Response(400, request=request), body=None)
@@ -299,7 +299,7 @@ async def test_retries_with_max_completion_tokens_when_gateway_rejects(monkeypat
             if "max_tokens" in kwargs:
                 raise BadRequestError(
                     "Unsupported parameter: 'max_tokens'. Use 'max_completion_tokens' instead.",
-                    response=httpx.Response(400, request=httpx.Request("POST", "https://gw/v1")),
+                    response=httpx.Response(400, request=httpx.Request("POST", "https://gw.example/v1")),
                     body=None,
                 )
             return _FakeResponse(content="ok")
