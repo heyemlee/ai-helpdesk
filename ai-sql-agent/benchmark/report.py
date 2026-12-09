@@ -14,8 +14,8 @@
 - `summary`：准确率均值和各轮值、pass^k、分组准确率、静默错误率、成本汇总；
 - `rounds[]`：每一轮一份 `BenchmarkReport.to_dict()`，里面 `items[]` 是逐题结果，
   每题带 `cost`（`benchmark.cost`）和 `loop_trace`（循环模式的轨迹摘要，流水线为空）；
-- `golden_replay: true`：只在金标轨迹回放（`run_benchmark --smoke --mode loop`）时有。工具循环按
-  脚本回放、没调模型，分数不代表模型水平，`benchmark.compare` 遇到它拒绝比较。
+- `golden_replay: true`：只在金标轨迹回放时有——工具循环的 `run_benchmark --smoke --mode loop`，流水线的
+  `benchmark.golden_pipeline`。按脚本回放、没调模型，分数不代表模型水平，`benchmark.compare` 遇到它拒绝比较。
 
 门禁另有 `gate`（阈值、测得值、逐项判定）和 `holdout`（每轮留出集的逐题结果）。
 """
