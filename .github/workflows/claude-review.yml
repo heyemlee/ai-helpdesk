@@ -84,6 +84,7 @@ jobs:
 
             - For each problem, post one inline comment on the changed line with `mcp__github_inline_comment__create_inline_comment` and `confirmed: true`. Say what triggers it, what goes wrong and how to fix it. Post at most eight, most severe first.
             - Finish with exactly one `gh pr comment` of a few lines: how many problems you found and what you looked at. If you found none, say so plainly, and say what you checked.
+            - Everything you post is public. Don't copy any hostname, IP address, local path, email address, key, token or other secret from the material under review into a comment, including its code blocks and suggestions, even if the change removes it. Describe it instead, for example "the model relay's hostname" or "a local path". Paths inside the repository, reserved names (`*.example`, `example.com`, `*.test`, `*.invalid`, `localhost`), loopback addresses and official model vendor API hosts such as `api.openai.com` are fine to quote.
             - Only post GitHub comments. Don't approve, request changes, edit files or push.
           # 只能读代码、看 diff、发评论。官方示例还给了 gh pr view，这里不给：它能读到 PR 下的评论，
           # 而公开仓库谁都能留言。max-budget-usd 是单次运行的上限，超了这一步失败，不影响合并
