@@ -37,7 +37,12 @@ def merge_reports(
     全库字段数只在各份相同时保留。几套库字段数不同时记 0，「平均进图字段占比」不算：
     拿一套库的字段数去除另一套库的进图字段数，得出来的占比没有意义。
     """
-    merged = BenchmarkReport(total=0, correct=0, mode=reports[0].mode if reports else "pipeline")
+    merged = BenchmarkReport(
+        total=0,
+        correct=0,
+        mode=reports[0].mode if reports else "pipeline",
+        backfill_setting=reports[0].backfill_setting if reports else None,
+    )
     columns = {report.total_columns for report in reports}
     merged.total_columns = columns.pop() if len(columns) == 1 else 0
     for report in reports:
@@ -73,6 +78,7 @@ class CombinedRunner:
             raise ValueError("至少要一份题集")
         self.runners = list(runners)
         self.mode = self.runners[0].mode
+        self.backfill = getattr(self.runners[0], "backfill", None)
 
     def _plan(self, categories, ids, limit) -> List[tuple]:
         """每份题集这一轮跑几道：[(评测器, 交给它的 limit, 条数)]，筛完一道不剩的不列。"""
@@ -105,7 +111,7 @@ class CombinedRunner:
             if report.incomplete:
                 break
         if not reports:
-            return BenchmarkReport(total=0, correct=0, mode=self.mode)
+            return BenchmarkReport(total=0, correct=0, mode=self.mode, backfill_setting=self.backfill)
         return merge_reports(reports, planned_total=sum(count for _runner, _cap, count in plan))
 
 
@@ -115,10 +121,12 @@ def hard_runner(
     enable_repair: Optional[bool] = None,
     access_check: Optional[Callable] = None,
     mode: str = "pipeline",
+    backfill: Optional[str] = None,
 ) -> Iterator[CombinedRunner]:
     """
     给出跑两份难例集的评测器：演示库那份直接建，业务库那份按固定种子现建精简业务库
-    （和 `--customer` 同一个办法）。退出时业务库连同临时目录一起删掉。
+    （和 `--customer` 同一个办法）。退出时业务库连同临时目录一起删掉。backfill 是流水线的回填做法
+    （`run_benchmark --backfill`），两份一样。
     """
     from benchmark.customer import _without_pgvector, simple_erp_runner
 
@@ -128,6 +136,7 @@ def hard_runner(
             dataset_path=HARD_CASES,
             access_check=access_check,
             mode=mode,
+            backfill=backfill,
         )
         try:
             with simple_erp_runner(
@@ -135,6 +144,7 @@ def hard_runner(
                 enable_repair=enable_repair,
                 access_check=access_check,
                 mode=mode,
+                backfill=backfill,
                 prefix="hard-cases-",
             ) as bizdb:
                 yield CombinedRunner([demo, bizdb])
