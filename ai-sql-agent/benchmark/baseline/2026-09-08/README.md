@@ -23,7 +23,7 @@ aggregation 92.0%、multi_join 65.3%、cross_db 73.3%——multi_join 和 cross_
 
 | | 值 |
 | --- | --- |
-| model | `claude-sonnet-5`（chat + coder 同一个模型），provider anthropic，relay `claude-relay.liziqiao.com` |
+| model | `claude-sonnet-5`（chat + coder 同一个模型），provider anthropic，relay（主机名略） |
 | commit | `ee920e9`（分支 `feat/p0-authorization-and-business-outcome`），跑评测时工作区干净 |
 | dataset | `benchmark/dataset.json`，150 条，六类各 25，sha256 `52b8041f...` |
 | holdout | `benchmark/holdout.json`，40 条，sha256 `4623583f...` |
