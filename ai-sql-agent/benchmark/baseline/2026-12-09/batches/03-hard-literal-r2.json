@@ -1,0 +1,454 @@
+{
+ "mode": "pipeline",
+ "backfill_setting": "literal",
+ "incomplete": false,
+ "planned_total": 5,
+ "abort_reason": "",
+ "abort_detail": [],
+ "total": 5,
+ "correct": 0,
+ "accuracy": 0.0,
+ "column_recall": 1.0,
+ "retrieval_recall": 1.0,
+ "recall_gap": 0.0,
+ "silent_error_rate": 0.0,
+ "false_alarm_rate": 0.0,
+ "avg_retrieved_columns": 29.8,
+ "avg_column_ratio": 0.4967,
+ "grouped_accuracy": {
+  "hard": 0.0
+ },
+ "category_accuracy": {
+  "hard_large_intermediate": 0.0
+ },
+ "cost": {
+  "items": 5,
+  "model_calls": {
+   "median": 11,
+   "p95": 11,
+   "mean": 10.8,
+   "max": 11
+  },
+  "duration_s": {
+   "median": 34.156,
+   "p95": 38.088,
+   "mean": 32.77,
+   "max": 38.088
+  },
+  "max_progress_gap_s": {
+   "median": 11.82,
+   "p95": 16.537,
+   "mean": 11.493,
+   "max": 16.537
+  },
+  "tokens": {
+   "prompt_tokens": {
+    "mean": 16911.6,
+    "sum": 84558
+   },
+   "completion_tokens": {
+    "mean": 801.6,
+    "sum": 4008
+   },
+   "cache_read_tokens": {
+    "mean": 5324.8,
+    "sum": 26624
+   },
+   "reasoning_tokens": {
+    "mean": 13.8,
+    "sum": 69
+   },
+   "total_tokens": {
+    "mean": 17713.2,
+    "sum": 88566
+   }
+  }
+ },
+ "items": [
+  {
+   "id": "hard21",
+   "category": "hard_large_intermediate",
+   "query": "加急生产的订单，合同金额一共是多少？",
+   "correct": false,
+   "predicted_sql": "WITH selected_orders AS (\n    SELECT order_no, MAX(contract_amount) AS contract_amount\n    FROM orders\n    WHERE order_no IN (SELECT value FROM json_each('[]'))\n    GROUP BY order_no\n)\nSELECT CASE\n    WHEN (SELECT COUNT(DISTINCT value) FROM json_each('[]')) = 108\n    THEN SUM(contract_amount)\nEND AS total_contract_amount\nFROM selected_orders;",
+   "error": null,
+   "repair_used": true,
+   "recall_hit": true,
+   "retrieval_recall_hit": true,
+   "answered": true,
+   "flagged": true,
+   "degraded": false,
+   "degrade_reason": "",
+   "silent_error": false,
+   "flag_reasons": [
+    "semantic_mismatch",
+    "backfill_incomplete"
+   ],
+   "mismatch": "wrong_values",
+   "matched_step": null,
+   "unusable_match": false,
+   "route": "",
+   "route_signals": [],
+   "backfill": "flagged",
+   "steps": [
+    {
+     "database": "prod_db",
+     "sql": "SELECT order_no\nFROM work_order\nWHERE is_rush = 1;",
+     "success": true,
+     "row_count": 108,
+     "backfill_source": null,
+     "backfill_path": "none",
+     "path_from": "derived",
+     "expanded": {},
+     "handle_error": null,
+     "sql_bytes": 50,
+     "repairs": 0,
+     "placeholder_before_repair": false
+    },
+    {
+     "database": "erp_db",
+     "sql": "WITH selected_orders AS (\n    SELECT order_no, MAX(contract_amount) AS contract_amount\n    FROM orders\n    WHERE order_no IN (SELECT value FROM json_each('[]'))\n    GROUP BY order_no\n)\nSELECT CASE\n    WHEN (SELECT COUNT(DISTINCT value) FROM json_each('[]')) = 108\n    THEN SUM(contract_amount)\nEND AS total_contract_amount\nFROM selected_orders;",
+     "success": true,
+     "row_count": 1,
+     "backfill_source": 1,
+     "backfill_path": "flagged",
+     "path_from": "pipeline",
+     "expanded": {},
+     "handle_error": null,
+     "sql_bytes": 344,
+     "repairs": 1,
+     "placeholder_before_repair": false
+    }
+   ],
+   "cost": {
+    "model_calls": 11,
+    "prompt_tokens": 17919,
+    "completion_tokens": 901,
+    "cache_read_tokens": 0,
+    "reasoning_tokens": 39,
+    "total_tokens": 18820,
+    "tokens_by_component": {
+     "keyword_extractor": 1496,
+     "embedding": 20,
+     "thinking": 13556,
+     "coder": 3748
+    },
+    "duration_s": 34.156,
+    "max_progress_gap_s": 11.054,
+    "max_progress_gap_after": "planning"
+   },
+   "route_cost": null,
+   "case_file": "benchmark/hard_cases_bizdb.json"
+  },
+  {
+   "id": "hard22",
+   "category": "hard_large_intermediate",
+   "query": "报过缺件的订单，按订单状态各有几张？",
+   "correct": false,
+   "predicted_sql": "WITH previous_order_nos AS (\n    SELECT DISTINCT value AS order_no\n    FROM json_each('[]')\n    WHERE type = 'text'\n)\nSELECT o.order_status, COUNT(DISTINCT o.order_no) AS order_count\nFROM orders AS o\nWHERE o.order_no IN (SELECT order_no FROM previous_order_nos)\n  AND (SELECT COUNT(*) FROM previous_order_nos) = 130\nGROUP BY o.order_status;",
+   "error": null,
+   "repair_used": true,
+   "recall_hit": true,
+   "retrieval_recall_hit": true,
+   "answered": true,
+   "flagged": true,
+   "degraded": false,
+   "degrade_reason": "",
+   "silent_error": false,
+   "flag_reasons": [
+    "empty_result",
+    "semantic_mismatch",
+    "backfill_incomplete"
+   ],
+   "mismatch": "empty",
+   "matched_step": null,
+   "unusable_match": false,
+   "route": "",
+   "route_signals": [],
+   "backfill": "flagged",
+   "steps": [
+    {
+     "database": "svc_db",
+     "sql": "SELECT DISTINCT order_no\nFROM service_ticket\nWHERE issue_type = '缺件';",
+     "success": true,
+     "row_count": 130,
+     "backfill_source": null,
+     "backfill_path": "none",
+     "path_from": "derived",
+     "expanded": {},
+     "handle_error": null,
+     "sql_bytes": 73,
+     "repairs": 0,
+     "placeholder_before_repair": false
+    },
+    {
+     "database": "erp_db",
+     "sql": "WITH previous_order_nos AS (\n    SELECT DISTINCT value AS order_no\n    FROM json_each('[]')\n    WHERE type = 'text'\n)\nSELECT o.order_status, COUNT(DISTINCT o.order_no) AS order_count\nFROM orders AS o\nWHERE o.order_no IN (SELECT order_no FROM previous_order_nos)\n  AND (SELECT COUNT(*) FROM previous_order_nos) = 130\nGROUP BY o.order_status;",
+     "success": true,
+     "row_count": 0,
+     "backfill_source": 1,
+     "backfill_path": "flagged",
+     "path_from": "pipeline",
+     "expanded": {},
+     "handle_error": null,
+     "sql_bytes": 340,
+     "repairs": 1,
+     "placeholder_before_repair": false
+    }
+   ],
+   "cost": {
+    "model_calls": 11,
+    "prompt_tokens": 18377,
+    "completion_tokens": 925,
+    "cache_read_tokens": 13440,
+    "reasoning_tokens": 18,
+    "total_tokens": 19302,
+    "tokens_by_component": {
+     "keyword_extractor": 1503,
+     "embedding": 19,
+     "thinking": 14042,
+     "coder": 3738
+    },
+    "duration_s": 37.124,
+    "max_progress_gap_s": 11.82,
+    "max_progress_gap_after": "planning"
+   },
+   "route_cost": null,
+   "case_file": "benchmark/hard_cases_bizdb.json"
+  },
+  {
+   "id": "hard23",
+   "category": "hard_large_intermediate",
+   "query": "2026 年签单的订单里，生产状态还是生产中的有几张？",
+   "correct": false,
+   "predicted_sql": "SELECT COUNT(DISTINCT order_no) AS in_production_order_count\nFROM work_order\nWHERE production_status = '生产中';",
+   "error": null,
+   "repair_used": true,
+   "recall_hit": true,
+   "retrieval_recall_hit": true,
+   "answered": true,
+   "flagged": true,
+   "degraded": false,
+   "degrade_reason": "",
+   "silent_error": false,
+   "flag_reasons": [
+    "aggregation_unrequested",
+    "semantic_mismatch",
+    "backfill_incomplete"
+   ],
+   "mismatch": "wrong_values",
+   "matched_step": null,
+   "unusable_match": false,
+   "route": "",
+   "route_signals": [],
+   "backfill": "flagged",
+   "steps": [
+    {
+     "database": "erp_db",
+     "sql": "SELECT order_no\nFROM orders\nWHERE signed_date >= '2026-01-01'\n  AND signed_date < '2027-01-01';",
+     "success": true,
+     "row_count": 490,
+     "backfill_source": null,
+     "backfill_path": "none",
+     "path_from": "derived",
+     "expanded": {},
+     "handle_error": null,
+     "sql_bytes": 95,
+     "repairs": 0,
+     "placeholder_before_repair": false
+    },
+    {
+     "database": "prod_db",
+     "sql": "SELECT COUNT(DISTINCT order_no) AS in_production_order_count\nFROM work_order\nWHERE production_status = '生产中';",
+     "success": true,
+     "row_count": 1,
+     "backfill_source": 1,
+     "backfill_path": "flagged",
+     "path_from": "pipeline",
+     "expanded": {},
+     "handle_error": null,
+     "sql_bytes": 115,
+     "repairs": 1,
+     "placeholder_before_repair": false
+    }
+   ],
+   "cost": {
+    "model_calls": 11,
+    "prompt_tokens": 18017,
+    "completion_tokens": 847,
+    "cache_read_tokens": 5760,
+    "reasoning_tokens": 0,
+    "total_tokens": 18864,
+    "tokens_by_component": {
+     "keyword_extractor": 1511,
+     "embedding": 25,
+     "thinking": 13777,
+     "coder": 3551
+    },
+    "duration_s": 30.758,
+    "max_progress_gap_s": 12.168,
+    "max_progress_gap_after": "planning"
+   },
+   "route_cost": null,
+   "case_file": "benchmark/hard_cases_bizdb.json"
+  },
+  {
+   "id": "hard24",
+   "category": "hard_large_intermediate",
+   "query": "合同金额 10 万及以上的订单，有多少张已经送达？",
+   "correct": false,
+   "predicted_sql": "SELECT COUNT(DISTINCT order_no) AS delivered_order_count\nFROM delivery\nWHERE delivery_status = '已送达'\n  AND order_no IN (SELECT value FROM json_each('[]'));",
+   "error": null,
+   "repair_used": true,
+   "recall_hit": true,
+   "retrieval_recall_hit": true,
+   "answered": true,
+   "flagged": true,
+   "degraded": false,
+   "degrade_reason": "",
+   "silent_error": false,
+   "flag_reasons": [
+    "backfill_incomplete"
+   ],
+   "mismatch": "wrong_values",
+   "matched_step": null,
+   "unusable_match": false,
+   "route": "",
+   "route_signals": [],
+   "backfill": "flagged",
+   "steps": [
+    {
+     "database": "erp_db",
+     "sql": "SELECT order_no\nFROM orders\nWHERE contract_amount >= 100000;",
+     "success": true,
+     "row_count": 136,
+     "backfill_source": null,
+     "backfill_path": "none",
+     "path_from": "derived",
+     "expanded": {},
+     "handle_error": null,
+     "sql_bytes": 60,
+     "repairs": 0,
+     "placeholder_before_repair": false
+    },
+    {
+     "database": "svc_db",
+     "sql": "SELECT COUNT(DISTINCT order_no) AS delivered_order_count\nFROM delivery\nWHERE delivery_status = '已送达'\n  AND order_no IN (SELECT value FROM json_each('[]'));",
+     "success": true,
+     "row_count": 1,
+     "backfill_source": 1,
+     "backfill_path": "flagged",
+     "path_from": "pipeline",
+     "expanded": {},
+     "handle_error": null,
+     "sql_bytes": 161,
+     "repairs": 1,
+     "placeholder_before_repair": false
+    }
+   ],
+   "cost": {
+    "model_calls": 11,
+    "prompt_tokens": 18342,
+    "completion_tokens": 812,
+    "cache_read_tokens": 6016,
+    "reasoning_tokens": 12,
+    "total_tokens": 19154,
+    "tokens_by_component": {
+     "keyword_extractor": 1513,
+     "embedding": 19,
+     "thinking": 14023,
+     "coder": 3599
+    },
+    "duration_s": 38.088,
+    "max_progress_gap_s": 16.537,
+    "max_progress_gap_after": "planning"
+   },
+   "route_cost": null,
+   "case_file": "benchmark/hard_cases_bizdb.json"
+  },
+  {
+   "id": "hard25",
+   "category": "hard_large_intermediate",
+   "query": "走物流配送的订单，按当前工序各有几张？",
+   "correct": false,
+   "predicted_sql": "SELECT \"current_stage\", COUNT(*) AS order_count\nFROM \"work_order\"\nWHERE \"order_no\" IN (SELECT \"value\" FROM json_each('[]'))\nGROUP BY \"current_stage\";",
+   "error": null,
+   "repair_used": true,
+   "recall_hit": true,
+   "retrieval_recall_hit": true,
+   "answered": true,
+   "flagged": true,
+   "degraded": false,
+   "degrade_reason": "",
+   "silent_error": false,
+   "flag_reasons": [
+    "backfill_incomplete"
+   ],
+   "mismatch": "empty",
+   "matched_step": null,
+   "unusable_match": false,
+   "route": "",
+   "route_signals": [],
+   "backfill": "flagged",
+   "steps": [
+    {
+     "database": "svc_db",
+     "sql": "SELECT DISTINCT order_no\nFROM delivery\nWHERE delivery_method = '物流';",
+     "success": true,
+     "row_count": 241,
+     "backfill_source": null,
+     "backfill_path": "none",
+     "path_from": "derived",
+     "expanded": {},
+     "handle_error": null,
+     "sql_bytes": 72,
+     "repairs": 0,
+     "placeholder_before_repair": false
+    },
+    {
+     "database": "prod_db",
+     "sql": "SELECT \"current_stage\", COUNT(*) AS order_count\nFROM \"work_order\"\nWHERE \"order_no\" IN (SELECT \"value\" FROM json_each('[]'))\nGROUP BY \"current_stage\";",
+     "success": true,
+     "row_count": 0,
+     "backfill_source": 1,
+     "backfill_path": "flagged",
+     "path_from": "pipeline",
+     "expanded": {},
+     "handle_error": null,
+     "sql_bytes": 149,
+     "repairs": 1,
+     "placeholder_before_repair": false
+    }
+   ],
+   "cost": {
+    "model_calls": 10,
+    "prompt_tokens": 11903,
+    "completion_tokens": 523,
+    "cache_read_tokens": 1408,
+    "reasoning_tokens": 0,
+    "total_tokens": 12426,
+    "tokens_by_component": {
+     "keyword_extractor": 1501,
+     "embedding": 12,
+     "thinking": 7359,
+     "coder": 3554
+    },
+    "duration_s": 23.723,
+    "max_progress_gap_s": 5.887,
+    "max_progress_gap_after": "planning"
+   },
+   "route_cost": null,
+   "case_file": "benchmark/hard_cases_bizdb.json"
+  }
+ ],
+ "ab_batch": {
+  "index": 3,
+  "suite": "hard",
+  "mode": "pipeline",
+  "group": "P0",
+  "backfill": "literal",
+  "round": 2,
+  "position": 4,
+  "label": "批 04/6 hard-P0-literal-r2"
+ }
+}
