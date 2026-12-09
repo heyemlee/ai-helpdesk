@@ -8,6 +8,7 @@ from pathlib import Path
 from collections import Counter
 from typing import Any, Callable, Dict, List, Optional
 
+from benchmark.backfill import check_backfill, question_path, step_backfill
 from benchmark.cost import RunMeter, summarize_costs
 
 ABORT_MODEL_ACCESS = "model_access_unavailable"
@@ -309,6 +310,13 @@ class BenchmarkItemResult:
     流水线模式没有，为 None。
     """
 
+    backfill: Optional[str] = None
+    """
+    这一题的回填路径（`benchmark.backfill.question_path`）：none / literal / handle / flagged，取它各步里
+    最「重」的那个；每一步的在 `steps[]` 里。工具循环不走这套回填，是 None；流水线抛了异常、或者有依赖
+    步骤的路径不知道，也是 None。
+    """
+
     case_file: str = ""
     """
     这一题来自哪份题集（如 `benchmark/hard_cases_bizdb.json`）。几份题集各用各的库、合起来跑时
@@ -362,6 +370,12 @@ class BenchmarkReport:
 
     mode: str = "pipeline"
     """这一轮跑的是哪种模式（`MODES`）。"""
+
+    backfill_setting: Optional[str] = None
+    """
+    这一轮流水线用的回填做法（`run_benchmark --backfill`，取值见 `benchmark.backfill.BACKFILL_SETTINGS`）；
+    工具循环不走这套回填，是 None。分组比较（设计稿 pipeline-large-intermediate §8.2 的 P0 / P1）看的就是它。
+    """
 
     @property
     def column_recall(self) -> float:
@@ -473,6 +487,7 @@ class BenchmarkReport:
     def to_dict(self) -> Dict[str, Any]:
         return {
             "mode": self.mode,
+            "backfill_setting": self.backfill_setting,
             "incomplete": self.incomplete,
             "planned_total": self.planned_total or self.total,
             "abort_reason": self.abort_reason,
@@ -518,6 +533,7 @@ class BenchmarkReport:
                     "unusable_match": item.unusable_match,
                     "route": item.route,
                     "route_signals": item.route_signals,
+                    "backfill": item.backfill,
                     "steps": item.steps,
                     "cost": item.cost,
                     "route_cost": item.route_cost,
@@ -729,10 +745,15 @@ class BenchmarkRunner:
         router=None,
         score_all_steps: bool = False,
         mode: str = "pipeline",
+        backfill: Optional[str] = None,
     ):
         """
         mode 是要跑的模式（`MODES`），记进报告，自己建流水线时也按它建。给了 pipeline 的话，
         它的 `config.mode` 必须和 mode 一致，不然抛 ValueError：免得跑出一份标着 loop、实际是流水线的报告。
+
+        backfill 是流水线的回填做法（`benchmark.backfill.BACKFILL_SETTINGS`），记进报告、按它推每一步的回填
+        路径。流水线不给就是 literal（今天的回填）；工具循环不走这套回填，只能不给。这一版只有 literal，
+        流水线本来就是这么做的，不用改它的设置。
 
         enable_repair 显式传 False 时关闭回溯回路，用于测「回溯增益」：
         同一评测集分别开/关跑一次，两次准确率之差即增益。
@@ -749,6 +770,7 @@ class BenchmarkRunner:
         某一步时，只比最后一步会把答对的题记成错。默认 False：150 条评测集和门禁只比最后一步。
         """
         self.mode = check_mode(mode)
+        self.backfill = check_backfill(backfill, mode=self.mode)
         self.access_check = access_check or model_access_blocks
         self.router = router
         self.score_all_steps = score_all_steps
@@ -823,6 +845,7 @@ class BenchmarkRunner:
             total_columns=self._total_columns(),
             planned_total=len(items),
             mode=self.mode,
+            backfill_setting=self.backfill,
         )
 
         for item in items:
@@ -868,18 +891,25 @@ class BenchmarkRunner:
                 total += len(table_meta.get("columns", {}))
         return total
 
-    @staticmethod
-    def _step_trace(pipeline_result) -> List[Dict[str, Any]]:
-        """每一步的库 / SQL / 行数，供事后归因用。"""
+    def _step_trace(self, pipeline_result) -> List[Dict[str, Any]]:
+        """每一步的库 / SQL / 行数，供事后归因用；后面接这一步的回填字段（`benchmark.backfill`）。"""
+        logs = list(getattr(pipeline_result, "step_logs", None) or [])
+        backfill = step_backfill(logs, setting=self.backfill, mode=self._result_mode(pipeline_result))
         return [
             {
                 "database": log.database,
                 "sql": log.final_sql or log.sql,
                 "success": bool(log.execution_result.get("success")),
                 "row_count": int(log.execution_result.get("row_count") or 0),
+                **fields,
             }
-            for log in (getattr(pipeline_result, "step_logs", None) or [])
+            for log, fields in zip(logs, backfill)
         ]
+
+    def _result_mode(self, pipeline_result) -> str:
+        """这一次实际跑的模式：结果上记了就用它（降级的也记），否则按评测器的。"""
+        mode = getattr(pipeline_result, "mode", None)
+        return mode if mode in MODES else self.mode
 
     @staticmethod
     def _risk_signals(pipeline_result) -> tuple:
@@ -963,6 +993,9 @@ class BenchmarkRunner:
                 failure = exc
 
         result = self._judge(item, gold_variants, pipeline_result, failure, route, route_signals)
+        if pipeline_result is not None and self._result_mode(pipeline_result) == "pipeline":
+            # 每一步的回填字段已经在 steps 里（`_step_trace`），一题取最「重」的那一步
+            result.backfill = question_path(result.steps)
         if self.mode == "loop" and pipeline_result is not None:
             # 降级的那一题没进循环，loop 是空的：轨迹记成空列表（流水线模式是 None）
             result.loop_trace = list((getattr(pipeline_result, "loop", None) or {}).get("trajectory") or [])

@@ -31,6 +31,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Callable, Iterator, List, Optional
 
+from benchmark.backfill import check_backfill
 from benchmark.runner import (
     CUSTOMER_CATEGORY,
     MISMATCH_LABELS,
@@ -111,6 +112,8 @@ def simple_erp_runner(
     router_factory: Optional[Callable] = None,
     score_all_steps: bool = False,
     prefix: str = "simple-erp-",
+    backfill: Optional[str] = None,
+    pipeline_factory: Optional[Callable] = None,
 ) -> Iterator[BenchmarkRunner]:
     """
     按固定种子现建精简业务库，给出跑 dataset_path 的评测器；退出时库连同临时目录一起删掉。
@@ -118,12 +121,16 @@ def simple_erp_runner(
     客服问法（`customer_runner`）和难例集里业务库那一份（`benchmark.hard`）都用它。整个过程
     不碰 pgvector（见 `_without_pgvector`）：建索引和每一题的检索都在内存里。
     router_factory 给了就在建好库之后调一次，得到的路由交给评测器（只有客服问法看路由）。
+    backfill 是流水线的回填做法（`run_benchmark --backfill`）。pipeline_factory 给了就用它建流水线
+    （拿 `PipelineConfig`，返回流水线），不给是 `Text2SQLPipeline`：金标轨迹（`benchmark.golden_pipeline`）
+    在这套库上换成按脚本回放的流水线。
     """
     from ai_sql_agent.pipeline import Text2SQLPipeline
     from ai_sql_agent.pipeline.objects import PipelineConfig
     from ai_sql_agent.semantic import load_semantic_dir
 
     check_mode(mode)  # 不认识的模式先拒绝，别白建一套库
+    check_backfill(backfill, mode=mode)
     with _without_pgvector(), tempfile.TemporaryDirectory(prefix=prefix) as tmp:
         config = PipelineConfig(
             semantic_layer=load_semantic_dir(build_simple_erp(Path(tmp))),
@@ -132,12 +139,13 @@ def simple_erp_runner(
         if enable_repair is not None:
             config.enable_repair = enable_repair
         runner = BenchmarkRunner(
-            pipeline=Text2SQLPipeline(config),
+            pipeline=(pipeline_factory or Text2SQLPipeline)(config),
             dataset_path=dataset_path,
             access_check=access_check,
             router=router_factory() if router_factory else None,
             score_all_steps=score_all_steps,
             mode=mode,
+            backfill=backfill,
         )
         try:
             yield runner
@@ -151,6 +159,7 @@ def customer_runner(
     enable_repair: Optional[bool] = None,
     access_check: Optional[Callable] = None,
     mode: str = "pipeline",
+    backfill: Optional[str] = None,
 ) -> Iterator[BenchmarkRunner]:
     """
     现建精简业务库，给出跑 `customer_cases.json` 的评测器（见 `simple_erp_runner`）。
@@ -163,6 +172,7 @@ def customer_runner(
         enable_repair=enable_repair,
         access_check=access_check,
         mode=mode,
+        backfill=backfill,
         router_factory=production_router,
         score_all_steps=True,
         prefix="customer-cases-",
