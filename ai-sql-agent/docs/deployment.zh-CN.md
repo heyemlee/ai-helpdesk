@@ -52,6 +52,8 @@ curl -s localhost:8000/readyz | python -m json.tool
 | `AI_SQL_MAX_EXECUTION_SECONDS` | `10` | 单查询执行超时（数据库侧中断） |
 | `AI_SQL_MAX_RESULT_BYTES` | `8388608` | 单查询返回的值加起来的字节上限；超出的行丢弃，该步骤标 `truncated`。见下方「执行上限」 |
 | `AI_SQL_MAX_VALUE_BYTES` | `8388608` | 仅 SQLite：单个字符串 / 二进制值 / 一行的最大长度（`SQLITE_LIMIT_LENGTH`），超出则语句报错中止 |
+| `AI_SQL_BACKFILL_HANDLES` | `false` | 流水线模式的跨库计划。开着时，上一步某列有 51–1000 个取值，就以结果句柄交给下一步（`order_no IN ({{r1.order_no}})`），执行前换成全部取值；关着时这一列不给，下一步用到了就标记 `backfill_incomplete`。不超过 50 个取值的列开不开都一样 |
+| `AI_SQL_HANDLE_MAX_BYTES` | `65536` | 句柄展开后整条 SQL 最多多少字节（UTF-8），超过就报 `too_large`、不展开。流水线的回填和工具循环共用 |
 | `AI_SQL_HTTP_MAX_RETRIES` | `2` | 模型 429/5xx 退避重试次数 |
 | `AI_SQL_DEFAULT_RATE_LIMIT_PER_MINUTE` | `60` | 未在 Key 上单独配置时的默认限流 |
 | `AI_SQL_DEFAULT_DAILY_TOKEN_QUOTA` | 按预算设 | 0 表示不限，建议设上限保护模型账单 |
@@ -381,6 +383,8 @@ Pipeline 与 Schema 索引在进程内共享，多 worker 会各建一份。
 | `ai_sql_loop_runs_total{stop}` | counter | 只有工具循环：循环结束的次数，按停止原因（`submitted` / `forced_submit` / `no_answer` / `model_unavailable`） |
 | `ai_sql_loop_refusals_total{check}` | counter | 只有工具循环：交付前检查退回的次数，按检查名（`result_truncated` / `empty_result` / `aggregation_unrequested` / `join_fanout`） |
 | `ai_sql_loop_probes_total` | counter | 只有工具循环：交付前检查实际跑的探查次数 |
+| `ai_sql_backfill_steps_total{path,reason}` | counter | 只有流水线：依赖上一步的步骤数，按回填路径（`literal` / `handle` / `flagged`）；`flagged` 另按原因（`too_many_values` / `too_large` / `truncated_source` / `unsupported_value` / `unsupported_dialect` / `not_used` / `expand_failed`）。`AI_SQL_BACKFILL_HANDLES` 开、关都记 |
+| `ai_sql_backfill_expanded_values` | histogram | 只有流水线：每个展开的结果句柄有几个取值 |
 
 常用 PromQL：
 

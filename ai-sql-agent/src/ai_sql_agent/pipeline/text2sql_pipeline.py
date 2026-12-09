@@ -6,7 +6,7 @@ import re
 import threading
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Callable, Dict, FrozenSet, List, Mapping, Optional, Sequence, Tuple
+from typing import Any, Callable, Dict, FrozenSet, Iterable, List, Mapping, Optional, Sequence, Tuple
 
 from ai_sql_agent.auth import (
     AuthorizationDecision,
@@ -30,6 +30,8 @@ from ai_sql_agent.core import (
 )
 from ai_sql_agent.core.metrics import (
     ACCESS_DENIED,
+    BACKFILL_EXPANDED_VALUES,
+    BACKFILL_STEPS,
     DEGRADED_RESPONSES,
     SCHEMA_RELOADS,
     SQL_EXECUTIONS,
@@ -40,6 +42,7 @@ from ai_sql_agent.core.metrics import (
     RESULT_ANOMALIES,
     SQL_REPAIRS,
 )
+from ai_sql_agent.core.run_context import emit as emit_run_event
 from ai_sql_agent.planning import CotPlanner, few_shots_for, ThinkingModelClient, ThinkingModelConfig
 from ai_sql_agent.execution import MCPRouter, PostgresMCPExecutor, SQLiteMCPExecutor
 from ai_sql_agent.execution.objects import MCPExecutionResult
@@ -47,6 +50,7 @@ from ai_sql_agent.execution.dialects import get_dialect
 
 from . import backfill_use, provenance
 from .agent_loop import AgentLoop, LoopBudget, LoopModelUnavailable, LoopOutcome, report_finished
+from .result_handles import HANDLE_MAX_BYTES, Expansion, HandleError, HandleTable
 from ai_sql_agent.retrieval.access import ALLOW_ALL, SchemaAccessFilter
 from ai_sql_agent.retrieval.hierarchical_service import (
     DatabaseSource,
@@ -163,6 +167,9 @@ class _Backfill:
     截断、取回的比报的行数少（`partial_source`）。取值丢了、下一步又用到了丢掉的那部分时，
     给它记一条 `backfill_incomplete`（见 `Text2SQLPipeline._incomplete_backfill`）。
 
+    开关 `AI_SQL_BACKFILL_HANDLES` 开着时，取值 51–1000 个的列可以给句柄引用（`offered`），不在
+    `dropped` 里；下一步没用引用、展开不出这一列时照样算丢了（设计稿 pipeline-large-intermediate.md §5.4）。
+
     `text` 之外的字段都是判断用的，不进提示词。
     """
 
@@ -189,6 +196,22 @@ class _Backfill:
     cut_at_execution: bool = False
     """上一步结果在执行时就被截断了（执行器的行数或体积上限）。"""
 
+    offered: Tuple[Tuple[str, int], ...] = ()
+    """取值超过 50 个、给了句柄引用 `{{r<step>.列}}` 的列，和它去重后的取值数；开关关着时为空。"""
+
+    refused: Tuple[Tuple[str, str], ...] = ()
+    """
+    取值超过 50 个、试过却没给引用的列，和原因：句柄的报错码（too_many_values、too_large、
+    unsupported_value……），或 truncated_source（来源不全）、unsupported_dialect（下一步的方言认不出）。
+    它们仍在 `dropped` 里；开关关着时不试，为空。
+    """
+
+    handles: Optional[HandleTable] = field(default=None, repr=False, compare=False)
+    """给了引用时展开要用的句柄表（这次查询的局部变量，见 `_run_steps`）；没给引用时为 None。"""
+
+    max_bytes: int = HANDLE_MAX_BYTES
+    """展开后整条 SQL 的字节上限（`AI_SQL_HANDLE_MAX_BYTES`）。"""
+
     @property
     def partial_source(self) -> bool:
         """IN 列表只能来自取回的行；取回的不是全部时，每一列的列表都可能缺值。"""
@@ -208,6 +231,127 @@ class _Backfill:
                 f"{_MAX_BACKFILL_LITERALS} 个，没有给字面量"
             )
         return tuple(lost)
+
+
+BACKFILL_PATH_NONE = "none"
+BACKFILL_PATH_LITERAL = "literal"
+BACKFILL_PATH_HANDLE = "handle"
+BACKFILL_PATH_FLAGGED = "flagged"
+BACKFILL_PATH_WEIGHT = {
+    BACKFILL_PATH_NONE: 0,
+    BACKFILL_PATH_LITERAL: 1,
+    BACKFILL_PATH_HANDLE: 2,
+    BACKFILL_PATH_FLAGGED: 3,
+}
+"""
+一步拿到的回填走了哪条路（设计稿 pipeline-large-intermediate.md §7.1）。依赖上一步的步骤：用到的都是字面量档
+的列是 literal，至少展开了一个句柄引用是 handle，记了 `backfill_incomplete`（或者展开失败、这一步没查成）是
+flagged；不依赖上一步的是 none。一个问题取它各步里最「重」的那个（`question_backfill_path`）。
+"""
+
+
+def question_backfill_path(records: Iterable[Optional[Mapping[str, Any]]]) -> str:
+    """一个问题的回填路径：各步回填记录里最「重」的那个；没有依赖上一步的步骤是 none。"""
+    paths = [
+        str(record.get("path"))
+        for record in records
+        if isinstance(record, Mapping) and record.get("path") in BACKFILL_PATH_WEIGHT
+    ]
+    return max(paths, key=BACKFILL_PATH_WEIGHT.__getitem__, default=BACKFILL_PATH_NONE)
+
+
+@dataclass(frozen=True)
+class _BackfillLoss:
+    """`Text2SQLPipeline._backfill_loss` 的结论：记不记 `backfill_incomplete`、说明、原因码。"""
+
+    detail: str = ""
+    """`backfill_incomplete` 的说明；空串表示不记。"""
+
+    reason: str = ""
+    """
+    记的原因（指标 `ai_sql_backfill_steps_total` 的 reason）：truncated_source、取值太多那一列没给引用的
+    原因（开关关着时是 too_many_values）、not_used（给了引用没用）；不记时是空串。
+    """
+
+
+class _StepExpansion:
+    """
+    一步执行前的句柄展开（设计稿 pipeline-large-intermediate.md §5.1 第 5–7 条、§5.3）。
+
+    只有这次回填给了引用（`_Backfill.offered`）才展开；没给时原样放行，连 `{{` 都不认，和开关关着时
+    一样。生成的 SQL、单库守卫重生成的、修复出来的每个候选都经这里：先展开，展开后的 SQL 再过单库守卫、
+    权限预判、自比较和执行器，检查的和执行的是同一个字符串。展开失败当成一次执行失败，报错交给修复。
+
+    记下每条模板展开成了什么，步骤日志、修复记录和回填记录都取展开后的 SQL：A2A 和客服后端只看得到
+    能执行的 SQL，模板只进回填记录（§6.4、§6.6）。
+    """
+
+    def __init__(self, backfill: Optional[_Backfill], dialect: str):
+        self.backfill = backfill
+        self.dialect = dialect
+        self.expansions: Dict[str, Expansion] = {}
+        self.errors: Dict[str, HandleError] = {}
+        self.attempt_errors: List[str] = []
+        """交给执行的模板（生成的和修复的候选）展开失败的报错码，按先后。"""
+
+    @property
+    def active(self) -> bool:
+        return bool(
+            self.backfill is not None and self.backfill.offered and self.backfill.handles is not None
+        )
+
+    def expand(self, sql: str, *, attempt: bool = True) -> Tuple[str, Optional[HandleError]]:
+        """
+        模板 → (要检查、执行的 SQL, 展开的报错)；展开失败时 SQL 是空串。`attempt` 表示这条是交给执行的
+        （生成的或修复的候选），报错码记进 `attempt_errors`；单库守卫只是看一眼，不记。
+        """
+        if not self.active:
+            return sql, None
+        if sql in self.expansions:
+            return self.expansions[sql].sql, None
+        error = self.errors.get(sql)
+        if error is None:
+            try:
+                expansion = self.backfill.handles.expand(
+                    sql, dialect=self.dialect, max_bytes=self.backfill.max_bytes
+                )
+            except HandleError as exc:
+                error = exc
+            except ValueError as exc:
+                # 方言认不出：回填时按下一步的库查过，到这里只会是配置变了。不让整次查询 500
+                error = HandleError("unsupported_dialect", f"展开句柄引用时认不出数据库方言：{exc}")
+            else:
+                self.expansions[sql] = expansion
+                return expansion.sql, None
+            self.errors[sql] = error
+        if attempt:
+            self.attempt_errors.append(error.code)
+        return "", error
+
+    def executed(self, sql: str) -> str:
+        """这条模板实际执行的 SQL：展开过的给展开后的，展开不了的给空串；没给引用时原样。"""
+        if not self.active:
+            return sql
+        expansion = self.expansions.get(sql)
+        return expansion.sql if expansion is not None else ""
+
+    def counts(self, sql: str) -> Dict[str, int]:
+        """这条模板展开了哪些引用、各几个取值，如 `{"r1.order_no": 108}`；没展开时为空。"""
+        expansion = self.expansions.get(sql) if self.active else None
+        return dict(expansion.counts) if expansion is not None else {}
+
+    def failed(self, sql: str) -> bool:
+        """这条模板展开失败过。"""
+        return self.active and sql in self.errors
+
+    def scrub_attempt(self, attempt: Dict[str, Any]) -> Dict[str, Any]:
+        """修复记录里的两条 SQL 换成展开后的（展开不了的是空串）；没给引用时原样。"""
+        if not self.active:
+            return attempt
+        for key in ("original_sql", "repaired_sql"):
+            if isinstance(attempt.get(key), str):
+                attempt[key] = self.executed(attempt[key])
+        return attempt
 
 
 def build_rerank_client() -> AliyunRerankClient:
@@ -793,6 +937,14 @@ class Text2SQLPipeline:
         查出来的结果照样「成功」。这一步依赖的正是回填来自的那一步、又确认不了它是用给全了的
         列筛的时，它的校验结论里加一条 `backfill_incomplete`（`_incomplete_backfill`，在
         `_run_step` 里执行成功后判断）。
+
+        **取值超过 50 个的列给句柄引用**（开关 `AI_SQL_BACKFILL_HANDLES`，设计稿
+        pipeline-large-intermediate.md §5.1）。开着时这里建一张句柄表：它是局部变量，跟着这次查询走，
+        不挂在流水线对象上（同一个流水线对象同时服务多个请求）。第 k 步执行成功、有行，就按步骤号登记成
+        rk，回填时按下一步的库的方言逐列分档；下一步写的引用执行前展开（`_StepExpansion`）。
+
+        拿到回填的步骤，开关开、关都记一份回填记录（`StepExecutionLog.backfill`，`_backfill_record`），
+        同时发 `pipeline.backfill` 运行事件；被拦下的步骤也记，评测报告靠它填回填路径。
         """
         retrieval_result = prepared.retrieval_result
         schema_stores = {
@@ -804,11 +956,15 @@ class Text2SQLPipeline:
         backfill = _Backfill()
         # 每一步交出了什么：rows / empty / failed，供后面依赖它的步骤判断
         outcomes: Dict[int, str] = {}
+        handles = HandleTable() if self._backfill_handles_enabled() else None
+        max_bytes = int(get_settings().handle_max_bytes)
+        steps = list(cot_result.steps)
 
-        for cot_step in cot_result.steps:
+        for position, cot_step in enumerate(steps):
             step_index = len(step_logs) + 1
             held = self._dependent_step_outcome(cot_step, step_index=step_index, outcomes=outcomes)
             if held is not None:
+                held.backfill = self._backfill_record(cot_step, step_index=step_index, backfill=backfill)
                 step_logs.append(held)
                 # 回填清空：这一步本该交出的取值没有，后面的步骤不能拿到更早那一步的
                 # 取值、当成「上一步结果」抄进 IN 列表（依赖说法没认出来时就会这样）
@@ -832,9 +988,28 @@ class Text2SQLPipeline:
                     # 降级结果照样记进审计
                     unavailable.add_steps(step_logs)
                     raise
+                if step_log.backfill is None:
+                    # 没走到生成（Schema 不足）：拿到了回填也照记一份
+                    step_log.backfill = self._backfill_record(
+                        cot_step, step_index=step_index, backfill=backfill
+                    )
                 step_logs.append(step_log)
                 if execution_result is not None:
-                    backfill = self._serialize_step_result(execution_result, step=step_index)
+                    following = steps[position + 1] if position + 1 < len(steps) else None
+                    offer = (
+                        handles is not None
+                        and following is not None
+                        and bool(execution_result.success and execution_result.rows)
+                    )
+                    if offer:
+                        handles.register(execution_result, handle_id=f"r{step_index}")
+                    backfill = self._serialize_step_result(
+                        execution_result,
+                        step=step_index,
+                        handles=handles if offer else None,
+                        dialect=self.dialects.get(following.database, "") if offer else "",
+                        max_bytes=max_bytes,
+                    )
             execution = step_logs[-1].execution_result or {}
             outcomes[step_index] = (
                 "failed" if not execution.get("success")
@@ -873,11 +1048,38 @@ class Text2SQLPipeline:
         return steps
 
     def _incomplete_backfill(
-        self, cot_step, *, step_index: int, backfill: _Backfill, sql: str, dialect: str = ""
+        self,
+        cot_step,
+        *,
+        step_index: int,
+        backfill: _Backfill,
+        sql: str,
+        dialect: str = "",
+        expanded: Mapping[str, int] = (),
     ) -> str:
         """
         这一步依赖的回填丢了取值、又确认不了这一步没受影响时，给它记的那条 `backfill_incomplete`
         的说明；否则空串。`_run_step` 在执行成功后调，看的是最终 SQL（修复过的就是修复后的那一条）。
+        规则见 `_backfill_loss`，这里只取说明。
+        """
+        return self._backfill_loss(
+            cot_step, step_index=step_index, backfill=backfill, sql=sql, dialect=dialect, expanded=expanded
+        ).detail
+
+    def _backfill_loss(
+        self,
+        cot_step,
+        *,
+        step_index: int,
+        backfill: _Backfill,
+        sql: str,
+        dialect: str = "",
+        expanded: Mapping[str, int] = (),
+    ) -> _BackfillLoss:
+        """
+        这一步依赖的回填丢了取值、又确认不了这一步没受影响时，给它记的那条 `backfill_incomplete`
+        的说明和原因码；否则空结论。`sql` 是最终 SQL（展开后、修复后的那一条），`expanded` 是它展开了
+        哪些句柄引用（`Expansion.counts`，如 `{"r1.order_no": 108}`）。
 
         先要两条都满足：
 
@@ -906,23 +1108,38 @@ class Text2SQLPipeline:
         按 `job_no`），结果偏宽也不会被标出来，要靠别的校验（基数、语义自检）。反过来也会多记：
         等值比较里碰巧相同的数字（`status = 1` 撞上 id 列里的 1）会被当成用到；宽口径认出来的依赖
         其实不成立时（规划里的「这些」「对应的」指的不是上一步），一个回填取值都没写的步骤也会被记。
+
+        **给了句柄引用的列**（开关开着时，设计稿 pipeline-large-intermediate.md §5.4）：最终 SQL 确实是
+        展开它得来的（`expanded` 里有 `r<k>.列`），才算给全了，和字面量档的列一样；给了引用却没展开的，
+        按被丢的列处理，其余照旧：
+
+            delivered = listed ∪ {c ∈ offered | f"r{k}.{c}" ∈ expanded}
+            lost      = dropped ∪ (offered − delivered)
+
+        给了引用、却从 JSON 里抄了几十个取值的，按取值认「用到了」，没有展开记录就还是记（「第 1 步的
+        order_no 有 108 个取值，给了占位符，这一步没有用它」）：只有用展开记录来认，抄一半的情况才会被
+        标出来，而不是静默。开关关着时 `offered` 为空，和以前一字不差。
         """
-        if not (backfill.dropped or backfill.partial_source):
-            return ""
+        offered = [column for column, _ in backfill.offered]
+        delivered = [column for column in offered if f"r{backfill.step}.{column}" in expanded]
+        not_used = [column for column in offered if column not in delivered]
+        dropped = [column for column, _ in backfill.dropped]
+        if not (dropped or not_used or backfill.partial_source):
+            return _BackfillLoss()
         if backfill.step not in self._step_dependencies(cot_step, step_index=step_index):
-            return ""
+            return _BackfillLoss()
         used = backfill_use.columns_used(
             columns=backfill.columns,
             values=backfill.values,
-            listed=backfill.listed,
+            listed=list(backfill.listed) + delivered,
             sql=sql,
             dialect=dialect,
         )
-        dropped = [column for column, _ in backfill.dropped]
         dropped_used = [column for column in dropped if column in used]
-        if used and not dropped_used and not backfill.partial_source:
-            # 只用了给全了列表的那几列：「行多、键少」，要放过的正是这种
-            return ""
+        not_used_used = [column for column in not_used if column in used]
+        if used and not dropped_used and not not_used_used and not backfill.partial_source:
+            # 只用了给全了的那几列（字面量档的，或者展开了引用的）：「行多、键少」，要放过的正是这种
+            return _BackfillLoss()
 
         reasons: List[str] = []
         if backfill.partial_source:
@@ -938,8 +1155,23 @@ class Text2SQLPipeline:
             )
         elif dropped and not used:
             reasons.append(f"{'、'.join(dropped)} 取值超过 {_MAX_BACKFILL_LITERALS} 个，没有给字面量")
+        incomplete = bool(reasons)
+        counts = dict(backfill.offered)
+        reasons.extend(
+            f"第 {backfill.step} 步的 {column} 有 {counts[column]} 个取值，给了占位符，这一步没有用它"
+            for column in (not_used_used or (not_used if not used else []))
+        )
         if not used:
             reasons.append("这一步的 SQL 里没有回填的任何取值，可能没按它筛选")
+
+        refused = dict(backfill.refused)
+        if backfill.partial_source:
+            reason = "truncated_source"
+        elif dropped_used or (dropped and not used):
+            first = (dropped_used or dropped)[0]
+            reason = refused.get(first, "too_many_values")
+        else:
+            reason = "not_used"
         log_event(
             _logger,
             logging.INFO,
@@ -948,11 +1180,89 @@ class Text2SQLPipeline:
             source_step=backfill.step,
             used=used,
             lost=list(backfill.lost),
+            **({"not_used": not_used} if not_used else {}),
         )
-        return (
-            f"这一步要用第 {backfill.step} 步的结果，但交给它的不完整：{'；'.join(reasons)}。"
-            "这一步的结果可能不全或不准，不能当成完整的答案。"
+        problem = "交给它的不完整" if incomplete else "没有用上给它的完整取值"
+        return _BackfillLoss(
+            detail=(
+                f"这一步要用第 {backfill.step} 步的结果，但{problem}：{'；'.join(reasons)}。"
+                "这一步的结果可能不全或不准，不能当成完整的答案。"
+            ),
+            reason=reason,
         )
+
+    def _backfill_handles_enabled(self) -> bool:
+        """这次查询给不给句柄引用：`PipelineConfig.backfill_handles`，没填就按 `AI_SQL_BACKFILL_HANDLES`。"""
+        configured = getattr(self.config, "backfill_handles", None)
+        if configured is None:
+            return bool(get_settings().backfill_handles)
+        return bool(configured)
+
+    def _backfill_record(
+        self,
+        cot_step,
+        *,
+        step_index: int,
+        backfill: Optional[_Backfill],
+        template: str = "",
+        executed_sql: str = "",
+        expanded: Optional[Mapping[str, int]] = None,
+        handle_error: Optional[str] = None,
+        expand_failed: bool = False,
+        flag_reason: str = "",
+        placeholder_before_repair: bool = False,
+    ) -> Optional[Dict[str, Any]]:
+        """
+        这一步拿到的回填走了哪条路（设计稿 pipeline-large-intermediate.md §7.1、§7.2）；没拿到回填时 None。
+
+        记进 `StepExecutionLog.backfill`，同时发一条 `pipeline.backfill` 运行事件（开关开、关都发）；依赖
+        上一步的步骤再记一次指标 `ai_sql_backfill_steps_total{path, reason}`，展开的每个引用记一次
+        `ai_sql_backfill_expanded_values`。不加 stage 属性：A2A 的进度帧来自 stage 的 sink，不碰契约面。
+
+        - `template` 是模型写的、带占位符的那条（展开前的最终 SQL），没有占位符时为空串；
+        - `expanded` 是最终 SQL 展开了哪些引用；`handle_error` 是这一步第一次展开失败的报错码；
+        - `expand_failed`：这一步没查成，最后那条就是展开失败的——记 flagged（expand_failed），失败本身
+          看得见，但它也没拿到回填；
+        - `flag_reason`：记了 `backfill_incomplete` 时的原因码（`_backfill_loss`）；
+        - `placeholder_before_repair`：交给执行的第一条 SQL（修复之前）里有没有 `{{`，算首次照抄率用。
+
+        `refused` 记每个没拿到全部取值的溢出列为什么：试过句柄的记句柄给的原因，开关关着时是
+        too_many_values（超过 50 个，不给字面量）。
+        """
+        if backfill is None or not backfill.step:
+            return None
+        expanded = dict(expanded or {})
+        dependent = backfill.step in self._step_dependencies(cot_step, step_index=step_index) or bool(expanded)
+        reason = ""
+        if not dependent:
+            path = BACKFILL_PATH_NONE
+        elif flag_reason:
+            path, reason = BACKFILL_PATH_FLAGGED, flag_reason
+        elif expand_failed:
+            path, reason = BACKFILL_PATH_FLAGGED, "expand_failed"
+        elif expanded:
+            path = BACKFILL_PATH_HANDLE
+        else:
+            path = BACKFILL_PATH_LITERAL
+        refused = dict(backfill.refused)
+        record: Dict[str, Any] = {
+            "source_step": backfill.step,
+            "path": path,
+            "reason": reason,
+            "offered": dict(backfill.offered),
+            "expanded": expanded,
+            "refused": {column: refused.get(column, "too_many_values") for column, _ in backfill.dropped},
+            "handle_error": handle_error,
+            "placeholder_before_repair": bool(placeholder_before_repair),
+            "template": template,
+            "sql_bytes": len(executed_sql.encode("utf-8")),
+        }
+        emit_run_event("pipeline.backfill", step=step_index, **record)
+        if path != BACKFILL_PATH_NONE:
+            BACKFILL_STEPS.inc(path=path, reason=reason)
+            for count in expanded.values():
+                BACKFILL_EXPANDED_VALUES.observe(count)
+        return record
 
     def _dependent_step_outcome(
         self, cot_step, *, step_index: int, outcomes: Dict[int, str]
@@ -1026,16 +1336,36 @@ class Text2SQLPipeline:
         )
 
     @staticmethod
-    def _raw_projection_failure(cot_step, local_schema, error):
+    def _raw_projection_failure(cot_step, local_schema, error, *, sql: Optional[str] = None):
+        """原始列检查没过，不执行。`sql` 是日志里写的 SQL，默认是生成的那条（给了句柄引用时传展开后的）。"""
+        sql = error.sql if sql is None else sql
         return StepExecutionLog(
             database=cot_step.database, cot_step=cot_step,
-            local_schema=local_schema.to_prompt_context(), sql=error.sql,
+            local_schema=local_schema.to_prompt_context(), sql=sql,
             execution_request={}, execution_result={
-                "database": cot_step.database, "sql": error.sql,
+                "database": cot_step.database, "sql": sql,
                 "success": False, "columns": [], "rows": [], "row_count": 0,
                 "truncated": False, "error": str(error), "error_category": "raw_projection_incomplete",
             },
         ), None
+
+    def _raw_projection_step(
+        self, cot_step, sql_cot_step, local_schema, error, *, step_index: int, backfill, expansion: "_StepExpansion"
+    ):
+        """
+        原始列检查没过的一步（`_raw_projection_failure`），带上回填记录。日志里只写能执行的 SQL：给了句柄
+        引用时是展开后的，展开不了是空串；模板进回填记录。没给引用时和以前一样。
+        """
+        logged, _ = expansion.expand(error.sql, attempt=False)
+        step_log, _ = self._raw_projection_failure(sql_cot_step, local_schema, error, sql=logged)
+        step_log.backfill = self._backfill_record(
+            cot_step,
+            step_index=step_index,
+            backfill=backfill,
+            template=error.sql if "{{" in error.sql else "",
+            placeholder_before_repair="{{" in error.sql,
+        )
+        return step_log, None
 
     def _run_step(
         self,
@@ -1060,6 +1390,12 @@ class Text2SQLPipeline:
         `backfill` 是 `previous_results` 那段文本的来历（`_serialize_step_result`）。执行成功后，
         这一步的最终 SQL 用到了里面丢掉的取值时（`_incomplete_backfill`），校验结论里加一条
         `backfill_incomplete`。
+
+        回填给了句柄引用时（设计稿 pipeline-large-intermediate.md §5.3），模型写的 SQL 是模板：先展开
+        （`_StepExpansion`），展开后的 SQL 再过单库守卫、权限预判、自比较和执行器；展开失败当成一次执行
+        失败，带着报错进修复。修复看的是模板，修出来的每个候选重新展开。步骤日志里的 `sql`、`final_sql`、
+        修复记录都是展开后实际执行的 SQL，模板只进回填记录（`StepExecutionLog.backfill`）。没给引用时
+        和以前一样，连 `{{` 都不认。
         """
         sql_cot_step = CotStep(
             database=cot_step.database,
@@ -1095,6 +1431,8 @@ class Text2SQLPipeline:
             return self._schema_insufficient_step(sql_cot_step, step_index), None
 
         step_dialect = self.dialects.get(sql_cot_step.database, "sqlite")
+        # 这次回填给了句柄引用才展开；没给时原样放行（§5.1 第 5 条）
+        expansion = _StepExpansion(backfill, step_dialect)
 
         local_schema = schema_store.extract_local_schema(sql_cot_step)
 
@@ -1123,7 +1461,10 @@ class Text2SQLPipeline:
                     user_query=effective_query,
                 )
             except RawProjectionError as exc:
-                return self._raw_projection_failure(sql_cot_step, local_schema, exc)
+                return self._raw_projection_step(
+                    cot_step, sql_cot_step, local_schema, exc,
+                    step_index=step_index, backfill=backfill, expansion=expansion,
+                )
             except ModelCallError as exc:
                 generation_error = exc
                 sql_result = None
@@ -1148,14 +1489,21 @@ class Text2SQLPipeline:
                     step_index=step_index,
                     certified_examples=certified_examples,
                     user_query=effective_query,
+                    expansion=expansion if expansion.active else None,
                 )
             except RawProjectionError as exc:
-                return self._raw_projection_failure(sql_cot_step, local_schema, exc)
+                return self._raw_projection_step(
+                    cot_step, sql_cot_step, local_schema, exc,
+                    step_index=step_index, backfill=backfill, expansion=expansion,
+                )
 
         if generation_error is not None:
             raise _ModelUnavailable("sql_generation", generation_error)
 
-        execution_request = sql_result.to_execution_request()
+        # 模型写的那条（给了句柄引用时是模板）和展开后实际要执行的那条；没给引用时两条一样
+        template = sql_result.sql
+        executed_sql, handle_error = expansion.expand(template)
+        execution_request = dict(sql_result.to_execution_request(), sql=executed_sql)
 
         with stage(
             "execution",
@@ -1163,15 +1511,23 @@ class Text2SQLPipeline:
             step=step_index,
             database=sql_cot_step.database,
         ) as execution_stage:
-            execution_result, denied = self._execute_with_access_check(
-                database=sql_cot_step.database,
-                sql=sql_result.sql,
-                access=access,
-                dialect=step_dialect,
-                execution_stage=execution_stage,
-            )
+            if handle_error is not None:
+                # 展开失败：不执行，当成一次执行失败，报错交给修复（§5.3 第 2 行）
+                execution_result = self._expansion_failure(
+                    sql_cot_step.database, handle_error, execution_stage
+                )
+                denied = []
+            else:
+                execution_result, denied = self._execute_with_access_check(
+                    database=sql_cot_step.database,
+                    sql=executed_sql,
+                    access=access,
+                    dialect=step_dialect,
+                    execution_stage=execution_stage,
+                )
 
-        final_sql = sql_result.sql
+        final_template = template
+        final_sql = executed_sql
         repair_attempts: List[dict] = []
 
         # 越权（denied 非空）不修复：改 SQL 也拿不到权限。SQL 解析不了的不算越权，和执行报错一样
@@ -1185,18 +1541,19 @@ class Text2SQLPipeline:
                     database=sql_cot_step.database,
                     error=execution_result.error,
                 ) as repair_stage:
+                    # 修复看的是模板（和报错）；修出来的每个候选重新展开，再自比较、执行器（§5.3 第 7 行）
                     outcome = self.sql_repair.repair(
                         database=sql_cot_step.database,
-                        sql=sql_result.sql,
+                        sql=template,
                         error_message=execution_result.error or "",
                         local_schema=local_schema,
                         sql_dialect=step_dialect,
-                        execute=lambda database, sql: self._execute_unless_self_comparison(
-                            database, sql, step_dialect
+                        execute=lambda database, sql: self._execute_repair_candidate(
+                            database, sql, step_dialect, expansion
                         ),
                     )
                     repair_attempts = [
-                        attempt.to_dict() for attempt in outcome.attempts
+                        expansion.scrub_attempt(attempt.to_dict()) for attempt in outcome.attempts
                     ]
                     SQL_REPAIRS.inc(
                         result="repaired" if outcome.repaired else "failed"
@@ -1204,7 +1561,7 @@ class Text2SQLPipeline:
                     repair_stage.set(
                         attempts=len(repair_attempts),
                         repaired=outcome.repaired,
-                        final_sql=outcome.final_sql,
+                        final_sql=expansion.executed(outcome.final_sql),
                     )
             except ModelCallError as exc:
                 # 修复要靠模型重写 SQL。模型不可用时这里以前没有接住，异常一路冒到
@@ -1213,12 +1570,14 @@ class Text2SQLPipeline:
                 SQL_REPAIRS.inc(result="model_unavailable")
                 unavailable = _ModelUnavailable("repair", exc)
                 # 这一步的 SQL 已经交给执行、失败了才修复：和前面几步一起进降级结果的审计，
-                # 记的和没降级时一样（没修好，就是原来那条）
-                unavailable.executed.append({"database": sql_cot_step.database, "sql": sql_result.sql})
+                # 记的和没降级时一样（没修好，就是原来那条）。展开失败的那条没执行，不记
+                if executed_sql or not expansion.active:
+                    unavailable.executed.append({"database": sql_cot_step.database, "sql": executed_sql})
                 raise unavailable from exc
             if outcome.repaired and outcome.final_result is not None:
                 execution_result = outcome.final_result
-                final_sql = outcome.final_sql
+                final_template = outcome.final_sql
+                final_sql = expansion.executed(final_template)
 
         # 单位先算出来：语义自检要拿它当已知事实（见 self_check._UNIT_FACTS）
         units, records, metadata = self._provenance(
@@ -1232,17 +1591,20 @@ class Text2SQLPipeline:
         # 用到了回填里丢掉的取值，结果可能只算了一部分。要看最终 SQL，所以放在执行（和修复）
         # 之后。和其它发现走同一条路（校验结论 → risk_findings → has_risk），A2A 结果和门禁
         # 才都看得见
-        incomplete_backfill = (
-            self._incomplete_backfill(
+        # 给了句柄引用的列，最终 SQL 确实展开了它才算给全了（§5.4）
+        loss = (
+            self._backfill_loss(
                 cot_step,
                 step_index=step_index,
                 backfill=backfill,
                 sql=final_sql,
                 dialect=step_dialect,
+                expanded=expansion.counts(final_template),
             )
             if backfill is not None and execution_result.success and not denied
-            else ""
+            else _BackfillLoss()
         )
+        incomplete_backfill = loss.detail
         backfill_finding = (
             ValidationFinding(
                 anomaly=AnomalyType.BACKFILL_INCOMPLETE, detail=incomplete_backfill, severity="warn"
@@ -1301,7 +1663,7 @@ class Text2SQLPipeline:
             database=sql_cot_step.database,
             cot_step=sql_cot_step,
             local_schema=local_schema.to_prompt_context(),
-            sql=sql_result.sql,
+            sql=executed_sql,
             execution_request=execution_request,
             execution_result=execution_result.to_dict(),
             repair_attempts=repair_attempts,
@@ -1311,6 +1673,18 @@ class Text2SQLPipeline:
             source_records=records,
             column_metadata=metadata,
             denied_tables=list(denied),
+            backfill=self._backfill_record(
+                cot_step,
+                step_index=step_index,
+                backfill=backfill,
+                template=final_template if "{{" in final_template else "",
+                executed_sql=final_sql,
+                expanded=expansion.counts(final_template),
+                handle_error=expansion.attempt_errors[0] if expansion.attempt_errors else None,
+                expand_failed=not execution_result.success and expansion.failed(final_template),
+                flag_reason=loss.reason,
+                placeholder_before_repair="{{" in template,
+            ),
         )
         return step_log, execution_result
 
@@ -1387,14 +1761,26 @@ class Text2SQLPipeline:
         step_index: int,
         certified_examples: str = "",
         user_query: str = "",
+        expansion: Optional["_StepExpansion"] = None,
     ):
         """
         校验 SQL 只引用当前步骤目标库的表；越界则带提示重生成一次。
 
         只重试一次：这是格式性错误，模型拿到明确提示通常一次就能改对；
         重试更多次的收益远低于延迟与成本。改不对就放行，交给执行与修复回路。
+
+        `expansion` 是这次回填给了句柄引用时的展开（`_StepExpansion`）：看的是展开后的 SQL，重生成出来的
+        新模板同样先展开（设计稿 pipeline-large-intermediate.md §5.3）；展开不了的按模板原文看，展开的
+        报错留给执行。提示里「用上一步给出的值」也换成提到占位符的说法。没给引用时传 None，一字不变。
         """
-        foreign = self._foreign_tables(cot_step.database, sql_result.sql)
+
+        def checked(sql: str) -> str:
+            if expansion is None:
+                return sql
+            expanded, error = expansion.expand(sql, attempt=False)
+            return sql if error is not None else expanded
+
+        foreign = self._foreign_tables(cot_step.database, checked(sql_result.sql))
         if not foreign:
             return sql_result
 
@@ -1412,8 +1798,13 @@ class Text2SQLPipeline:
             f"上一次生成的 SQL 引用了 {'、'.join(foreign)}，"
             f"但它们不在数据库 {cot_step.database} 中，执行会报 no such table。"
             f"当前步骤只能使用 {cot_step.database} 里的表；"
-            "需要其他库的数据时，请使用「上一步结果」中已给出的值作为字面量条件，"
-            "不要写跨库子查询或 JOIN。"
+            + (
+                "需要其他库的数据时，请使用「上一步结果」中已给出的值作为字面量条件，"
+                if expansion is None
+                else "需要其他库的数据时，请使用「上一步结果」中已给出的字面量或占位符作为条件"
+                "（占位符那一行原样写进 WHERE），"
+            )
+            + "不要写跨库子查询或 JOIN。"
         )
         retry_step = CotStep(
             database=cot_step.database,
@@ -1434,7 +1825,7 @@ class Text2SQLPipeline:
         except ModelCallError:
             return sql_result
 
-        still_foreign = self._foreign_tables(cot_step.database, retried.sql)
+        still_foreign = self._foreign_tables(cot_step.database, checked(retried.sql))
         return sql_result if still_foreign else retried
 
     def _foreign_tables(self, database: str, sql: str) -> List[str]:
@@ -2146,6 +2537,30 @@ class Text2SQLPipeline:
             return MCPExecutionResult(database=database, sql=sql, success=False, error=error)
         return self.mcp_router.execute({"database": database, "sql": sql})
 
+    def _execute_repair_candidate(
+        self, database: str, sql: str, dialect: str, expansion: "_StepExpansion"
+    ) -> MCPExecutionResult:
+        """
+        修复出来的一个候选：先展开这次回填给的句柄引用，再自比较、执行器（设计稿 pipeline-large-intermediate.md
+        §5.1 第 7 条）。和以前一样不做权限预判，执行器的关卡兜底。展开失败当成一次执行失败，报错交还修复。
+        没给引用时就是 `_execute_unless_self_comparison`。
+        """
+        executed, error = expansion.expand(sql)
+        if error is not None:
+            return self._expansion_failure(database, error)
+        return self._execute_unless_self_comparison(database, executed, dialect)
+
+    @staticmethod
+    def _expansion_failure(database: str, error: HandleError, execution_stage=None) -> MCPExecutionResult:
+        """
+        句柄引用展开失败：不执行，当成一次执行失败。报错是写给模型的（`HandleError`），修复带着它重写；
+        结果里不带 SQL：模板执行不了，A2A 只带能执行的 SQL。
+        """
+        result = MCPExecutionResult(database=database, sql="", success=False, error=str(error))
+        if execution_stage is not None:
+            execution_stage.set(success=False, row_count=0, error=result.error)
+        return result
+
     @staticmethod
     def _self_comparison_error(sql: str, dialect: str) -> str:
         """筛选条件里有「字段和它自己比较」时的报错；没有时是空串。工具循环在权限检查之前单独调它。"""
@@ -2235,7 +2650,14 @@ class Text2SQLPipeline:
         return execution_result, denied
 
     @staticmethod
-    def _serialize_step_result(execution_result, step: int = 0) -> _Backfill:
+    def _serialize_step_result(
+        execution_result,
+        step: int = 0,
+        *,
+        handles: Optional[HandleTable] = None,
+        dialect: str = "",
+        max_bytes: int = HANDLE_MAX_BYTES,
+    ) -> _Backfill:
         """
         序列化当前步骤执行结果，供下一步 SQL 生成回填。
 
@@ -2260,6 +2682,14 @@ class Text2SQLPipeline:
 
         没有行时返回空回填。规划里认得出依赖这一步的步骤不会执行（见 `_run_steps`）；
         认不出的照常生成，拿到的是空回填，不是更早那一步的取值。
+
+        **取值超过 50 个的列给句柄引用**（开关 `AI_SQL_BACKFILL_HANDLES`，设计稿
+        pipeline-large-intermediate.md §5.2）。`handles` 是这次查询的句柄表，这一步已经登记成 r{step}；
+        `dialect` 是下一步的库的方言。来源完整、51–1000 个取值、取值都写得成字面量、连起来不超过
+        `max_bytes` 的列，那行「取值太多」换成一行引用 `列 IN ({{r{step}.列}})`（`offered`），下一步写的
+        SQL 执行前展开；给不了的照旧写「取值太多」，原因记在 `refused`。引用行和字面量行同一个形状，
+        个数写在说明里、不写成行尾注释（模型把整行抄进 WHERE 时，注释会把同一行后面的条件注释掉）。
+        不给 `handles`（开关关着）时和以前一字不差；每列不超过 50 个取值时给了也一样。
         """
         if not execution_result.success or not execution_result.rows:
             return _Backfill()
@@ -2291,6 +2721,33 @@ class Text2SQLPipeline:
                 listed.append(column)
                 literal_lines.append(f"  {column} IN ({', '.join(literals)})")
 
+        # 超过 50 个取值的列：开关开着就试着给句柄引用，给不了的照旧算「取值太多」
+        offered: List[Tuple[str, int]] = []
+        reference_lines: List[str] = []
+        refused: List[Tuple[str, str]] = []
+        if handles is not None and too_many:
+            remaining: List[Tuple[str, int]] = []
+            for column, count in too_many:
+                code, reference, expanded_count = "", "", 0
+                if partial_source:
+                    code = "truncated_source"
+                else:
+                    try:
+                        reference, expanded_count = handles.reference(
+                            f"r{step}", column, dialect=dialect, max_bytes=max_bytes
+                        )
+                    except HandleError as error:
+                        code = error.code
+                    except ValueError:
+                        code = "unsupported_dialect"
+                if code:
+                    refused.append((column, code))
+                    remaining.append((column, count))
+                else:
+                    offered.append((column, expanded_count))
+                    reference_lines.append(f"  {column} IN ({reference})")
+            too_many = remaining
+
         field_list = ", ".join(columns) or "(无)"
         if cut_at_execution:
             sections = [f"{row_total}（查询结果在执行时被截断，只取回了这些），字段：{field_list}"]
@@ -2302,6 +2759,15 @@ class Text2SQLPipeline:
             source_note = f"（取值只来自取回的 {len(fetched)} 行，可能不全）" if partial_source else ""
             sections.append(f"可直接用作本步骤的字面量筛选条件{source_note}：")
             sections.extend(literal_lines)
+        if reference_lines:
+            counts = "，".join(f"{column}：{count} 个" for column, count in offered)
+            which = "下面这一行" if len(reference_lines) == 1 else "要用的那一行"
+            sections.append(
+                f"以下字段取值超过 {_MAX_BACKFILL_LITERALS} 个，系统已经登记了完整列表（{counts}）。"
+                f"写 SQL 时把{which}原样放进 WHERE，执行前系统会把占位符换成全部取值："
+            )
+            sections.extend(reference_lines)
+            sections.append("占位符只能单独放在 IN ( ) 或 NOT IN ( ) 里。不要从下面的 JSON 里抄取值，JSON 只列了一部分。")
         if too_many:
             sections.append(f"以下字段取值太多（超过 {_MAX_BACKFILL_LITERALS} 个），不能用字面量回填：")
             sections.extend(f"  {column}：去重后 {count} 个取值" for column, count in too_many)
@@ -2321,6 +2787,10 @@ class Text2SQLPipeline:
             fetched=len(fetched),
             total=total,
             cut_at_execution=cut_at_execution,
+            offered=tuple(offered),
+            refused=tuple(refused),
+            handles=handles if offered else None,
+            max_bytes=max_bytes,
         )
 
     @property

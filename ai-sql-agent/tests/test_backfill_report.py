@@ -3,8 +3,9 @@
 
 - 每步记 `backfill_source`、`backfill_path`、`path_from`、`expanded`、`handle_error`、`sql_bytes`、`repairs`、
   `placeholder_before_repair`；每题记最重的路径 `backfill`（flagged > handle > literal，没有依赖步骤是 none）。
-- 这一版流水线还不记回填，literal 下按步骤日志推（`path_from` 是 derived）；PR-H1 给步骤日志加上回填记录后
-  照记录填（`path_from` 是 pipeline）；别的做法下没有记录就是 null，统计脚本按「没覆盖」算。
+- 流水线给步骤日志记了回填（PR-H1 起，开关开、关都记）就照记录填（`path_from` 是 pipeline）；没有记录的
+  （PR-H0 时的流水线、旧报告）literal 下按步骤日志推（`path_from` 是 derived），别的做法下是 null，统计脚本
+  按「没覆盖」算。
 - 工具循环不走这套回填：路径相关的几项都是 null。
 """
 import contextlib
@@ -185,9 +186,11 @@ class CheckBackfillTest(unittest.TestCase):
         self.assertEqual(check_backfill(None), "literal")
         self.assertEqual(check_backfill("literal", mode="pipeline"), "literal")
 
-    def test_handle_is_not_available_yet(self):
+    def test_handle_is_available_for_the_pipeline(self):
+        self.assertEqual(check_backfill("handle"), "handle")
+        self.assertEqual(check_backfill("handle", mode="pipeline"), "handle")
         with self.assertRaises(ValueError):
-            check_backfill("handle")
+            check_backfill("handle", mode="loop")
 
     def test_loop_takes_no_backfill(self):
         self.assertIsNone(check_backfill(None, mode="loop"))
@@ -284,7 +287,7 @@ class CliTest(unittest.TestCase):
 
     def test_backfill_choices_and_loop(self):
         for argv, message in (
-            (["run_benchmark", "--smoke", "--backfill", "handle"], "invalid choice"),
+            (["run_benchmark", "--smoke", "--backfill", "key_projection"], "invalid choice"),
             (["run_benchmark", "--smoke", "--mode", "loop", "--backfill", "literal"], "--backfill 只对流水线有用"),
         ):
             with self.subTest(argv=argv), \
@@ -293,6 +296,14 @@ class CliTest(unittest.TestCase):
                 self.assertEqual(code, 2)
                 self.assertIn(message, stderr)
                 self.assertFalse((self.directory / "runtime_data").exists(), "没跑就不写报告")
+
+    def test_handle_is_accepted_and_reaches_the_runner(self):
+        with mock.patch("benchmark.run_benchmark.BenchmarkRunner") as runner, \
+                mock.patch("benchmark.run_benchmark._run", return_value=0) as run:
+            code, _stdout, stderr = self.run_cli(["run_benchmark", "--smoke", "--backfill", "handle"])
+        self.assertEqual(code, 0, stderr)
+        self.assertEqual(runner.call_args.kwargs["backfill"], "handle")
+        self.assertTrue(run.called)
 
     def test_smoke_report_carries_the_backfill_fields(self):
         code, stdout, stderr = self.run_cli(["run_benchmark", "--smoke", "--backfill", "literal"])

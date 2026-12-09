@@ -55,12 +55,15 @@ class AuditRecord:
     route: str = ""
     databases: List[str] = field(default_factory=list)
     tables: List[str] = field(default_factory=list)
-    sqls: List[Dict[str, str]] = field(default_factory=list)
+    sqls: List[Dict[str, Any]] = field(default_factory=list)
     """
     每步实际执行的 {database, sql}；跨库查询各步的库不同，不能只存 SQL。
 
     工具循环的记录每一项另带 `kind`（answer / explore / probe，见 `is_answer_sql`）：
     探索和探查也读了业务数据，审计要覆盖，但它们不是答案步骤。
+
+    流水线展开了句柄引用的步骤另带 `via: "handle"`、`template`、`expanded`（`{"r1.order_no": 108}`），
+    `sql` 仍是展开后实际执行的那条（设计稿 pipeline-large-intermediate.md §6.6）。
     """
     denied_tables: List[str] = field(default_factory=list)
 

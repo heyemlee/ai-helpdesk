@@ -1,8 +1,12 @@
 """
-结果句柄：工具循环里跨步的数据走引用，不经过模型（设计稿 §4.7）。
+结果句柄：跨步的数据走引用，不经过模型（sql-agent-loop.md §4.7，pipeline-large-intermediate.md §5）。
 
-每次成功的 run_sql 登记成一个句柄 rK，保存完整结果，模型只看摘要。后面的 SQL 写 `{{rK.列名}}`
-引用这一列的取值，由这里展开成字面量：数据不经过模型，不会抄错、抄漏。句柄只活在一次查询里。
+一次成功的查询登记成一个句柄 rK，保存完整结果，模型只看摘要。后面的 SQL 写 `{{rK.列名}}` 引用这一列的
+取值，由这里展开成字面量：数据不经过模型，不会抄错、抄漏。句柄只活在一次查询里。两处在用：
+
+- 工具循环：每次成功的 run_sql 登记成下一个 rK（按 SQL 去重），run_sql 里的引用在这里展开。
+- 流水线的跨步回填（开关 `AI_SQL_BACKFILL_HANDLES`，默认关）：第 k 步成功、有行，按步骤号登记成 rk；
+  回填给下一步时，取值 51–1000 个的列给一行引用（`reference`），下一步写的 SQL 执行前在这里展开。
 
 展开的规矩（§4.5 第 2 条）：
 
@@ -15,9 +19,12 @@
   写成字符串，布尔值写成 TRUE / FALSE（SQLite 3.23 起就是 1 / 0，Postgres 对得上 boolean 列）。
 - 不全就拒，从不静默截断：句柄被截断、是空的、取值超过上限、有写不成字面量的取值，都抛
   `HandleError`。流水线的回填当年截成前 50 个，下一步照抄，其余的取值就静默丢了。
+- 展开后整条 SQL 不超过 `max_bytes` 字节（UTF-8，`AI_SQL_HANDLE_MAX_BYTES`，两处共用），超过抛
+  `HandleError("too_large")`。上限是给下游设的：运行事件、审计、A2A 载荷、客服后端的解析都跟着 SQL
+  长度走。句柄用来传编号这类短键，不用来传大段文本。
 
-`HandleError` 的说明是写给模型的，PR4 原样交还模型（is_error）。这个模块还没有调用点；
-流水线的回填也不用它（§11 第 7 条）。
+`HandleError` 的说明是写给模型的：工具循环原样交还模型（is_error），流水线当成一次执行失败，
+带着它进修复。
 """
 from __future__ import annotations
 
@@ -39,6 +46,12 @@ from ai_sql_agent.execution.objects import MCPExecutionResult
 
 HANDLE_MAX_VALUES = 1000
 """一个引用最多展开成多少个取值：`LoopBudget.handle_max_values` 的默认值，流水线回填上限的 20 倍。"""
+
+HANDLE_MAX_BYTES = 65536
+"""展开后整条 SQL 最多多少字节（UTF-8）：`AI_SQL_HANDLE_MAX_BYTES` 的默认值。1000 个单号约 13 KB。"""
+
+_HANDLE_ID = re.compile(r"r[1-9]\d*")
+"""`register` 给定的编号：r1、r2……"""
 
 _REFERENCE = re.compile(r"\{\{\s*([rR]\d+)\s*\.\s*([^{}\s][^{}\n]*?)\s*\}\}")
 """`{{r2.po_no}}`：句柄号、列名。花括号里可以有空白，列名可以带引号（见 `_column_name`）。"""
@@ -124,27 +137,43 @@ class HandleTable:
         self,
         result: MCPExecutionResult,
         *,
-        dialect: str,
+        dialect: str = "",
         purpose: str = "",
         depends_on: Sequence[str] = (),
         turn: int = 0,
+        handle_id: str | None = None,
     ) -> ResultHandle:
         """
-        把一次成功的执行登记成下一个 rK；库和 SQL 取自执行结果，`dialect` 是这个库的方言。
+        把一次成功的执行登记成句柄；库和 SQL 取自执行结果。
 
-        同一条 SQL 登记过就返回原来的句柄，不另起编号。`depends_on` 取 `Expansion.depends_on`，
-        只能指向已经登记的句柄，所以依赖不会成环。方言认不出、结果失败都抛 `ValueError`。
+        不给 `handle_id`（工具循环）：编号是下一个没用过的 rK；同一条 SQL 登记过就返回原来的句柄，
+        不另起编号。去重要按这个库的方言规范化 SQL，所以 `dialect` 必须给、必须认得出，否则抛
+        `ValueError`。给了（流水线按步骤号登记 rk）：就用这个编号，不按 SQL 去重，也不进去重表——
+        流水线的步骤是排好的，同一条 SQL 也是两步，`dialect` 用不上。编号不是 rK 的样子、已经占用，
+        都抛 `ValueError`。
+
+        `depends_on` 取 `Expansion.depends_on`，只能指向已经登记的句柄，所以依赖不会成环。结果失败也抛
+        `ValueError`。
         """
         if not result.success:
             raise ValueError("只能登记成功的执行结果")
-        key = (result.database, normalize_sql(result.sql, dialect=dialect))
-        if key in self._by_sql:
-            return self._by_sql[key]
-        unknown = [handle_id for handle_id in depends_on if handle_id not in self._handles]
+        key: tuple[str, str] | None = None
+        if handle_id is None:
+            key = (result.database, normalize_sql(result.sql, dialect=dialect))
+            if key in self._by_sql:
+                return self._by_sql[key]
+            handle_id = self._next_id()
+        else:
+            handle_id = str(handle_id).strip().lower()
+            if not _HANDLE_ID.fullmatch(handle_id):
+                raise ValueError(f"句柄编号要写成 rK（如 r1），不是 {handle_id!r}")
+            if handle_id in self._handles:
+                raise ValueError(f"句柄 {handle_id} 已经登记过了")
+        unknown = [dependency for dependency in depends_on if dependency not in self._handles]
         if unknown:
             raise ValueError(f"depends_on 引用了没登记的句柄：{unknown}")
         handle = ResultHandle(
-            id=f"r{len(self._handles) + 1}",
+            id=handle_id,
             database=result.database,
             sql=result.sql,
             purpose=purpose,
@@ -153,15 +182,66 @@ class HandleTable:
             turn=turn,
         )
         self._handles[handle.id] = handle
-        self._by_sql[key] = handle
+        if key is not None:
+            self._by_sql[key] = handle
         return handle
 
-    def expand(self, sql: str, *, dialect: str, max_values: int = HANDLE_MAX_VALUES) -> Expansion:
+    def _next_id(self) -> str:
+        """下一个没用过的编号：只有自动编号时就是 r(已登记数 + 1)。"""
+        number = len(self._handles) + 1
+        while f"r{number}" in self._handles:
+            number += 1
+        return f"r{number}"
+
+    def reference(
+        self,
+        handle_id: str,
+        column: str,
+        *,
+        dialect: str,
+        max_values: int = HANDLE_MAX_VALUES,
+        max_bytes: int = HANDLE_MAX_BYTES,
+    ) -> tuple[str, int]:
+        """
+        流水线回填用：给 `handle_id` 的 `column` 这一列写一个引用，返回 `(引用, 去重后的取值个数)`，
+        如 `("{{r1.order_no}}", 108)`。`dialect` 是要展开它的那一步的方言。
+
+        按展开时的规矩先过一遍，过不了就抛错、不给引用（调用方退回「取值太多」）：结果不全、是空的、
+        取值超过 `max_values`、有写不成字面量的取值，抛的 `HandleError` 和 `expand` 一样；这一列的字面量
+        连起来就超过 `max_bytes` 时抛 `too_large`（展开时再按整条 SQL 的真实长度卡一次）；列名写进
+        引用后认不回这一列（带花括号、换行、两边的引号），抛 `bad_reference`。方言认不出抛 `ValueError`。
+        """
+        read = _known_dialect(dialect)
+        handle = self.get(handle_id)
+        reference = "{{" + f"{handle.id}.{column}" + "}}"
+        match = _REFERENCE.fullmatch(reference)
+        resolved = _resolve_column(handle, _column_name(match.group(2)), reference) if match else None
+        if resolved != column:
+            raise HandleError("bad_reference", f"{handle.id} 的 {column!r} 这一列写不成句柄引用。")
+        _check_complete(handle, reference)
+        literals = _literals(handle, column, reference, read, max_values)
+        size = len(", ".join(literals).encode("utf-8"))
+        if size > max_bytes:
+            raise HandleError(
+                "too_large",
+                f"{reference} 的 {len(literals)} 个取值写成字面量有 {size} 字节，超过上限 {max_bytes} 字节。",
+            )
+        return reference, len(literals)
+
+    def expand(
+        self,
+        sql: str,
+        *,
+        dialect: str,
+        max_values: int = HANDLE_MAX_VALUES,
+        max_bytes: int = HANDLE_MAX_BYTES,
+    ) -> Expansion:
         """
         把 SQL 里的 `{{rK.列名}}` 展开成字面量。`dialect` 是这条 SQL 要在哪个库上跑的方言。
 
-        有一处不对就抛 `HandleError`，整条都不展开。方言认不出抛 `ValueError`（调用方或配置的错，
-        不交还模型），没有引用的 SQL 也一样查。
+        有一处不对就抛 `HandleError`，整条都不展开；展开后整条 SQL 超过 `max_bytes` 字节（UTF-8）也是
+        （`too_large`）。方言认不出抛 `ValueError`（调用方或配置的错，不交还模型），没有引用的 SQL
+        也一样查；没有引用的 SQL 原样返回，不看长度。
         """
         read = _known_dialect(dialect)
         references = list(_REFERENCE.finditer(sql))
@@ -193,8 +273,17 @@ class HandleTable:
             end = match.end()
             depends_on.setdefault(handle.id, None)
         pieces.append(sql[end:])
+        expanded = "".join(pieces)
+        size = len(expanded.encode("utf-8"))
+        if size > max_bytes:
+            written = "、".join(dict.fromkeys(match.group(0) for match in references))
+            raise HandleError(
+                "too_large",
+                f"{written} 展开后整条 SQL 有 {size} 字节，超过上限 {max_bytes} 字节，不能展开。"
+                "句柄用来传编号这类短键：换一个取值更短的列引用，或者先加过滤条件缩小结果。",
+            )
         counts = {key: len(literals) for key, literals in rendered.items()}
-        return Expansion("".join(pieces), tuple(depends_on), counts)
+        return Expansion(expanded, tuple(depends_on), counts)
 
     def closure(self, handle_ids: Sequence[str]) -> list[ResultHandle]:
         """
