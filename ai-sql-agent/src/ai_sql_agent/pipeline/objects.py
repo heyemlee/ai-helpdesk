@@ -124,6 +124,13 @@ class PipelineConfig:
     类型写成 Any 的理由同 `semantic_layer`：objects 不反向依赖循环的模块。
     """
 
+    backfill_handles: Optional[bool] = None
+    """
+    流水线跨步回填时，取值超过 50 个的列给不给句柄引用（设计稿 pipeline-large-intermediate.md §5）。
+    None 时每次查询按 `AI_SQL_BACKFILL_HANDLES` 取（默认关）。API 服务启动时按它填，评测按组填
+    （`run_benchmark --backfill`）。关着时模型看到的和以前一字不差。
+    """
+
 
 @dataclass
 class StepExecutionLog:
@@ -171,6 +178,17 @@ class StepExecutionLog:
     这一步被权限拒掉的表或列（`Text2SQLPipeline._check_table_access`），没被拒时为空。
     查询后面的步骤模型不可用、走了降级时，降级结果靠它把被拒的名字记进审计；没降级时
     审计照旧从这一步的报错里取（`api.result_summary.summarize_result`）。
+    """
+
+    backfill: Optional[Dict[str, Any]] = None
+    """
+    这一步拿到的回填走了哪条路（设计稿 pipeline-large-intermediate.md §7.1、§7.2）；没拿到回填的步骤
+    是 None。字段和 `pipeline.backfill` 运行事件一样：`source_step`、`path`（none / literal / handle /
+    flagged）、`reason`、`offered`、`expanded`、`refused`、`handle_error`、`placeholder_before_repair`、
+    `template`、`sql_bytes`。开关开、关都记，评测报告照它填回填路径（`benchmark/backfill.py`）。
+
+    `sql`、`final_sql` 和修复记录里的 SQL 都是展开后实际执行的；模型写的、带占位符的那条只在这里的
+    `template`。
     """
 
 

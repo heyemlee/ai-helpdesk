@@ -416,6 +416,24 @@ class SqlAgentSettings(BaseSettings):
     A2A 入口从来不看 `mode`。规则在 `ai_sql_agent.api.query_mode`。
     """
 
+    # ---- 流水线的大中间结果（设计稿 pipeline-large-intermediate.md §5.6） ----
+    backfill_handles: bool = False
+    """
+    流水线跨步回填时，某列取值超过 50 个就给句柄引用（`{{r1.order_no}}`，执行前展开成全部取值）。
+    只有 51–1000 个取值、来源完整、取值都写得成字面量、连起来不超过 `handle_max_bytes` 的列才给；
+    其余照旧写「取值太多」，下一步用到了就标记 `backfill_incomplete`。
+
+    默认关：关着时模型看到的和以前一字不差。真跑 A/B 过了再改成开（PR-H2）。API 启动时经
+    `PipelineConfig.backfill_handles` 生效，`api.startup` 日志里有；评测按组用 `run_benchmark --backfill`。
+    """
+
+    handle_max_bytes: int = Field(default=65536, ge=1024)
+    """
+    句柄引用展开后，整条 SQL 最多多少字节（UTF-8），超过就不展开（`too_large`）。流水线的回填和工具循环
+    共用。上限是给下游设的：运行事件、审计、A2A 载荷、客服后端的解析和语义自检都跟着 SQL 长度走。
+    1000 个单号约 13 KB，碰不到；长文本取值才会碰到——句柄用来传键，不用来传大段文本。
+    """
+
     # ---- SQL 执行治理 ----
     max_rows: int = Field(default=1000, ge=1)
     """

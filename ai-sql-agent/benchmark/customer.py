@@ -31,7 +31,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Callable, Iterator, List, Optional
 
-from benchmark.backfill import check_backfill
+from benchmark.backfill import apply_backfill, check_backfill
 from benchmark.runner import (
     CUSTOMER_CATEGORY,
     MISMATCH_LABELS,
@@ -130,7 +130,7 @@ def simple_erp_runner(
     from ai_sql_agent.semantic import load_semantic_dir
 
     check_mode(mode)  # 不认识的模式先拒绝，别白建一套库
-    check_backfill(backfill, mode=mode)
+    backfill = check_backfill(backfill, mode=mode)
     with _without_pgvector(), tempfile.TemporaryDirectory(prefix=prefix) as tmp:
         config = PipelineConfig(
             semantic_layer=load_semantic_dir(build_simple_erp(Path(tmp))),
@@ -138,6 +138,8 @@ def simple_erp_runner(
         )
         if enable_repair is not None:
             config.enable_repair = enable_repair
+        # 建流水线之前就按回填做法设好开关（评测器还会再核对一遍）
+        apply_backfill(config, backfill)
         runner = BenchmarkRunner(
             pipeline=(pipeline_factory or Text2SQLPipeline)(config),
             dataset_path=dataset_path,

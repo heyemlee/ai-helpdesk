@@ -398,12 +398,15 @@ class DialectTest(unittest.TestCase):
             lambda: table.expand("SELECT 1"),
             lambda: table.find("erp_db", "SELECT 1"),
             lambda: table.find("erp_db", "SELECT 1", "sqlite"),
-            lambda: table.register(column_of([1])),
             lambda: normalize_sql("SELECT 1"),
             lambda: normalize_sql("SELECT 1", "sqlite"),
         ):
             with self.assertRaises(TypeError):
                 call()
+        # register 的方言只在按 SQL 去重时用：流水线按步骤号登记（给 handle_id）用不上，所以有默认值；
+        # 工具循环不给 handle_id，漏了方言就是空串，照样认不出、照样拒
+        with self.assertRaisesRegex(ValueError, "认不出数据库方言"):
+            table.register(column_of([1]))
         self.assertEqual(len(table), 1)
 
 

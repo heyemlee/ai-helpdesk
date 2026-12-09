@@ -255,6 +255,7 @@ async def lifespan(app: FastAPI):
         max_result_bytes=settings.max_result_bytes,
         max_value_bytes=settings.max_value_bytes,
         mode=settings.agent_mode,
+        backfill_handles=settings.backfill_handles,
     )
 
     log_event(
@@ -280,6 +281,8 @@ async def lifespan(app: FastAPI):
         max_result_bytes=pipeline_config.max_result_bytes,
         max_value_bytes=pipeline_config.max_value_bytes,
         agent_mode=pipeline_config.mode,
+        backfill_handles=pipeline_config.backfill_handles,
+        handle_max_bytes=settings.handle_max_bytes,
     )
 
     for section, key in (("chat", "problem"), ("embedding", "embedding_problem")):
@@ -1180,8 +1183,9 @@ def history(
             route=row.get("route", ""),
             databases=list(row.get("databases") or []),
             tables=list(row.get("tables") or []),
+            # 只留字符串字段：流水线的句柄步骤另带 `expanded`（{"r1.order_no": 108}），历史页不用它
             sqls=[
-                item
+                {key: value for key, value in item.items() if isinstance(value, str)}
                 for item in (row.get("sqls") or [])
                 if isinstance(item, dict)
             ],

@@ -332,11 +332,14 @@ def _to_certified(rows: List[dict]) -> List[CertifiedQuery]:
     """
     把反馈行摊平成「一步一条」的认证查询。工具循环的探索和探查（`kind` 是 explore / probe）
     不是答案步骤，不当范例；`/feedback` 存的时候已经滤掉了，这里再挡一次旧数据和别的写入方。
+
+    流水线展开了句柄引用的步骤（`via: "handle"`）也不当范例：存的是展开后带几百个字面量的 SQL，
+    当范例教会模型的是抄取值，而不是写占位符（设计稿 pipeline-large-intermediate.md §6.6）。
     """
     certified: List[CertifiedQuery] = []
     for row in rows:
         for step in row.get("sqls") or []:
-            if not is_answer_sql(step):
+            if not is_answer_sql(step) or step.get("via") == "handle":
                 continue
             database = str(step.get("database") or "")
             sql = str(step.get("sql") or "")
