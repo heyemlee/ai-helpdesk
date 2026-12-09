@@ -37,7 +37,7 @@ from ai_sql_agent.repair.log_parser import ExecutionLogParser
 from ai_sql_agent.retrieval.objects import SchemaGraph
 
 from .delivery_checks import DeliveryChecks, DeliveryFinding
-from .result_handles import HANDLE_MAX_VALUES, HandleError, HandleTable, ResultHandle
+from .result_handles import HANDLE_MAX_BYTES, HANDLE_MAX_VALUES, HandleError, HandleTable, ResultHandle
 from .token_budget import columns_in_prompt
 
 _logger = get_logger("pipeline.loop")
@@ -74,7 +74,7 @@ class LoopBudget:
     一次查询里循环能花多少（设计稿 §4.1，默认值按 §11 第 4 项）。
 
     API 服务按 `AI_SQL_LOOP_MAX_TURNS` / `AI_SQL_LOOP_MAX_SQL_RUNS` / `AI_SQL_LOOP_WALL_CLOCK_S`
-    填前三项（`from_settings`），其余用默认值。
+    填前三项、按 `AI_SQL_HANDLE_MAX_BYTES` 填 `handle_max_bytes`（`from_settings`），其余用默认值。
     """
 
     max_turns: int = 6
@@ -96,6 +96,8 @@ class LoopBudget:
     """一条观察的字数上限，宽表也不会撑爆上下文。"""
     handle_max_values: int = HANDLE_MAX_VALUES
     """一个句柄引用最多展开成多少个字面量。"""
+    handle_max_bytes: int = HANDLE_MAX_BYTES
+    """展开后整条 SQL 最多多少字节（UTF-8），和流水线的回填共用 `AI_SQL_HANDLE_MAX_BYTES`。"""
 
     @classmethod
     def from_settings(cls, settings: Any = None) -> "LoopBudget":
@@ -104,6 +106,7 @@ class LoopBudget:
             max_turns=int(settings.loop_max_turns),
             max_sql_runs=int(settings.loop_max_sql_runs),
             wall_clock_s=float(settings.loop_wall_clock_s),
+            handle_max_bytes=int(settings.handle_max_bytes),
         )
 
 
@@ -527,7 +530,12 @@ class LoopTools:
         dialect = self.pipeline.dialects[database]
         # 2. 句柄展开。方言认不出（ValueError）是配置的错，不交还模型
         try:
-            expansion = self.handles.expand(sql, dialect=dialect, max_values=self.budget.handle_max_values)
+            expansion = self.handles.expand(
+                sql,
+                dialect=dialect,
+                max_values=self.budget.handle_max_values,
+                max_bytes=self.budget.handle_max_bytes,
+            )
         except HandleError as error:
             return _error(str(error), outcome="handle_error", code=error.code, **record)
         expanded = expansion.sql

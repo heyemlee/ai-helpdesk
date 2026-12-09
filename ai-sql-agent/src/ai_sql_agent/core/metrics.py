@@ -339,6 +339,25 @@ LOOP_REFUSALS = REGISTRY.register(
 LOOP_PROBES = REGISTRY.register(
     Counter("ai_sql_loop_probes_total", "交付前检查实际跑的探查次数（每次一条只读 SQL）", ())
 )
+
+# ---- 流水线的跨步回填（设计稿 pipeline-large-intermediate.md §7.3） ----
+BACKFILL_STEPS = REGISTRY.register(
+    Counter(
+        "ai_sql_backfill_steps_total",
+        "流水线里依赖上一步的步骤，按回填路径（literal / handle / flagged）和原因"
+        "（空，或 too_many_values / too_large / truncated_source / unsupported_value / "
+        "unsupported_dialect / not_used / expand_failed）",
+        ("path", "reason"),
+    )
+)
+BACKFILL_EXPANDED_VALUES = REGISTRY.register(
+    Histogram(
+        "ai_sql_backfill_expanded_values",
+        "流水线回填里一个句柄引用展开成了几个取值",
+        (),
+        buckets=(50, 100, 250, 500, 1000),
+    )
+)
 BUILD_INFO = REGISTRY.register(Gauge("ai_sql_up", "服务存活标记"))
 BUILD_INFO.set(1)
 

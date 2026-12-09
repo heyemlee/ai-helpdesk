@@ -3,7 +3,8 @@
 
 跨库计划里，依赖上一步的步骤拿上一步的结果回填（`Text2SQLPipeline._serialize_step_result`）：
 每列不超过 50 个取值时给字面量 IN 列表；超过 50 个时不给列表，下一步又用到了，就在它的校验结论里
-记一条 `backfill_incomplete`。评测按组覆盖回填的做法（`run_benchmark --backfill`），报告里逐步、
+记一条 `backfill_incomplete`。开关 `AI_SQL_BACKFILL_HANDLES` 开着时，51–1000 个取值的列改给句柄引用
+（`{{r1.order_no}}`），执行前展开。评测按组覆盖回填的做法（`run_benchmark --backfill`），报告里逐步、
 逐题记走了哪条路：
 
 - 依赖上一步、拿到了它的回填的步骤，`backfill_source` 记依赖的是第几步，`backfill_path` 是：
@@ -18,16 +19,15 @@
 `placeholder_before_repair`（修复之前写的 SQL 里有没有 `{{` 占位符，算首次照抄率用）和
 `path_from`（路径是流水线自己记的 `pipeline`，还是这里按步骤日志推出来的 `derived`）。
 
-**这一版（PR-H0）流水线还不记回填**，路径按步骤日志推：照 `_run_steps` 的规则重算每一步拿到的
-回填来自第几步，依赖关系用流水线自己的 `_step_dependencies`（同一条规则，不另写一份），校验结论里
-有 `backfill_incomplete` 就是 flagged，否则 literal。这只对 `--backfill literal` 成立：那就是今天
-的流水线，不会有句柄。
+**路径照流水线自己的记录填**（PR-H1 起）：流水线给每个拿到回填的步骤记一份回填记录
+（`StepExecutionLog.backfill`，字段同 `pipeline.backfill` 事件：`source_step`、`path`、`expanded`、
+`handle_error`、`placeholder_before_repair` 等），开关开、关都记。有记录就照记录填，`path_from` 是
+`pipeline`。
 
-**PR-H1 的接缝**：流水线给每个拿到回填的步骤记一份回填记录（`StepExecutionLog.backfill`，字段同
-`pipeline.backfill` 事件：`source_step`、`path`、`expanded`、`handle_error`，另加
-`placeholder_before_repair`）。有记录就照记录填，`path_from` 是 `pipeline`；没有记录的依赖步骤只在
-literal 下推，其它做法下路径是 null——统计脚本据此判「路径覆盖 100%」（§8.3 的前提），不会拿推出来的
-路径冒充流水线的记录。
+没有记录的依赖步骤（PR-H0 时的流水线、旧报告）只在 literal 下推：照 `_run_steps` 的规则重算每一步拿到
+的回填来自第几步，依赖关系用流水线自己的 `_step_dependencies`（同一条规则，不另写一份），校验结论里
+有 `backfill_incomplete` 就是 flagged，否则 literal，`path_from` 是 `derived`。其它做法下路径是
+null——统计脚本据此判「路径覆盖 100%」（§8.3 的前提），不会拿推出来的路径冒充流水线的记录。
 
 工具循环不走这套回填（它直接用句柄），循环模式下路径相关的几项都是 null，只记 `sql_bytes` 和 `repairs`。
 """
@@ -37,14 +37,16 @@ from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
 from ai_sql_agent.validation.objects import AnomalyType
 
-BACKFILL_SETTINGS = ("literal",)
+BACKFILL_SETTINGS = ("literal", "handle")
 """
 `run_benchmark --backfill` 的取值（设计稿 §5.6）。literal 是今天的回填：不超过 50 个取值给字面量，
-超过就不给、用到了就标记。PR-H1 加 handle：超过 50 个时给句柄引用（开关 `AI_SQL_BACKFILL_HANDLES`）。
+超过就不给、用到了就标记。handle 是开着句柄的回填（开关 `AI_SQL_BACKFILL_HANDLES`）：51–1000 个取值
+的列给句柄引用、执行前展开，其余同 literal。评测器按它设这一轮流水线的开关（`apply_backfill`），
+不看环境变量。
 """
 
 DEFAULT_BACKFILL = "literal"
-"""流水线不指定 `--backfill` 时的做法：今天的默认。"""
+"""流水线不指定 `--backfill` 时的做法：和开关的默认（关）一致。"""
 
 PATH_NONE = "none"
 PATH_LITERAL = "literal"
@@ -89,6 +91,25 @@ def check_backfill(setting: Optional[str], *, mode: str = "pipeline") -> Optiona
             f"不认识的 --backfill：{setting}（可选 {' / '.join(BACKFILL_SETTINGS)}）"
         )
     return setting
+
+
+def apply_backfill(config: Any, setting: Optional[str]) -> None:
+    """
+    按评测的回填做法设这一轮流水线的开关（`PipelineConfig.backfill_handles`）：handle 开、literal 关，
+    只管这一轮，不看环境变量 `AI_SQL_BACKFILL_HANDLES`——报告里记的做法就是流水线实际的做法。
+
+    工具循环（setting 是 None）和没有这个开关的替身不动。配置里已经明写了、和做法对不上时抛
+    ValueError：免得跑出一份标着 literal、实际给了句柄的报告。
+    """
+    if setting is None or config is None or not hasattr(config, "backfill_handles"):
+        return
+    wanted = setting == PATH_HANDLE
+    current = getattr(config, "backfill_handles")
+    if current is not None and bool(current) != wanted:
+        raise ValueError(
+            f"评测记的是 --backfill {setting}，给的流水线却{'开着' if current else '关着'}句柄回填"
+        )
+    config.backfill_handles = wanted
 
 
 def received_sources(step_logs: Sequence[Any]) -> List[int]:

@@ -16,6 +16,15 @@ from .objects import ExecutionError, RepairAttempt, RepairOutcome, SqlClause
 _logger = get_logger("repair")
 
 
+PLACEHOLDER_RULE = (
+    "6. SQL 里的 {{rK.列名}} 是系统占位符，执行前会换成上一步的全部取值。"
+    "修复时原样保留，它只能单独放在 IN ( ) 或 NOT IN ( ) 里。"
+)
+"""
+修复提示词「要求」里的第 6 条，只在要修的 SQL 里有 `{{` 时加（流水线回填给了句柄引用，设计稿
+pipeline-large-intermediate.md §5.2）。修复看的是模板，修出来的候选执行前重新展开。
+"""
+
 class SqlRepairService:
     """
     Log-driven SQL 修复服务。
@@ -199,6 +208,10 @@ class SqlRepairService:
 {clause.text}
 """
 
+        # 流水线回填给了句柄引用时，SQL 是带占位符的模板（设计稿 pipeline-large-intermediate.md §5.2）。
+        # 没有 `{{` 时提示词一字不变
+        placeholder_rule = f"\n{PLACEHOLDER_RULE}" if "{{" in sql else ""
+
         prompt = f"""你是SQL修复助手。下面这条SQL执行失败，请修复。
 
 要求：
@@ -206,7 +219,7 @@ class SqlRepairService:
 2. 只能使用Schema中存在的表和字段。
 3. 只输出修复后的完整SQL，不输出解释。
 4. 不要输出Markdown代码块。
-5. 修复后的SQL需要符合下方「方言约束」。
+5. 修复后的SQL需要符合下方「方言约束」。{placeholder_rule}
 
 # 方言约束
 {get_dialect(sql_dialect).to_prompt_rules()}

@@ -92,12 +92,17 @@ class ResultSummary:
     selected_databases: List[str] = field(default_factory=list)
     tables: List[str] = field(default_factory=list)
     sqls: List[Dict[str, str]] = field(default_factory=list)
-    audit_sqls: List[Dict[str, str]] = field(default_factory=list)
+    audit_sqls: List[Dict[str, Any]] = field(default_factory=list)
     """
     写进审计的步骤列表，模型不可用时按它重放。和 `sqls` 的区别：没生成 SQL 就答了「没有」
     的步骤（依赖的步骤 0 行，见 `Text2SQLPipeline._dependent_step_outcome`）按原位置留一项、
     sql 为空。少了它，审计里就是一份砍掉后半截的计划，重放时只跑前几步、当成完整答案；
     留着空项，`audit.store._parse_steps` 会整条放弃重放。
+
+    流水线里展开了句柄引用的步骤（设计稿 pipeline-large-intermediate.md §6.6），`sql` 照旧是展开后
+    实际执行的那条，另带 `via: "handle"`、`template`（模型写的、带占位符的那条）和 `expanded`
+    （`{"r1.order_no": 108}`）。认证范例跳过这种（`feedback.store._to_certified`）：拿上千个字面量的
+    SQL 当范例，教会模型的是抄取值。
     """
     denied_tables: List[str] = field(default_factory=list)
     failed_steps: int = 0
@@ -109,6 +114,12 @@ class ResultSummary:
     """
     这一次实际跑的查询模式（pipeline / loop，降级的也算）；没查库（对话问答）时是空串。
     只进运行记录（`run_outcome`），不进数据部分：`/query` 的响应体是契约面（§4.4.1）。
+    """
+    backfill: Optional[str] = None
+    """
+    这一题跨步回填走的路（设计稿 pipeline-large-intermediate.md §7.1）：依赖上一步的步骤里最重的那条，
+    flagged > handle > literal；没有依赖上一步的步骤是 none。只有流水线、没降级的才有，工具循环、
+    降级结果和对话问答是 None。和 `mode` 一样只进运行记录，不进数据部分。
     """
 
     # ---- 契约 §4.6 业务终态语义 ----
@@ -212,9 +223,10 @@ def summarize_result(result) -> ResultSummary:
         for log in result.pipeline_result.step_logs:
             execution = log.execution_result
             if log.final_sql or log.sql:
-                entry = {"database": log.database, "sql": log.final_sql or log.sql}
+                entry: Dict[str, Any] = {"database": log.database, "sql": log.final_sql or log.sql}
                 if loop_mode:
                     entry["kind"] = SQL_KIND_ANSWER
+                entry.update(_handle_audit_fields(getattr(log, "backfill", None)))
                 audit_sqls.append(entry)
             elif execution.get("held_reason") and execution.get("success"):
                 audit_sqls.append({"database": log.database, "sql": ""})
@@ -285,12 +297,40 @@ def summarize_result(result) -> ResultSummary:
             if result.pipeline_result is not None
             else ""
         ),
+        backfill=_question_backfill(result.pipeline_result),
         execution_status=compute_execution_status(route, step_logs),
         succeeded_steps=succeeded,
         result_truncated=any(s.truncated for s in step_logs),
         as_of=as_of,
         as_of_source=as_of_source,
         currency=dominant_currency([s.column_units for s in step_logs]),
+    )
+
+
+def _handle_audit_fields(record: Any) -> Dict[str, Any]:
+    """
+    流水线回填记录（`StepExecutionLog.backfill`）里展开了句柄引用的，审计这一项另带的字段；没展开的
+    不带，和以前一字不差。
+    """
+    if not isinstance(record, dict) or not record.get("expanded"):
+        return {}
+    return {
+        "via": "handle",
+        "template": str(record.get("template") or ""),
+        "expanded": dict(record["expanded"]),
+    }
+
+
+def _question_backfill(pipeline_result: Any) -> Optional[str]:
+    """这一题的回填路径（`ResultSummary.backfill`）；工具循环、降级结果、没查库时是 None。"""
+    if pipeline_result is None or getattr(pipeline_result, "mode", "pipeline") == "loop":
+        return None
+    if getattr(pipeline_result, "degraded", False):
+        return None
+    from ai_sql_agent.pipeline.text2sql_pipeline import question_backfill_path
+
+    return question_backfill_path(
+        getattr(log, "backfill", None) for log in pipeline_result.step_logs
     )
 
 
@@ -351,10 +391,13 @@ def run_outcome(summary: "ResultSummary") -> Dict[str, Any]:
     写进 run.finished 的业务结论，与审计同一份来源——两边各算一份就会各说各话。
 
     mode 是这一次实际跑的查询模式（没查库时是 null）：控制台从这里取，不从 `/query` 的响应体取。
+    backfill 是这一题跨步回填走的路（none / literal / handle / flagged，工具循环、降级和没查库时是
+    null），设计稿 pipeline-large-intermediate.md §7.2。
     """
     return {
         "route": summary.route,
         "mode": summary.mode or None,
+        "backfill": summary.backfill,
         "degraded": summary.degraded,
         "degrade_reason": summary.degrade_reason,
         "execution_status": summary.execution_status,

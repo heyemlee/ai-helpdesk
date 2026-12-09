@@ -8,7 +8,7 @@ from pathlib import Path
 from collections import Counter
 from typing import Any, Callable, Dict, List, Optional
 
-from benchmark.backfill import check_backfill, question_path, step_backfill
+from benchmark.backfill import apply_backfill, check_backfill, question_path, step_backfill
 from benchmark.cost import RunMeter, summarize_costs
 
 ABORT_MODEL_ACCESS = "model_access_unavailable"
@@ -751,9 +751,10 @@ class BenchmarkRunner:
         mode 是要跑的模式（`MODES`），记进报告，自己建流水线时也按它建。给了 pipeline 的话，
         它的 `config.mode` 必须和 mode 一致，不然抛 ValueError：免得跑出一份标着 loop、实际是流水线的报告。
 
-        backfill 是流水线的回填做法（`benchmark.backfill.BACKFILL_SETTINGS`），记进报告、按它推每一步的回填
-        路径。流水线不给就是 literal（今天的回填）；工具循环不走这套回填，只能不给。这一版只有 literal，
-        流水线本来就是这么做的，不用改它的设置。
+        backfill 是流水线的回填做法（`benchmark.backfill.BACKFILL_SETTINGS`），记进报告，也按它设这一轮
+        流水线的开关（`apply_backfill`：handle 开句柄回填，literal 关，不看环境变量）。流水线不给就是
+        literal（今天的回填）；工具循环不走这套回填，只能不给。给了 pipeline 的话，它的配置里明写的开关
+        和做法对不上时抛 ValueError，同 mode。
 
         enable_repair 显式传 False 时关闭回溯回路，用于测「回溯增益」：
         同一评测集分别开/关跑一次，两次准确率之差即增益。
@@ -781,11 +782,13 @@ class BenchmarkRunner:
             config = PipelineConfig(mode=self.mode)
             if enable_repair is not None:
                 config.enable_repair = enable_repair
+            apply_backfill(config, self.backfill)
             pipeline = Text2SQLPipeline(config)
         else:
             built_mode = getattr(getattr(pipeline, "config", None), "mode", None)
             if isinstance(built_mode, str) and built_mode != self.mode:
                 raise ValueError(f"评测记的是 --mode {self.mode}，给的流水线却是 {built_mode} 模式")
+            apply_backfill(getattr(pipeline, "config", None), self.backfill)
 
         self.pipeline = pipeline
 

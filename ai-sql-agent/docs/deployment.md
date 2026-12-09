@@ -54,6 +54,8 @@ it is mounted read-only instead. Rotating a key means editing the file and runni
 | `AI_SQL_MAX_EXECUTION_SECONDS` | `10` | Per-query timeout, aborted on the database side |
 | `AI_SQL_MAX_RESULT_BYTES` | `8388608` | Bytes of all values in one result; rows beyond it are dropped and the step is marked `truncated`. See "Execution limits" below |
 | `AI_SQL_MAX_VALUE_BYTES` | `8388608` | SQLite only: longest single string / BLOB / row (`SQLITE_LIMIT_LENGTH`); a longer value aborts the statement |
+| `AI_SQL_BACKFILL_HANDLES` | `false` | Cross-database plans in pipeline mode. When on, a column of the previous step with 51–1000 values reaches the next step as a result handle (`order_no IN ({{r1.order_no}})`), expanded into every value just before the SQL runs. When off, such a column is withheld and a step that needs it is flagged `backfill_incomplete`. Columns with up to 50 values are passed the same way either way |
+| `AI_SQL_HANDLE_MAX_BYTES` | `65536` | Longest SQL, in UTF-8 bytes, that expanding result handles may produce. Past it the expansion fails with `too_large`. Shared by the pipeline backfill and the tool loop |
 | `AI_SQL_HTTP_MAX_RETRIES` | `2` | Backoff retries on model 429/5xx |
 | `AI_SQL_DEFAULT_RATE_LIMIT_PER_MINUTE` | `60` | Default when a key has no override |
 | `AI_SQL_DEFAULT_DAILY_TOKEN_QUOTA` | per budget | 0 means unlimited; set a cap to protect the model bill |
@@ -432,6 +434,8 @@ in-project with no external dependency:
 | `ai_sql_loop_runs_total{stop}` | counter | Tool loop only: finished loops by stop reason (`submitted`, `forced_submit`, `no_answer`, `model_unavailable`) |
 | `ai_sql_loop_refusals_total{check}` | counter | Tool loop only: submissions refused by a delivery check (`result_truncated`, `empty_result`, `aggregation_unrequested`, `join_fanout`) |
 | `ai_sql_loop_probes_total` | counter | Tool loop only: probe queries run by the delivery checks |
+| `ai_sql_backfill_steps_total{path,reason}` | counter | Pipeline only: steps that depend on the previous step, by backfill path (`literal`, `handle`, `flagged`) and, for `flagged`, the reason (`too_many_values`, `too_large`, `truncated_source`, `unsupported_value`, `unsupported_dialect`, `not_used`, `expand_failed`). Counted with `AI_SQL_BACKFILL_HANDLES` on or off |
+| `ai_sql_backfill_expanded_values` | histogram | Pipeline only: values per expanded result handle |
 
 Useful PromQL:
 
