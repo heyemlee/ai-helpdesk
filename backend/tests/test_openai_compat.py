@@ -146,7 +146,7 @@ def _rejecting(param: str, message: str):
             if param in kwargs:
                 raise BadRequestError(
                     message,
-                    response=httpx.Response(400, request=httpx.Request("POST", "https://gw/v1")),
+                    response=httpx.Response(400, request=httpx.Request("POST", "https://gw.example/v1")),
                     body=None,
                 )
             return _FakeResponse(content="ok")
@@ -185,7 +185,7 @@ async def test_both_renames_can_happen_on_the_same_request(monkeypatch):
     class _VeryPicky(_FakeCompletions):
         async def create(self, **kwargs):
             self.calls.append(kwargs)
-            request = httpx.Request("POST", "https://gw/v1")
+            request = httpx.Request("POST", "https://gw.example/v1")
             if "reasoning_effort" in kwargs:
                 raise BadRequestError("Unsupported parameter: 'reasoning_effort'.",
                                       response=httpx.Response(400, request=request), body=None)
@@ -299,7 +299,7 @@ async def test_retries_with_max_completion_tokens_when_gateway_rejects(monkeypat
             if "max_tokens" in kwargs:
                 raise BadRequestError(
                     "Unsupported parameter: 'max_tokens'. Use 'max_completion_tokens' instead.",
-                    response=httpx.Response(400, request=httpx.Request("POST", "https://gw/v1")),
+                    response=httpx.Response(400, request=httpx.Request("POST", "https://gw.example/v1")),
                     body=None,
                 )
             return _FakeResponse(content="ok")
@@ -321,8 +321,8 @@ async def test_retries_with_max_completion_tokens_when_gateway_rejects(monkeypat
 def test_api_root_adds_v1_only_to_a_bare_host():
     from app.core.model_settings import api_root
 
-    assert api_root("https://api.kabi.pro") == "https://api.kabi.pro/v1"
-    assert api_root("https://api.kabi.pro/") == "https://api.kabi.pro/v1"
+    assert api_root("https://relay.example") == "https://relay.example/v1"
+    assert api_root("https://relay.example/") == "https://relay.example/v1"
     assert api_root(" http://127.0.0.1:11434 ") == "http://127.0.0.1:11434/v1"
     for kept in ("https://api.openai.com/v1", "https://relay.example.com/api/v1",
                  "https://dashscope.aliyuncs.com/compatible-mode/v1", "https://relay.example.com/api"):
@@ -334,8 +334,8 @@ def test_api_root_adds_v1_only_to_a_bare_host():
 
 def test_a_bare_host_is_sent_to_v1():
     """和 ai-sql-agent 同一个口径：同一个地址在两个项目里请求到同一个接口。"""
-    client = AsyncOpenAICompat(api_key="sk-test", base_url="https://api.kabi.pro")
-    assert str(client._client.base_url) == "https://api.kabi.pro/v1/"
+    client = AsyncOpenAICompat(api_key="sk-test", base_url="https://relay.example")
+    assert str(client._client.base_url) == "https://relay.example/v1/"
 
 
 async def test_a_web_page_is_reported_as_a_wrong_address():
@@ -377,7 +377,7 @@ async def test_schema_goes_into_the_prompt_when_the_gateway_drops_it(monkeypatch
 
     monkeypatch.setattr(openai_compat, "_SCHEMA_NOT_ENFORCED", set())
     client = _FakeClient()
-    client.base_url = "https://api.kabi.pro/v1/"
+    client.base_url = "https://relay.example/v1/"
     client.chat.completions = _SchemaDroppingGateway(
         '好的：\n```json\n{"queries": ["门板缺件怎么补发", "门板尺寸怎么量"]}\n```'
     )
