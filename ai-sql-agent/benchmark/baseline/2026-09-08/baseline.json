@@ -7,7 +7,7 @@
       "chat_model": "claude-sonnet-5",
       "coder_model": "claude-sonnet-5",
       "base_url_host": [
-        "claude-relay.liziqiao.com"
+        "relay（主机名略）"
       ]
     },
     "code": {
