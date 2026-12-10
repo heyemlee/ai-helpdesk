@@ -64,6 +64,24 @@ describe('跨库查询里哪一步是中间步骤', () => {
     expect(handoff).toEqual({ answers: [2], intermediate: [1], carried: [['project_code', 3, 2]] })
   })
 
+  it('句柄回填把 50 个以上的取值整列展开进下一步：照实数出全部取值；没带过去的不算', () => {
+    const keys = Array.from({ length: 108 }, (_, index) => `SO-${String(index + 1).padStart(4, '0')}`)
+    const first = step('erp_db', 'SELECT order_no FROM sales_order', keys.map((order_no) => ({ order_no })))
+    const expanded = verdict(make([
+      first,
+      step('mes_db', `SELECT order_no, workshop FROM work_order WHERE order_no IN (${keys.map((key) => `'${key}'`).join(', ')})`,
+        [{ order_no: 'SO-0001', workshop: 'A' }]),
+    ]))
+    expect(expanded).toEqual({ answers: [2], intermediate: [1], carried: [['order_no', 108, 2]] })
+    // 开关关着：超过 50 个的列没有写进下一步（取值太多、结果被标记），不是交接
+    const flagged = verdict(make([
+      first,
+      step('mes_db', `SELECT order_no, workshop FROM work_order WHERE order_no IN (${keys.slice(0, 2).map((key) => `'${key}'`).join(', ')})`,
+        [{ order_no: 'SO-0001', workshop: 'A' }]),
+    ]))
+    expect(flagged).toEqual({ answers: [1, 2], intermediate: [], carried: [] })
+  })
+
   it('数字键不带引号也认得出（Python 的 1200.0 到了页面是 1200）', () => {
     expect(verdict(make([
       step('erp_db', 'SELECT supplier_id FROM supplier WHERE on_time_rate < 0.9',
