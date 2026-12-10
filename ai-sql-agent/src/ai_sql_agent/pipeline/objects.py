@@ -127,8 +127,8 @@ class PipelineConfig:
     backfill_handles: Optional[bool] = None
     """
     流水线跨步回填时，取值超过 50 个的列给不给句柄引用（设计稿 pipeline-large-intermediate.md §5）。
-    None 时每次查询按 `AI_SQL_BACKFILL_HANDLES` 取（默认关）。API 服务启动时按它填，评测按组填
-    （`run_benchmark --backfill`）。关着时模型看到的和以前一字不差。
+    None 时每次查询按 `AI_SQL_BACKFILL_HANDLES` 取（PR-H2 起默认开）。API 服务启动时按它填，评测按组填
+    （`run_benchmark --backfill`）。关着时模型看到的和开关加进来之前一字不差。
     """
 
 
@@ -184,8 +184,9 @@ class StepExecutionLog:
     """
     这一步拿到的回填走了哪条路（设计稿 pipeline-large-intermediate.md §7.1、§7.2）；没拿到回填的步骤
     是 None。字段和 `pipeline.backfill` 运行事件一样：`source_step`、`path`（none / literal / handle /
-    flagged）、`reason`、`offered`、`expanded`、`refused`、`handle_error`、`placeholder_before_repair`、
-    `template`、`sql_bytes`。开关开、关都记，评测报告照它填回填路径（`benchmark/backfill.py`）。
+    flagged）、`reason`、`offered`、`expanded`、`refused`、`dropped`、`handle_error`、
+    `placeholder_before_repair`、`template`、`sql_bytes`。开关开、关都记，评测报告照它填回填路径
+    （`benchmark/backfill.py`），控制台运行页照它在步骤上写一行回填说明。
 
     `sql`、`final_sql` 和修复记录里的 SQL 都是展开后实际执行的；模型写的、带占位符的那条只在这里的
     `template`。

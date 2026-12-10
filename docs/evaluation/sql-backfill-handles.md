@@ -2,7 +2,7 @@
 
 [SQL agent](../../ai-sql-agent/README.md#features) · Raw results, in Chinese: [2026-12-09](../../ai-sql-agent/benchmark/baseline/2026-12-09/README.md) · [Pipeline vs. tool loop](sql-loop-ab.md)
 
-In a cross-database plan, the pipeline hands a dependent step the previous step's result as backfill: up to 50 values a column, as a literal `IN` list. Past 50 it withholds the list, and if the step needed it, the answer is flagged `backfill_incomplete`. With `AI_SQL_BACKFILL_HANDLES` on (off by default), a column with 51–1,000 values gets a result handle instead. The coder writes `order_no IN ({{r1.order_no}})`, and the pipeline expands it into every value before any check runs. One paired run compares the switch off (P0) and on (P1) on the five hard cases with large intermediate results, against criteria fixed before it started.
+In a cross-database plan, the pipeline hands a dependent step the previous step's result as backfill: up to 50 values a column, as a literal `IN` list. Past 50 it withholds the list, and if the step needed it, the answer is flagged `backfill_incomplete`. With `AI_SQL_BACKFILL_HANDLES` on (off by default when this ran), a column with 51–1,000 values gets a result handle instead. The coder writes `order_no IN ({{r1.order_no}})`, and the pipeline expands it into every value before any check runs. One paired run compares the switch off (P0) and on (P1) on the five hard cases with large intermediate results, against criteria fixed before it started.
 
 ## Result
 
@@ -134,6 +134,8 @@ With the switch on:
 ## Decision
 
 By the rule fixed with the criteria, PR-H2 switches the default on, and deployment is decided separately. This record changes nothing: the default, the deployment and the console stay as they were. PR-H2 also has to update the six test assertions noted under Criteria, which assume the switch is off.
+
+[#61](https://github.com/heyemlee/ai-helpdesk/pull/61) (PR-H2) switched the default on. Deployment is still decided separately.
 
 ## Read before citing
 

@@ -4,6 +4,7 @@ import { SqlApiError } from '@/api/sql/client'
 import { useSqlCatalog, useSqlIdentity, useSqlRun, useSqlRunEvents } from '@/api/sql/hooks'
 import { useT } from '@/i18n'
 import { setAskDraft } from '@/lib/sql/askDraft'
+import { backfillLine } from '@/lib/sql/backfill'
 import { sourceLabel } from '@/lib/sql/catalog'
 import { formatCount, formatDateTime, formatDuration } from '@/lib/sql/format'
 import { closedSet, stageLabel } from '@/lib/sql/labels'
@@ -179,7 +180,7 @@ function Timeline({ events, loading, error, live, onRetry }: {
 }
 
 function TimelineStep({ row, live, ending }: { row: TimelineRow; live: boolean; ending: LoopFinished | null }) {
-  const { t } = useT()
+  const { t, lang } = useT()
   // 工具循环的事件不在任何阶段里（工具调用的阶段先结束，才发 loop.tool）：自成一行，只画卡片
   if (!row.started && !row.finished && row.events.length > 0 && row.events.every(isLoopEvent)) {
     return (
@@ -188,6 +189,10 @@ function TimelineStep({ row, live, ending }: { row: TimelineRow; live: boolean; 
       </li>
     )
   }
+  // 这一步的回填说明：句柄展开了什么，或者结果为什么被标记；字面量档、没依赖的不写
+  const backfill = row.backfill ? backfillLine(row.backfill.attrs, t, lang) : null
+  // 只有一条回填记录、又没什么可写的（被扣住没执行的步骤）：不画一个空行
+  if (!row.started && !row.finished && !row.events.length && !backfill) return null
   const status = rowStatus(row, live)
   const duration = rowDuration(row)
   const fields = row.finished?.attrs.fields
@@ -195,6 +200,7 @@ function TimelineStep({ row, live, ending }: { row: TimelineRow; live: boolean; 
   const details = {
     ...(Object.keys(startedAttrs).length ? { started: startedAttrs } : {}),
     ...(fields && typeof fields === 'object' ? { result: fields } : {}),
+    ...(row.backfill ? { backfill: row.backfill.attrs } : {}),
   }
   const error = row.finished ? stringAttr(row.finished.attrs, 'error') : ''
   return (
@@ -206,6 +212,7 @@ function TimelineStep({ row, live, ending }: { row: TimelineRow; live: boolean; 
         {duration !== null && <span className="mono field-hint">{formatDuration(duration)}</span>}
         {status && <Chip tone={STEP_TONES[status] ?? 'neutral'}>{closedSet('sq.run.step', status, t)}</Chip>}
       </div>
+      {backfill && <p className={backfill.flagged ? 'sq-backfill flagged' : 'sq-backfill'}>{backfill.text}</p>}
       {error && <ServerText text={error} />}
       {row.events.map((event) => <TimelineEvent key={event.seq} event={event} ending={ending} />)}
       {Object.keys(details).length > 0 && (
