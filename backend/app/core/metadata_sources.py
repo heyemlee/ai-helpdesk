@@ -3,6 +3,8 @@
 None delegates an ordinary SELECT to its existing resolver. Compound queries
 return only positions supported by every leaf, including branches with no rows.
 """
+from functools import lru_cache
+
 import sqlglot
 from sqlglot import exp
 from sqlglot.optimizer.scope import build_scope
@@ -85,7 +87,17 @@ def union_column_sources(sql, dialect):
 
 
 def metadata_columns(sql):
-    """Optional meaning only; the existing source identity resolver is unchanged."""
+    """Optional meaning only; the existing source identity resolver is unchanged.
+
+    Evidence checks ask once per cell, and a handle-expanded IN list makes each
+    parse costly, so the immutable result is cached per SQL text. Anything other
+    than an exact str skips the cache and keeps the old behaviour.
+    """
+    return _metadata_columns(sql) if type(sql) is str else _metadata_columns.__wrapped__(sql)
+
+
+@lru_cache(maxsize=256)
+def _metadata_columns(sql):
     from app.core.sql_sources import source_columns
 
     sqlite = union_column_sources(sql, "sqlite")
