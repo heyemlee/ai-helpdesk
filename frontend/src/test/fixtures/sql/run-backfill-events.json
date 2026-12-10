@@ -1,0 +1,442 @@
+{
+  "run_id": "ea26060a2dab43ea8f17ecd19bc80fff",
+  "events": [
+    {
+      "run_id": "ea26060a2dab43ea8f17ecd19bc80fff",
+      "seq": 1,
+      "ts": "2026-12-10T04:44:01.735Z",
+      "type": "run.started",
+      "stage": "",
+      "step": null,
+      "attrs": {
+        "entry": "http_query",
+        "caller": "console",
+        "user_id": "console",
+        "session_id": "s-fixture-backfill",
+        "query_chars": 20
+      }
+    },
+    {
+      "run_id": "ea26060a2dab43ea8f17ecd19bc80fff",
+      "seq": 2,
+      "ts": "2026-12-10T04:44:01.735Z",
+      "type": "stage.started",
+      "stage": "memory_context",
+      "step": null,
+      "attrs": {
+        "user_id": "console",
+        "session_id": "s-fixture-backfill",
+        "enable_long_term": false
+      }
+    },
+    {
+      "run_id": "ea26060a2dab43ea8f17ecd19bc80fff",
+      "seq": 3,
+      "ts": "2026-12-10T04:44:01.737Z",
+      "type": "stage.finished",
+      "stage": "memory_context",
+      "step": null,
+      "attrs": {
+        "status": "ok",
+        "duration_ms": 2.25,
+        "fields": {
+          "user_id": "console",
+          "session_id": "s-fixture-backfill",
+          "enable_long_term": false,
+          "history_messages": 1,
+          "summary_pending": false,
+          "long_term_hits": 0
+        }
+      }
+    },
+    {
+      "run_id": "ea26060a2dab43ea8f17ecd19bc80fff",
+      "seq": 4,
+      "ts": "2026-12-10T04:44:01.738Z",
+      "type": "stage.started",
+      "stage": "routing",
+      "step": null,
+      "attrs": {}
+    },
+    {
+      "run_id": "ea26060a2dab43ea8f17ecd19bc80fff",
+      "seq": 5,
+      "ts": "2026-12-10T04:44:01.738Z",
+      "type": "stage.finished",
+      "stage": "routing",
+      "step": null,
+      "attrs": {
+        "status": "ok",
+        "duration_ms": 0.03,
+        "fields": {
+          "route": "database_query",
+          "confidence": 0.9,
+          "reason": "问题包含查询、统计、筛选或指标计算意图"
+        }
+      }
+    },
+    {
+      "run_id": "ea26060a2dab43ea8f17ecd19bc80fff",
+      "seq": 6,
+      "ts": "2026-12-10T04:44:01.738Z",
+      "type": "stage.started",
+      "stage": "normalization",
+      "step": null,
+      "attrs": {}
+    },
+    {
+      "run_id": "ea26060a2dab43ea8f17ecd19bc80fff",
+      "seq": 7,
+      "ts": "2026-12-10T04:44:01.738Z",
+      "type": "stage.finished",
+      "stage": "normalization",
+      "step": null,
+      "attrs": {
+        "status": "ok",
+        "duration_ms": 0.03,
+        "fields": {
+          "changed": false,
+          "original": "查询这些订单和付款组合对应的工单所在车间",
+          "normalized": "查询这些订单和付款组合对应的工单所在车间",
+          "references": [],
+          "date_ranges": []
+        }
+      }
+    },
+    {
+      "run_id": "ea26060a2dab43ea8f17ecd19bc80fff",
+      "seq": 8,
+      "ts": "2026-12-10T04:44:01.739Z",
+      "type": "stage.started",
+      "stage": "retrieval",
+      "step": null,
+      "attrs": {
+        "keywords": [
+          "订单",
+          "付款",
+          "车间",
+          "工单"
+        ],
+        "with_memory": true
+      }
+    },
+    {
+      "run_id": "ea26060a2dab43ea8f17ecd19bc80fff",
+      "seq": 9,
+      "ts": "2026-12-10T04:44:01.741Z",
+      "type": "stage.finished",
+      "stage": "retrieval",
+      "step": null,
+      "attrs": {
+        "status": "ok",
+        "duration_ms": 2.08,
+        "fields": {
+          "keywords": [
+            "订单",
+            "付款",
+            "车间",
+            "工单"
+          ],
+          "with_memory": true,
+          "databases": [
+            "mes_db",
+            "erp_db"
+          ],
+          "tables": {
+            "erp_db": [
+              "payment",
+              "sales_order",
+              "purchase_order",
+              "supplier"
+            ],
+            "mes_db": [
+              "work_order",
+              "quality_check",
+              "capacity_stat",
+              "labor_hour"
+            ]
+          },
+          "schema_context_chars": 5180
+        }
+      }
+    },
+    {
+      "run_id": "ea26060a2dab43ea8f17ecd19bc80fff",
+      "seq": 10,
+      "ts": "2026-12-10T04:44:01.742Z",
+      "type": "stage.started",
+      "stage": "sql_generation",
+      "step": 1,
+      "attrs": {
+        "database": "erp_db",
+        "dialect": "sqlite",
+        "with_backfill": false,
+        "certified_examples": false
+      }
+    },
+    {
+      "run_id": "ea26060a2dab43ea8f17ecd19bc80fff",
+      "seq": 11,
+      "ts": "2026-12-10T04:44:01.743Z",
+      "type": "stage.finished",
+      "stage": "sql_generation",
+      "step": 1,
+      "attrs": {
+        "status": "ok",
+        "duration_ms": 1.08,
+        "fields": {
+          "step": 1,
+          "database": "erp_db",
+          "dialect": "sqlite",
+          "with_backfill": false,
+          "certified_examples": false,
+          "sql": "SELECT o.job_no, CASE WHEN p.rowid = 1 THEN o.job_no ELSE o.job_no || '-' || p.rowid END AS job_key FROM sales_order o, payment p ORDER BY o.job_no, p.rowid;"
+        }
+      }
+    },
+    {
+      "run_id": "ea26060a2dab43ea8f17ecd19bc80fff",
+      "seq": 12,
+      "ts": "2026-12-10T04:44:01.744Z",
+      "type": "stage.started",
+      "stage": "execution",
+      "step": 1,
+      "attrs": {
+        "database": "erp_db"
+      }
+    },
+    {
+      "run_id": "ea26060a2dab43ea8f17ecd19bc80fff",
+      "seq": 13,
+      "ts": "2026-12-10T04:44:01.745Z",
+      "type": "tool.sql",
+      "stage": "execution",
+      "step": 1,
+      "attrs": {
+        "database": "erp_db",
+        "status": "ok",
+        "row_count": 80,
+        "truncated": false,
+        "duration_ms": 0.97,
+        "sql": "SELECT o.job_no, CASE WHEN p.rowid = 1 THEN o.job_no ELSE o.job_no || '-' || p.rowid END AS job_key FROM sales_order o, payment p ORDER BY o.job_no, p.rowid;",
+        "error": null
+      }
+    },
+    {
+      "run_id": "ea26060a2dab43ea8f17ecd19bc80fff",
+      "seq": 14,
+      "ts": "2026-12-10T04:44:01.746Z",
+      "type": "stage.finished",
+      "stage": "execution",
+      "step": 1,
+      "attrs": {
+        "status": "ok",
+        "duration_ms": 1.8,
+        "fields": {
+          "step": 1,
+          "database": "erp_db",
+          "success": true,
+          "row_count": 80,
+          "truncated": false,
+          "error": null
+        }
+      }
+    },
+    {
+      "run_id": "ea26060a2dab43ea8f17ecd19bc80fff",
+      "seq": 15,
+      "ts": "2026-12-10T04:44:01.748Z",
+      "type": "stage.started",
+      "stage": "validation",
+      "step": 1,
+      "attrs": {
+        "database": "erp_db"
+      }
+    },
+    {
+      "run_id": "ea26060a2dab43ea8f17ecd19bc80fff",
+      "seq": 16,
+      "ts": "2026-12-10T04:44:01.748Z",
+      "type": "stage.finished",
+      "stage": "validation",
+      "step": 1,
+      "attrs": {
+        "status": "ok",
+        "duration_ms": 0.65,
+        "fields": {
+          "step": 1,
+          "database": "erp_db",
+          "passed": true,
+          "findings": []
+        }
+      }
+    },
+    {
+      "run_id": "ea26060a2dab43ea8f17ecd19bc80fff",
+      "seq": 17,
+      "ts": "2026-12-10T04:44:01.750Z",
+      "type": "stage.started",
+      "stage": "sql_generation",
+      "step": 2,
+      "attrs": {
+        "database": "mes_db",
+        "dialect": "sqlite",
+        "with_backfill": true,
+        "certified_examples": false
+      }
+    },
+    {
+      "run_id": "ea26060a2dab43ea8f17ecd19bc80fff",
+      "seq": 18,
+      "ts": "2026-12-10T04:44:01.760Z",
+      "type": "stage.finished",
+      "stage": "sql_generation",
+      "step": 2,
+      "attrs": {
+        "status": "ok",
+        "duration_ms": 10.21,
+        "fields": {
+          "step": 2,
+          "database": "mes_db",
+          "dialect": "sqlite",
+          "with_backfill": true,
+          "certified_examples": false,
+          "sql": "SELECT job_no, workshop FROM work_order WHERE job_no IN ({{r1.job_key}}) ORDER BY job_no;"
+        }
+      }
+    },
+    {
+      "run_id": "ea26060a2dab43ea8f17ecd19bc80fff",
+      "seq": 19,
+      "ts": "2026-12-10T04:44:01.763Z",
+      "type": "stage.started",
+      "stage": "execution",
+      "step": 2,
+      "attrs": {
+        "database": "mes_db"
+      }
+    },
+    {
+      "run_id": "ea26060a2dab43ea8f17ecd19bc80fff",
+      "seq": 20,
+      "ts": "2026-12-10T04:44:01.767Z",
+      "type": "tool.sql",
+      "stage": "execution",
+      "step": 2,
+      "attrs": {
+        "database": "mes_db",
+        "status": "ok",
+        "row_count": 9,
+        "truncated": false,
+        "duration_ms": 2.22,
+        "sql": "SELECT job_no, workshop FROM work_order WHERE job_no IN ('J24001', 'J24001-2', 'J24001-3', 'J24001-4', 'J24001-5', 'J24001-6', 'J24001-7', 'J24001-8', 'J24001-9', 'J24001-10', 'J24002', 'J24002-2', 'J24002-3', 'J24002-4', 'J24002-5', 'J24002-6', 'J24002-7', 'J24002-8', 'J24002-9', 'J24002-10', 'J24003', 'J24003-2', 'J24003-3', 'J24003-4', 'J24003-5', 'J24003-6', 'J24003-7', 'J24003-8', 'J24003-9', 'J24003-10', 'J24004', 'J24004-2', 'J24004-3', 'J24004-4', 'J24004-5', 'J24004-6', 'J24004-7', 'J24004-8', 'J24004-9', 'J24004-10', 'J24005', 'J24005-2', 'J24005-3', 'J24005-4', 'J24005-5', 'J24005-6', 'J24005-7', 'J24005-8', 'J24005-9', 'J24005-10', 'J24006', 'J24006-2', 'J24006-3', 'J24006-4', 'J24006-5', 'J24006-6', 'J24006-7', 'J24006-8', 'J24006-9', 'J24006-10', 'J24007', 'J24007-2', 'J24007-3', 'J24007-4', 'J24007-5', 'J24007-6', 'J24007-7', 'J24007-8', 'J24007-9', 'J24007-10', 'J24008', 'J24008-2', 'J24008-3', 'J24008-4', 'J24008-5', 'J24008-6', 'J24008-7', 'J24008-8', 'J24008-9', 'J24008-10') ORDER BY job_no;",
+        "error": null
+      }
+    },
+    {
+      "run_id": "ea26060a2dab43ea8f17ecd19bc80fff",
+      "seq": 21,
+      "ts": "2026-12-10T04:44:01.767Z",
+      "type": "stage.finished",
+      "stage": "execution",
+      "step": 2,
+      "attrs": {
+        "status": "ok",
+        "duration_ms": 4.32,
+        "fields": {
+          "step": 2,
+          "database": "mes_db",
+          "success": true,
+          "row_count": 9,
+          "truncated": false,
+          "error": null
+        }
+      }
+    },
+    {
+      "run_id": "ea26060a2dab43ea8f17ecd19bc80fff",
+      "seq": 22,
+      "ts": "2026-12-10T04:44:01.772Z",
+      "type": "stage.started",
+      "stage": "validation",
+      "step": 2,
+      "attrs": {
+        "database": "mes_db"
+      }
+    },
+    {
+      "run_id": "ea26060a2dab43ea8f17ecd19bc80fff",
+      "seq": 23,
+      "ts": "2026-12-10T04:44:01.775Z",
+      "type": "stage.finished",
+      "stage": "validation",
+      "step": 2,
+      "attrs": {
+        "status": "ok",
+        "duration_ms": 2.81,
+        "fields": {
+          "step": 2,
+          "database": "mes_db",
+          "passed": true,
+          "findings": []
+        }
+      }
+    },
+    {
+      "run_id": "ea26060a2dab43ea8f17ecd19bc80fff",
+      "seq": 24,
+      "ts": "2026-12-10T04:44:01.775Z",
+      "type": "pipeline.backfill",
+      "stage": "",
+      "step": 2,
+      "attrs": {
+        "source_step": 1,
+        "path": "handle",
+        "reason": "",
+        "offered": {
+          "job_key": 80
+        },
+        "expanded": {
+          "r1.job_key": 80
+        },
+        "refused": {},
+        "dropped": {},
+        "handle_error": null,
+        "placeholder_before_repair": true,
+        "template": "SELECT job_no, workshop FROM work_order WHERE job_no IN ({{r1.job_key}}) ORDER BY job_no;",
+        "sql_bytes": 1025
+      }
+    },
+    {
+      "run_id": "ea26060a2dab43ea8f17ecd19bc80fff",
+      "seq": 25,
+      "ts": "2026-12-10T04:44:01.778Z",
+      "type": "run.finished",
+      "stage": "",
+      "step": null,
+      "attrs": {
+        "status": "completed",
+        "error": null,
+        "cancel_reason": null,
+        "usage": {
+          "calls": 0,
+          "prompt_tokens": 0,
+          "completion_tokens": 0,
+          "total_tokens": 0,
+          "by_component": {}
+        },
+        "route": "database_query",
+        "mode": "pipeline",
+        "backfill": "handle",
+        "degraded": false,
+        "degrade_reason": "",
+        "execution_status": "success",
+        "steps": 2,
+        "failed_steps": 0,
+        "repaired_steps": 0,
+        "has_risk": false
+      }
+    }
+  ],
+  "next_after": 25
+}

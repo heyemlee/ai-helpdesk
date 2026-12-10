@@ -51,6 +51,9 @@
 .sq-timeline-head .spacer { flex: 1; }
 .sq-event { display: grid; gap: 6px; padding-left: 12px; border-left: 2px solid var(--color-border-subtle); }
 .sq-event-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 12px; color: var(--color-text-secondary); }
+/* 一步的回填说明：一行字，结果被标记时用提醒色 */
+.sq-backfill { margin: 0; font-size: 12.5px; line-height: 1.6; color: var(--color-text-secondary); overflow-wrap: anywhere; }
+.sq-backfill.flagged { color: var(--color-text-caution); }
 
 /* 工具循环：每次工具调用一张卡片，循环结束一行总结 */
 .sq-loop-row { gap: 6px; }

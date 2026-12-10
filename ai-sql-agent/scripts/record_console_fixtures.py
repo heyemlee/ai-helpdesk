@@ -16,6 +16,9 @@
   和 benchmark/golden_loop.py 的金标轨迹回放是同一个东西。服务端默认仍是 pipeline；控制台的 Key 到
   录这一问时才加进按请求切模式的名单（AI_SQL_AGENT_MODE_CALLERS=console），前面录的 whoami、catalog
   是默认部署的样子（identity.can_choose_mode 为 false），history.json 里也没有这一问。
+- 句柄回填那一问（run-backfill*.json）也不调模型：流水线的规划和 SQL 生成按脚本出（同
+  tests/test_backfill_handles.py 的 HandlePipelineTest），展开、检查、执行和回填记录都照真的走。
+  history.json 里同样没有这一问。
 
     PYTHONPATH=src:. .venv/bin/python scripts/record_console_fixtures.py   # 在 ai-sql-agent/ 下
 
@@ -24,6 +27,7 @@
 """
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import shutil
@@ -50,6 +54,21 @@ LOOP_SCRIPT = [
                   "purpose": "这些项目已到货的采购金额", "final": True})],
     [("run_sql", {"database": "erp_db", "sql": _RECEIVED.format(status="received"),
                   "purpose": "这些项目已到货的采购金额（状态按库里的取值写）", "final": True})],
+]
+
+# 流水线跨库两步：第 1 步交出 80 个 job_key（订单和付款记录的组合，8 个真的工程号加 72 个查不到的变体），
+# 超过 50 个、不写字面量；句柄回填默认开着，第 2 步拿到 `job_key IN ({{r1.job_key}})` 并照着写。
+# 运行页据第 2 步的 pipeline.backfill 事件写「回填：句柄展开 80 个 job_key（来自第 1 步）」
+BACKFILL_QUESTION = "查询这些订单和付款组合对应的工单所在车间"
+BACKFILL_PLAN = [
+    ("erp_db", "sales_order.job_no，payment.payment_id", "列出订单和付款记录的组合，输出job_no", "sales_order.job_no"),
+    ("mes_db", "work_order.job_no，work_order.workshop",
+     "先读取上一步结果中的job_no列表；再筛选这些job_no的工单；最后输出workshop", "work_order.workshop"),
+]
+BACKFILL_SQL = [
+    "SELECT o.job_no, CASE WHEN p.rowid = 1 THEN o.job_no ELSE o.job_no || '-' || p.rowid END AS job_key "
+    "FROM sales_order o, payment p ORDER BY o.job_no, p.rowid;",
+    "SELECT job_no, workshop FROM work_order WHERE job_no IN ({{r1.job_key}}) ORDER BY job_no;",
 ]
 
 
@@ -143,6 +162,34 @@ def _script_the_loop(app):
     return transport
 
 
+def _script_the_pipeline(stack) -> list:
+    """流水线的规划和 SQL 生成按脚本出：不调模型，句柄展开、单库守卫、执行、回填记录都照真的走。"""
+    from unittest import mock
+
+    from ai_sql_agent.generation.coder_client import CoderModelClient
+    from ai_sql_agent.pipeline import Text2SQLPipeline
+    from ai_sql_agent.planning.objects import CotPlanningResult, CotPlanningStep
+
+    replies = list(BACKFILL_SQL)
+
+    def fixed_plan(pipeline_self, prepared):
+        steps = [
+            CotPlanningStep(step_no=index, database=database, processing_objects=objects,
+                            operation_instruction=instruction, output_target=target, expected_cardinality="")
+            for index, (database, objects, instruction, target) in enumerate(BACKFILL_PLAN, start=1)
+        ]
+        return CotPlanningResult(user_query=BACKFILL_QUESTION, prompt="", raw_output="", steps=steps)
+
+    def generate_sql(client_self, prompt):
+        if not replies:
+            raise SystemExit("句柄回填那一问多要了一条 SQL：脚本对不上流水线了，不录")
+        return replies.pop(0)
+
+    stack.enter_context(mock.patch.object(Text2SQLPipeline, "_plan", fixed_plan))
+    stack.enter_context(mock.patch.object(CoderModelClient, "generate_sql", generate_sql))
+    return replies
+
+
 def main() -> None:
     tmp = Path(tempfile.mkdtemp(prefix="sql-console-fixtures-"))
     try:
@@ -189,6 +236,22 @@ def main() -> None:
             _save("schema-status.json", _ok(client.get("/admin/schema/status", headers=auth)).json())
             _save("unauthorized.json", client.get("/history").json())
             _save("run-not-found.json", client.get("/runs/0000000000000000", headers=auth).json())
+
+            # 句柄回填（默认开着）：流水线跨库两步，第 2 步展开第 1 步的 80 个 job_key
+            with contextlib.ExitStack() as stack:
+                left = _script_the_pipeline(stack)
+                backfilled = _ok(client.post("/query", headers=auth, json={
+                    "query": BACKFILL_QUESTION, "user_id": "console", "session_id": "s-fixture-backfill"}))
+            if left:
+                raise SystemExit(f"句柄回填那一问还剩 {len(left)} 条 SQL 没用上：脚本对不上流水线了，不录")
+            backfill_run = backfilled.headers.get("X-Run-Id", "")
+            backfill_events = _ok(client.get(f"/runs/{backfill_run}/events", headers=auth)).json()
+            paths = [event["attrs"].get("path") for event in backfill_events["events"]
+                     if event["type"] == "pipeline.backfill"]
+            if paths != ["handle"]:
+                raise SystemExit(f"句柄回填那一问的回填路径是 {paths}，不是一次 handle：不录")
+            _save("run-backfill.json", _ok(client.get(f"/runs/{backfill_run}", headers=auth)).json())
+            _save("run-backfill-events.json", backfill_events)
 
             # 循环模式（试用）：控制台的 Key 这时才进按请求切模式的名单（上面录的都是默认部署的样子），
             # 按请求切到 loop。实际跑的模式在运行记录的 outcome.mode 里，/query 的响应体不变
