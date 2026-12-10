@@ -399,13 +399,37 @@ jobs:
 
   images:
     name: Docker images
-    if: github.event_name != 'workflow_dispatch' || inputs.release_run_id == ''
+    # 这是必需检查，而分支保护把**跳过**的必需检查当成通过。原来的 if 隐含 success()，
+    # 上游有一个 job 没成功（哪怕是不在必需检查里的浏览器检查），这个 job 就被跳过：
+    # PR 照样能合，镜像却一次都没构建过。
+    # 所以用 !cancelled() 换掉隐含的 success()：上游失败、跳过时它也跑起来，由第一步判定、以失败结束。
+    # 不用 always()：那样整轮 CI 被取消时，正在构建的这个 job 不会跟着停。
+    if: ${{ !cancelled() && (github.event_name != 'workflow_dispatch' || inputs.release_run_id == '') }}
     needs: [backend, frontend, attachments-browser, contract, sql-agent, acceptance-tools]
     runs-on: ubuntu-latest
     permissions:
       contents: read
       packages: write
     steps:
+      # 必须是第一步。它失败后，后面的步骤都不跑：没写 if 的步骤默认要求前面全部成功，
+      # 两个 always() 收尾步骤另外要求它成功
+      - name: Require every upstream job to have succeeded
+        id: upstream
+        env:
+          NEEDS_JSON: ${{ toJSON(needs) }}
+        run: |
+          python3 - <<'PY'
+          import json, os
+          results = {job: need["result"] for job, need in json.loads(os.environ["NEEDS_JSON"]).items()}
+          for job, result in sorted(results.items()):
+              print(f"{job}: {result}")
+          failed = [job for job, result in sorted(results.items()) if result != "success"]
+          for job in failed:
+              print(f"::error title=Upstream job did not succeed::{job} finished as {results[job]}, "
+                    "so Docker images fails instead of being skipped. Re-run the failed jobs.")
+          raise SystemExit(1 if failed else 0)
+          PY
+
       - uses: actions/checkout@v4
         with:
           # build_release verifies the accepted authentication-boundary ancestor.
@@ -467,7 +491,7 @@ jobs:
         run: sudo env "PATH=$PATH" python scripts/operations/drill.py --manifest /tmp/release.json --report /tmp/recovery-s3.json --s3
 
       - name: Hand only sanitized reports back to the runner
-        if: always()
+        if: ${{ always() && steps.upstream.outcome == 'success' }}
         run: |
           for report in /tmp/recovery-local.json /tmp/recovery-s3.json; do
             if [ -f "$report" ]; then
@@ -486,7 +510,7 @@ jobs:
           PY
 
       - name: Preserve release and recovery evidence
-        if: always()
+        if: ${{ always() && steps.upstream.outcome == 'success' }}
         uses: actions/upload-artifact@v4
         with:
           name: immutable-release-evidence
