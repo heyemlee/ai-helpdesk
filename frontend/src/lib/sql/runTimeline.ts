@@ -7,8 +7,14 @@
  *
  * 只认事件自己说的：stage 和 step 都来自事件本身，不按顺序猜归属。对不上任何一行的事件
  * （服务端以后加了新类型、日志被截断）单独成行，不丢。
+ *
+ * 一个例外是回填记录（pipeline.backfill）：服务端在这一步的阶段都结束之后才发，事件上没有阶段，
+ * 只有步骤号。按它自己的步骤号挂到这一步的执行那一行（没有执行行就挂这一步的最后一行），
+ * 页面在那一行写一句回填说明；这一步一行都没有时照旧单独成行。
  */
 import type { RunEvent } from '@/api/sql/types'
+
+export const BACKFILL_EVENT = 'pipeline.backfill'
 
 export interface TimelineRow {
   /** React 的 key：阶段 + 步骤 + 第几次出现 */
@@ -19,6 +25,8 @@ export interface TimelineRow {
   finished: RunEvent | null
   /** 这一行里的 model.call、tool.sql 和别的事件，按 seq */
   events: RunEvent[]
+  /** 这一步的回填记录（pipeline.backfill），挂在执行那一行上；别的行、没有回填的步骤为 null */
+  backfill: RunEvent | null
 }
 
 export interface RunTimeline {
@@ -44,7 +52,7 @@ export function buildTimeline(events: RunEvent[]): RunTimeline {
     const n = (counts.get(slot) ?? 0) + 1
     counts.set(slot, n)
     const row: TimelineRow = { key: `${slot}#${n}`, stage: event.stage, step: event.step ?? null,
-      started: null, finished: null, events: [] }
+      started: null, finished: null, events: [], backfill: null }
     rows.push(row)
     return row
   }
@@ -53,6 +61,13 @@ export function buildTimeline(events: RunEvent[]): RunTimeline {
     if (event.type === 'run.started') { started = event; continue }
     if (event.type === 'run.finished') { finished = event; continue }
     if (event.type === 'run.cancel_requested') { cancelRequested = event; continue }
+    if (event.type === BACKFILL_EVENT && typeof event.step === 'number') {
+      // 同一步还没挂过回填的行：一次 run 里流水线跑了两遍时，第二遍的记录挂到第二遍的行上
+      const sameStep = rows.filter((row) => row.step === event.step && !row.backfill)
+      const target = sameStep.find((row) => row.stage === 'execution') ?? sameStep[sameStep.length - 1] ?? newRow(event)
+      target.backfill = event
+      continue
+    }
     if (event.type === 'stage.started') {
       const row = newRow(event)
       row.started = event

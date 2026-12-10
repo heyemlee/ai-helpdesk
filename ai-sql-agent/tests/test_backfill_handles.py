@@ -1,7 +1,7 @@
 """
 流水线的跨步回填接上结果句柄（设计稿 pipeline-large-intermediate.md §5–§7，PR-H1）。
 
-开关 `AI_SQL_BACKFILL_HANDLES`（默认关）开着时，上一步某列取值 51–1000 个，回填不再写「取值太多」，
+开关 `AI_SQL_BACKFILL_HANDLES`（PR-H1 默认关，PR-H2 起默认开）开着时，上一步某列取值 51–1000 个，回填不再写「取值太多」，
 改给一行句柄引用 `列 IN ({{rk.列}})`；下一步写的引用执行前展开，展开后的 SQL 再过单库守卫、权限预判、
 自比较和执行器。展开失败当成一次执行失败进修复，修复看模板、每个候选重新展开。
 
@@ -762,7 +762,8 @@ class HandlePipelineTest(_OfflinePipeline, unittest.TestCase):
                          "这一步的结果可能不全或不准，不能当成完整的答案。")
         self.assertEqual(second.backfill, {
             "source_step": 1, "path": "flagged", "reason": "too_many_values", "offered": {},
-            "expanded": {}, "refused": {"job_key": "too_many_values"}, "handle_error": None,
+            "expanded": {}, "refused": {"job_key": "too_many_values"}, "dropped": {"job_key": 80},
+            "handle_error": None,
             "placeholder_before_repair": False, "template": "",
             "sql_bytes": len(second.final_sql.encode("utf-8")),
         })
@@ -778,6 +779,33 @@ class HandlePipelineTest(_OfflinePipeline, unittest.TestCase):
             prompts_by_switch[handles] = prompts
             self.assertEqual(result.step_logs[1].backfill["path"], "literal")
         self.assertEqual(prompts_by_switch[False], prompts_by_switch[True])
+
+    def test_held_step_record_never_claims_a_handle_or_a_flag(self):
+        """
+        PR-H1 审查记下、PR-H2 核实的那处：被扣住的步骤（依赖的步骤没交出取值，不生成、不执行）也记一份回填
+        记录，算的是紧挨着的上一步的回填。第 3 步依赖第 1 步（0 行，被扣住），又因为「这些」按宽口径也依赖
+        第 2 步：记录写成来自第 2 步、路径 literal，其实它什么也没用上。
+
+        控制台运行页只给 handle 和 flagged 写回填说明，literal、none 不写，所以这一步在页面上不会显示错；
+        run.finished 和指标照旧把它算成 literal（审查时已知）。这里钉住控制台靠的那一条：被扣住的步骤不展开、
+        不判标记，记录只会是 literal 或 none。
+        """
+        nothing = ("erp_db", "sales_order.job_no", "列出订单的job_no", "sales_order.job_no")
+        held = ("mes_db", "work_order.job_no，work_order.workshop",
+                "按步骤1输出的job_no筛选这些工单，输出workshop", "work_order.workshop")
+        _, result, events = self.run_pipeline(
+            [nothing, self.FIRST, held], ["SELECT job_no FROM sales_order WHERE 1 = 0;", self.EIGHTY_KEYS])
+        first, second, third = result.step_logs
+        self.assertEqual(first.execution_result["row_count"], 0)
+        self.assertEqual(second.execution_result["row_count"], 80)
+        self.assertTrue(third.execution_result["held_reason"].startswith("第 1 步查到 0 行"))
+        self.assertEqual(third.sql, "")
+        record = third.backfill
+        self.assertEqual((record["source_step"], record["path"], record["reason"]), (2, "literal", ""))
+        self.assertEqual((record["offered"], record["expanded"], record["sql_bytes"]), ({"job_key": 80}, {}, 0))
+        held_events = [attrs for step, attrs in self.backfill_events(events) if step == 3]
+        self.assertEqual(held_events, [record])
+        self.assertNotIn(record["path"], ("handle", "flagged"))
 
     def test_metrics_count_dependent_steps_by_path_and_expanded_values(self):
         series = (
@@ -855,21 +883,31 @@ class CertifiedExamplesTest(unittest.TestCase):
 
 class SettingsTest(unittest.TestCase):
     def test_defaults_and_environment(self):
+        """默认开（PR-H2）；`AI_SQL_BACKFILL_HANDLES=false` 关掉；明写的配置压过环境变量，两个方向都是。"""
         reload_settings()
         settings = get_settings()
-        self.assertIs(settings.backfill_handles, False)
+        self.assertIs(settings.backfill_handles, True)
         self.assertEqual(settings.handle_max_bytes, 65536)
         self.assertIsNone(PipelineConfig().backfill_handles)
-        with mock.patch.dict(os.environ, {"AI_SQL_BACKFILL_HANDLES": "true", "AI_SQL_HANDLE_MAX_BYTES": "4096"}):
+        pipeline = Text2SQLPipeline.__new__(Text2SQLPipeline)
+        pipeline.config = PipelineConfig()
+        self.assertTrue(pipeline._backfill_handles_enabled(), "没明写就照设置：默认开")
+        with mock.patch.dict(os.environ, {"AI_SQL_BACKFILL_HANDLES": "false", "AI_SQL_HANDLE_MAX_BYTES": "4096"}):
             reload_settings()
             try:
-                self.assertIs(get_settings().backfill_handles, True)
+                self.assertIs(get_settings().backfill_handles, False)
                 self.assertEqual(get_settings().handle_max_bytes, 4096)
-                pipeline = Text2SQLPipeline.__new__(Text2SQLPipeline)
+                pipeline.config = PipelineConfig(backfill_handles=True)
+                self.assertTrue(pipeline._backfill_handles_enabled(), "明写的配置压过环境变量")
+                pipeline.config = PipelineConfig()
+                self.assertFalse(pipeline._backfill_handles_enabled())
+            finally:
+                reload_settings()
+        with mock.patch.dict(os.environ, {"AI_SQL_BACKFILL_HANDLES": "true"}):
+            reload_settings()
+            try:
                 pipeline.config = PipelineConfig(backfill_handles=False)
                 self.assertFalse(pipeline._backfill_handles_enabled(), "明写的配置压过环境变量")
-                pipeline.config = PipelineConfig()
-                self.assertTrue(pipeline._backfill_handles_enabled())
             finally:
                 reload_settings()
         with mock.patch.dict(os.environ, {"AI_SQL_HANDLE_MAX_BYTES": "100"}), self.assertRaises(Exception):

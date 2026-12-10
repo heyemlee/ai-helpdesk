@@ -46,7 +46,12 @@ BACKFILL_SETTINGS = ("literal", "handle")
 """
 
 DEFAULT_BACKFILL = "literal"
-"""流水线不指定 `--backfill` 时的做法：和开关的默认（关）一致。"""
+"""
+流水线不指定 `--backfill` 时的做法：literal，即开关关着。PR-H2 把部署的默认（`AI_SQL_BACKFILL_HANDLES`）
+改成了开，评测的默认没跟着改：以前的 A/B 运行脚本（baseline/2026-12-04、2026-12-07）都没写 --backfill，
+复现时还得是当时的做法；门禁、客户问法和留出集够不着句柄那一档，开、关走的是同一条路
+（`benchmark/backfill_audit.py`）。要量部署默认的样子，写 `--backfill handle`。
+"""
 
 PATH_NONE = "none"
 PATH_LITERAL = "literal"

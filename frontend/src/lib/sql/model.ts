@@ -228,8 +228,10 @@ export function splitSteps(result: QueryResult, question = ''): { answers: Resul
   return { answers, intermediate }
 }
 
-// 服务端每列最多回填这么多个取值（pipeline/text2sql_pipeline.py 的 _MAX_BACKFILL_LITERALS）
-const MAX_CARRIED_VALUES = 50
+// 一列最多有这么多个取值能整列带进下一步的 SQL：句柄回填的上限（pipeline/result_handles.py 的
+// HANDLE_MAX_VALUES）。字面量只写到 50 个（_MAX_BACKFILL_LITERALS），句柄回填默认开着时 51–1000 个取值的
+// 列也整列展开进下一步的 SQL；只数到 50，108 个取值的交接会被说成 50 个
+const MAX_CARRIED_VALUES = 1000
 const WORD_CHAR = /[\w.'"]/
 
 /** 一个值照服务端的写法变成 SQL 字面量：数字不加引号，其余加单引号并转义。 */

@@ -1227,7 +1227,8 @@ class Text2SQLPipeline:
         - `placeholder_before_repair`：交给执行的第一条 SQL（修复之前）里有没有 `{{`，算首次照抄率用。
 
         `refused` 记每个没拿到全部取值的溢出列为什么：试过句柄的记句柄给的原因，开关关着时是
-        too_many_values（超过 50 个，不给字面量）。
+        too_many_values（超过 50 个，不给字面量）；`dropped` 记这些列各有几个取值（去重后），控制台运行页
+        据此写「order_no 有 1,240 个取值，超过上限」。
         """
         if backfill is None or not backfill.step:
             return None
@@ -1252,6 +1253,7 @@ class Text2SQLPipeline:
             "offered": dict(backfill.offered),
             "expanded": expanded,
             "refused": {column: refused.get(column, "too_many_values") for column, _ in backfill.dropped},
+            "dropped": dict(backfill.dropped),
             "handle_error": handle_error,
             "placeholder_before_repair": bool(placeholder_before_repair),
             "template": template,

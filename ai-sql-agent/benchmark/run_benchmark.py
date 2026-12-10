@@ -285,10 +285,10 @@ def main() -> int:
         default=None,
         help=(
             "流水线跨库时上一步结果怎么回填给下一步，记进报告，报告里逐步、逐题记走了哪条路"
-            "（none / literal / handle / flagged）。literal（默认）是今天的做法：每列不超过 50 个取值时给字面量，"
-            "超过就不给、用到了就标记 backfill_incomplete。handle 只在这一次运行里打开句柄回填"
-            "（同 AI_SQL_BACKFILL_HANDLES=true）：51–1000 个取值的列给句柄引用，执行前展开。"
-            "两种都不看环境变量。只对流水线有用，--mode loop 不能给。"
+            "（none / literal / handle / flagged）。literal（默认）是开关关着的做法：每列不超过 50 个取值时给字面量，"
+            "超过就不给、用到了就标记 backfill_incomplete。handle 是开着句柄回填（同 AI_SQL_BACKFILL_HANDLES=true，"
+            "部署的默认）：51–1000 个取值的列给句柄引用，执行前展开。两种都只管这一次运行、不看环境变量；"
+            "评测的默认没跟着部署改，要量部署的样子写 --backfill handle。只对流水线有用，--mode loop 不能给。"
         ),
     )
     parser.add_argument(
