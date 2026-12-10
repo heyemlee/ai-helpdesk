@@ -11,6 +11,7 @@ import json
 import math
 import re
 from datetime import date
+from functools import lru_cache
 from pathlib import Path
 
 import sqlglot
@@ -261,12 +262,18 @@ def _target_value_matches(value, target):
     return value == target["value"]
 
 
+@lru_cache(maxsize=256)
+def _table_count(sql):
+    """Coverage asks once per matched cell; parse each SQL text once."""
+    return len(list(sqlglot.parse_one(sql).find_all(exp.Table)))
+
+
 def _target_matches(cell, target, data, all_cells):
     step = data["steps"][cell["step_index"]]
     physical = dict(source_columns(step["final_sql"]))
     # Source-column metadata alone cannot prove which side of a join owns the
     # target row, including a self-join. Leave such targets unproved here.
-    if len(list(sqlglot.parse_one(step["final_sql"]).find_all(exp.Table))) != 1:
+    if _table_count(step["final_sql"]) != 1:
         return None
     column = (
         "order_no" if target["kind"] == "order_id" else "material_name" if target["kind"] == "material_name" else None
