@@ -251,6 +251,8 @@ export type RunEventType =
   | 'stage.started' | 'stage.finished' | 'model.call' | 'tool.sql'
   /** 工具循环：每次工具调用一条、循环结束一条（字段见 lib/sql/loopEvents.ts） */
   | 'loop.tool' | 'loop.finished'
+  /** 流水线：拿到上一步回填的步骤各一条，回填走了哪条路（字段见 lib/sql/backfill.ts） */
+  | 'pipeline.backfill'
 
 export interface RunEvent {
   run_id: string

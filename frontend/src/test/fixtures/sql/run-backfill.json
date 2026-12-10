@@ -1,0 +1,36 @@
+{
+  "run_id": "ea26060a2dab43ea8f17ecd19bc80fff",
+  "trace_id": "820d4b16cb4946d4",
+  "entry": "http_query",
+  "caller": "console",
+  "user_id": "console",
+  "session_id": "s-fixture-backfill",
+  "query": "查询这些订单和付款组合对应的工单所在车间",
+  "status": "completed",
+  "cancel_reason": null,
+  "error": null,
+  "created_at": "2026-12-10T04:44:01.734Z",
+  "updated_at": "2026-12-10T04:44:01.779Z",
+  "finished_at": "2026-12-10T04:44:01.779Z",
+  "last_seq": 25,
+  "usage": {
+    "calls": 0,
+    "prompt_tokens": 0,
+    "completion_tokens": 0,
+    "total_tokens": 0,
+    "by_component": {}
+  },
+  "outcome": {
+    "route": "database_query",
+    "mode": "pipeline",
+    "backfill": "handle",
+    "degraded": false,
+    "degrade_reason": "",
+    "execution_status": "success",
+    "steps": 2,
+    "failed_steps": 0,
+    "repaired_steps": 0,
+    "has_risk": false
+  },
+  "persisted": true
+}
