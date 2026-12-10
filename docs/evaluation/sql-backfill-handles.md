@@ -135,6 +135,8 @@ With the switch on:
 
 By the rule fixed with the criteria, PR-H2 switches the default on, and deployment is decided separately. This record changes nothing: the default, the deployment and the console stay as they were. PR-H2 also has to update the six test assertions noted under Criteria, which assume the switch is off.
 
+[#61](https://github.com/heyemlee/ai-helpdesk/pull/61) (PR-H2) switched the default on. Deployment is still decided separately.
+
 ## Read before citing
 
 - **One model, one relay, one evening.** `gpt-6.2-sol`, through the relay of the loop A/B. The result does not carry over to another model.
