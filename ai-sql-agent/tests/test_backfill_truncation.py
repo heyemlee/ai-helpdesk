@@ -12,6 +12,11 @@
 （最终 SQL 里只有给全了列表的那几列的取值），才不记；否则校验结论里多一条 `backfill_incomplete`，
 A2A 结果的 has_risk 跟着为真。只按取值认，列名不算。只是 JSON 没列全、IN 列表都给全了的也不记
 ——客服看到 has_risk 就整份不用这个结果。
+
+PR-H2 起开关 `AI_SQL_BACKFILL_HANDLES` 默认开：51–1000 个取值的列不再写「取值太多」，改给句柄引用
+（test_backfill_handles）。整条流水线的这组场景跑两遍：`IncompleteBackfillRiskTest` 按默认（开），
+`IncompleteBackfillRiskSwitchedOffTest` 明写把开关关掉——以前的做法（≤50 个取值写字面量、超过就不给、
+用到了就标记）照样有人测。回填文本的单测（`BackfillTextTest`）不给句柄表，测的就是关着时的文本。
 """
 import datetime
 import json
@@ -19,6 +24,7 @@ import os
 import tempfile
 import unittest
 from decimal import Decimal
+from typing import Optional
 from unittest import mock
 
 from ai_sql_agent.core import reload_settings
@@ -299,7 +305,33 @@ class IncompleteBackfillRiskTest(_OfflinePipeline, unittest.TestCase):
     """
     第 1 步在 erp_db 查出一批工程号，第 2 步在 mes_db 按这些工程号找工单。规划和 SQL 由测试
     给定，执行走真的演示库。预期量级留空，让别的校验不出发现：has_risk 只看这一条。
+
+    按部署默认跑（`HANDLES` 是 None：照 `AI_SQL_BACKFILL_HANDLES`，PR-H2 起默认开）：80 个取值的列
+    给句柄引用。和开关有关的只有几处——超过 50 个取值的那一列在回填里怎么写（`assert_overflow_line`）、
+    标记的说明（`REF_DETAIL`、`NO_VALUE_DETAIL`）和原因码（`COPY_REASON`）；子类把开关关掉，换成
+    关着时的预期，其余断言两边一样。
     """
+
+    HANDLES: Optional[bool] = None
+    """这一组跑的流水线开不开句柄回填；None 照设置。"""
+
+    # 照着 JSON 抄了 ref 的取值：给了句柄引用、这一步没用它
+    REF_DETAIL = (
+        "这一步要用第 1 步的结果，但没有用上给它的完整取值：第 1 步的 ref 有 80 个取值，给了占位符，"
+        "这一步没有用它。这一步的结果可能不全或不准，不能当成完整的答案。"
+    )
+    NO_VALUE_DETAIL = (
+        "这一步要用第 1 步的结果，但没有用上给它的完整取值：第 1 步的 ref 有 80 个取值，给了占位符，"
+        "这一步没有用它；这一步的 SQL 里没有回填的任何取值，可能没按它筛选。"
+        "这一步的结果可能不全或不准，不能当成完整的答案。"
+    )
+    COPY_REASON = "not_used"
+
+    def assert_overflow_line(self, prompt: str, column: str, count: int) -> None:
+        """超过 50 个取值的那一列：给一行句柄引用和取值个数，不写「取值太多」。"""
+        self.assertIn(f"  {column} IN ({{{{r1.{column}}}}})", prompt)
+        self.assertIn(f"（{column}：{count} 个）", prompt)
+        self.assertNotIn(f"  {column}：去重后 {count} 个取值", prompt)
 
     FIRST = ("erp_db", "sales_order.job_no，sales_order.order_no，payment.payment_id",
              "列出订单和付款记录的组合，输出job_no", "sales_order.job_no")
@@ -354,11 +386,6 @@ class IncompleteBackfillRiskTest(_OfflinePipeline, unittest.TestCase):
         "SELECT job_no, workshop FROM work_order WHERE job_no IN ('J24001', 'J24002') "
         "OR work_order_id IN ('SO-2024-001/PAY-0001', 'SO-2024-001/PAY-0002');"
     )
-    REF_DETAIL = (
-        "这一步要用第 1 步的结果，但交给它的不完整：用到的 ref 取值超过 50 个，没有给字面量。"
-        "这一步的结果可能不全或不准，不能当成完整的答案。"
-    )
-
     def _run(self, plan, replies, config=None):
         prompts = []
         replies = iter(replies)
@@ -376,9 +403,13 @@ class IncompleteBackfillRiskTest(_OfflinePipeline, unittest.TestCase):
             ]
             return CotPlanningResult(user_query="q", prompt="", raw_output="", steps=steps)
 
+        config = config if config is not None else PipelineConfig()
+        if self.HANDLES is not None:
+            config.backfill_handles = self.HANDLES
         with mock.patch.object(Text2SQLPipeline, "_plan", fixed_plan), \
              mock.patch.object(CoderModelClient, "generate_sql", generate_sql):
             result = Text2SQLPipeline(config).run("这些订单的工单都在哪个车间")
+        self.assertIs(result_handles_enabled(config), self.HANDLES is not False)
         return prompts, result
 
     @staticmethod
@@ -413,11 +444,10 @@ class IncompleteBackfillRiskTest(_OfflinePipeline, unittest.TestCase):
         self.assertEqual(first.execution_result["row_count"], 80)
         self.assertTrue(second.execution_result["success"])
 
-        # 回填照实写：真实行数、只列了前 50 行、ref 不给 IN 列表、工程号按全部 80 行给全
+        # 回填照实写：真实行数、只列了前 50 行、ref 不给字面量 IN 列表、工程号按全部 80 行给全
         backfill = prompts[1]
         self.assertIn("共 80 行，字段：job_no, ref\n下面只列出了前 50 行。", backfill)
-        self.assertNotIn("ref IN (", backfill)
-        self.assertIn("  ref：去重后 80 个取值", backfill)
+        self.assert_overflow_line(backfill, "ref", 80)
         self.assertIn(
             "job_no IN ('J24001', 'J24002', 'J24003', 'J24004', 'J24005', 'J24006', 'J24007', 'J24008')",
             backfill,
@@ -442,6 +472,7 @@ class IncompleteBackfillRiskTest(_OfflinePipeline, unittest.TestCase):
         self.assertEqual(finding["anomaly"], "backfill_incomplete")
         self.assertEqual(finding["severity"], "warn")
         self.assertEqual(finding["detail"], self.REF_DETAIL)
+        self.assertEqual((second.backfill["path"], second.backfill["reason"]), ("flagged", self.COPY_REASON))
         summary = self._summary(result)
         self.assertTrue(summary.has_risk)
         self.assertEqual(summary.step_logs[1].risk_findings, [finding])
@@ -457,7 +488,7 @@ class IncompleteBackfillRiskTest(_OfflinePipeline, unittest.TestCase):
         prompts, result = self._run([self.FIRST, self.CARRIES_SAME_NAME], [self.DATED_ROWS, self.ALL_EIGHT])
         first, second = result.step_logs
         self.assertEqual(first.execution_result["row_count"], 80)
-        self.assertIn("  schedule_date：去重后 80 个取值", prompts[1])
+        self.assert_overflow_line(prompts[1], "schedule_date", 80)
         self.assertTrue(second.execution_result["success"])
 
         self.assertEqual([self._anomalies(log) for log in result.step_logs], [[], []])
@@ -485,11 +516,7 @@ class IncompleteBackfillRiskTest(_OfflinePipeline, unittest.TestCase):
         second = result.step_logs[1]
         self.assertTrue(second.execution_result["success"])
         self.assertEqual(self._anomalies(second), [AnomalyType.BACKFILL_INCOMPLETE.value])
-        self.assertEqual(
-            second.validation["findings"][0]["detail"],
-            "这一步要用第 1 步的结果，但交给它的不完整：ref 取值超过 50 个，没有给字面量；"
-            "这一步的 SQL 里没有回填的任何取值，可能没按它筛选。这一步的结果可能不全或不准，不能当成完整的答案。",
-        )
+        self.assertEqual(second.validation["findings"][0]["detail"], self.NO_VALUE_DETAIL)
         summary = self._summary(result)
         self.assertTrue(summary.has_risk)
         self.assertTrue(summary.data_part()["has_risk"])
@@ -632,7 +659,7 @@ class IncompleteBackfillRiskTest(_OfflinePipeline, unittest.TestCase):
                 "WHERE job_no IN ('J24001', 'J24002') AND plan_qty > 5 LIMIT 10;",
             ],
         )
-        self.assertIn("  seq：去重后 80 个取值", prompts[1])
+        self.assert_overflow_line(prompts[1], "seq", 80)
         # 5 和 10 真在回填里：列出来的 JSON 里就有，碰巧相同是实打实的
         self.assertIn('{"job_no": "J24001", "seq": 5}', prompts[1])
         self.assertIn('{"job_no": "J24001", "seq": 10}', prompts[1])
@@ -653,6 +680,38 @@ class IncompleteBackfillRiskTest(_OfflinePipeline, unittest.TestCase):
         self.assertEqual(first.validation, {})
         self.assertEqual(self._anomalies(second), [AnomalyType.BACKFILL_INCOMPLETE.value])
         self.assertTrue(self._summary(result).has_risk)
+
+
+class IncompleteBackfillRiskSwitchedOffTest(IncompleteBackfillRiskTest):
+    """
+    同一组场景，开关明写关掉（`AI_SQL_BACKFILL_HANDLES=false`，PR-H2 之前的默认）：超过 50 个取值的列
+    不给句柄引用，照旧写「取值太多」，下一步用到了就标记 `backfill_incomplete`（PR0 的做法）。默认改成开
+    以后，这条路只有设成 false 才走得到，这里专门盯着它。
+    """
+
+    HANDLES = False
+    REF_DETAIL = (
+        "这一步要用第 1 步的结果，但交给它的不完整：用到的 ref 取值超过 50 个，没有给字面量。"
+        "这一步的结果可能不全或不准，不能当成完整的答案。"
+    )
+    NO_VALUE_DETAIL = (
+        "这一步要用第 1 步的结果，但交给它的不完整：ref 取值超过 50 个，没有给字面量；"
+        "这一步的 SQL 里没有回填的任何取值，可能没按它筛选。这一步的结果可能不全或不准，不能当成完整的答案。"
+    )
+    COPY_REASON = "too_many_values"
+
+    def assert_overflow_line(self, prompt: str, column: str, count: int) -> None:
+        """超过 50 个取值的那一列：不给 IN 列表，也不给引用，只写去重后的个数。"""
+        self.assertNotIn(f"{column} IN (", prompt)
+        self.assertNotIn("{{", prompt)
+        self.assertIn(f"  {column}：去重后 {count} 个取值", prompt)
+
+
+def result_handles_enabled(config: PipelineConfig) -> bool:
+    """这份配置下流水线开不开句柄回填（明写的压过设置）。"""
+    pipeline = Text2SQLPipeline.__new__(Text2SQLPipeline)
+    pipeline.config = config
+    return pipeline._backfill_handles_enabled()
 
 
 if __name__ == "__main__":

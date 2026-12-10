@@ -328,7 +328,7 @@ The A/B is closed. Three things it turned up are still open:
 
 - **Which column identifies a record.** Every wrong run of the loop in run 3 returned a code where the gold has a name, a name where it has a code, or no project at all. So did the pipeline on q117 in every round of runs 1 and 3. Scoring accepts one extra column, so an answer that carries both the number and the name would pass.
 - **A query the pipeline refused.** For q074 the coder joined with `IS`, which SQLite accepts, but the access check's parser rejected it. The pipeline gave no answer in either round.
-- **Large intermediate results.** Most of the loop's lead on the hard cases in run 1 came from these. The pipeline passes at most 50 values a column to the next step; the loop passes up to 1,000.
+- **Large intermediate results.** Most of the loop's lead on the hard cases in run 1 came from these. The pipeline passes at most 50 values a column to the next step; the loop passes up to 1,000. Taken up in [result handles for large intermediate results](sql-backfill-handles.md): the pipeline now passes such columns as result handles too.
 
 ## Limits
 

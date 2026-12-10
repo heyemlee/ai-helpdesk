@@ -667,14 +667,16 @@ values). `tests/test_hard_cases.py` locks that:
 In a cross-database plan, a step that depends on the previous one gets that step's result
 as backfill: up to 50 values per column as a literal `IN` list. Past 50 the list is
 withheld, and if the step needed it, its validation carries `backfill_incomplete`. With
-`AI_SQL_BACKFILL_HANDLES` on (default off), a column with 51–1000 values gets a result
+`AI_SQL_BACKFILL_HANDLES` on (the default), a column with 51–1000 values gets a result
 handle instead: a line `order_no IN ({{r1.order_no}})` that the pipeline expands into
 every value just before the SQL runs. The report records which path every step took.
 
 - `--backfill` (pipeline only) picks the backfill for this run and sets the pipeline's
-  switch, whatever the environment says. `literal` (the default) is today's backfill;
-  `handle` turns handles on for this run only. The value is recorded as
-  `options.backfill` and as `backfill_setting` on each round.
+  switch, whatever the environment says. `literal` (the default) runs with the switch off;
+  `handle` runs with it on, as deployed. The benchmark's default stayed `literal` when the
+  deployed default changed, so the earlier A/B scripts, which never pass `--backfill`,
+  still reproduce as they ran; pass `--backfill handle` to measure the deployed pipeline.
+  The value is recorded as `options.backfill` and as `backfill_setting` on each round.
 - Each step adds `backfill_source` (the step it depends on, or null), `backfill_path`
   (`none`, `literal`, `handle` or `flagged`), `path_from` (`pipeline` when the pipeline
   recorded it, `derived` when the benchmark worked it out from the step log), `expanded`,
@@ -717,7 +719,10 @@ python -m benchmark.backfill_ab_stats RUN_DIR  # stats and fixed criteria for th
   applies the criteria fixed before the run: all 6 batches complete and every dependent P1
   step recorded by the pipeline, then P1 ≥ 12/15 correct, 0 silent errors, a median of
   chat calls per item no higher than P0 and a p95 duration of at most 40 s. Exit 0 means
-  all met, 1 means not all met, 3 means no conclusion, 2 means unreadable input.
+  all met, 1 means not all met, 3 means no conclusion, 2 means unreadable input. The
+  paired run of 2026-12-09 met all of them, and the switch is on by default since:
+  [raw results](baseline/2026-12-09/README.md) (in Chinese),
+  [write-up](../../docs/evaluation/sql-backfill-handles.md).
 
 ## Regenerating the dataset
 

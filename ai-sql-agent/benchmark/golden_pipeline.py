@@ -599,7 +599,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         "--backfill",
         choices=BACKFILL_SETTINGS,
         default=DEFAULT_BACKFILL,
-        help="流水线的回填做法，同 run_benchmark --backfill（默认 literal：今天的做法；handle 开句柄回填）",
+        help="流水线的回填做法，同 run_benchmark --backfill（默认 literal：开关关着；handle 开句柄回填，即部署的默认）",
     )
     parser.add_argument(
         "--scenario",
