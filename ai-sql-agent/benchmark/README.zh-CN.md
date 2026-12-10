@@ -531,12 +531,13 @@ python -m benchmark.run_benchmark --hard --category hard_large_intermediate
 
 跨库计划里，依赖上一步的步骤拿上一步的结果回填：每列不超过 50 个取值时给字面量 `IN` 列表；超过 50 个
 就不给，这一步又用到了，校验结论里记一条 `backfill_incomplete`。开关 `AI_SQL_BACKFILL_HANDLES` 开着时
-（默认关），51–1000 个取值的列改给结果句柄：一行 `order_no IN ({{r1.order_no}})`，执行前由流水线换成
+（默认开），51–1000 个取值的列改给结果句柄：一行 `order_no IN ({{r1.order_no}})`，执行前由流水线换成
 全部取值。报告逐步记下走了哪条路。
 
 - `--backfill`（只对流水线）选这一次运行的回填做法，并按它设流水线的开关，不看环境变量：`literal`（默认）
-  是今天的回填，`handle` 只在这一次运行里开句柄。取值记在 `options.backfill` 和每一轮的
-  `backfill_setting` 里。
+  是开关关着的回填，`handle` 是开着的，也就是部署的默认。部署的默认改成开以后，评测的默认没跟着改：
+  以前的 A/B 脚本都没写 `--backfill`，复现时还是当时的做法；要量部署的样子，写 `--backfill handle`。
+  取值记在 `options.backfill` 和每一轮的 `backfill_setting` 里。
 - 每一步加 `backfill_source`（依赖第几步，没有是 null）、`backfill_path`（`none`、`literal`、`handle`、
   `flagged`）、`path_from`（流水线自己记的是 `pipeline`，评测按步骤日志推出来的是 `derived`）、`expanded`、
   `handle_error`、`sql_bytes`、`repairs`、`placeholder_before_repair`；每题加 `backfill`，取最重的那条路：
@@ -571,6 +572,8 @@ python -m benchmark.backfill_ab_stats RUN_DIR  # 成对真跑的汇总和事先�
 - `backfill_ab_stats`：读成对真跑的结果（`ab-calls.json` 加 `batches/*.json`），按开跑前定好的判据判：
   前提是 6 批都完整、P1 每个依赖步骤都有流水线的记录；判据是 P1 ≥ 12/15 答对、0 条静默错误、每题对话
   调用中位数不超过 P0、耗时 p95 不超过 40 秒。退出码 0 全部满足，1 有没满足的，3 不下结论，2 输入读不了。
+  2026-12-09 那次成对真跑判据全过，开关随后改成默认开：[结果目录](baseline/2026-12-09/README.md)，
+  英文记录见 [sql-backfill-handles.md](../../docs/evaluation/sql-backfill-handles.md)。
 
 ## 重新生成数据集
 

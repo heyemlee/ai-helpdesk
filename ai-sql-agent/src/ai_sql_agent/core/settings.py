@@ -417,14 +417,16 @@ class SqlAgentSettings(BaseSettings):
     """
 
     # ---- 流水线的大中间结果（设计稿 pipeline-large-intermediate.md §5.6） ----
-    backfill_handles: bool = False
+    backfill_handles: bool = True
     """
     流水线跨步回填时，某列取值超过 50 个就给句柄引用（`{{r1.order_no}}`，执行前展开成全部取值）。
     只有 51–1000 个取值、来源完整、取值都写得成字面量、连起来不超过 `handle_max_bytes` 的列才给；
     其余照旧写「取值太多」，下一步用到了就标记 `backfill_incomplete`。
 
-    默认关：关着时模型看到的和以前一字不差。真跑 A/B 过了再改成开（PR-H2）。API 启动时经
-    `PipelineConfig.backfill_handles` 生效，`api.startup` 日志里有；评测按组用 `run_benchmark --backfill`。
+    默认开（PR-H2）：2026-12-09 在 hard21–25 上的成对真跑判据全过（docs/evaluation/sql-backfill-handles.md）。
+    设成 false 就回到以前的做法：模型看到的和开关加进来之前一字不差，超过 50 个取值的列用到了就标记。
+    每列不超过 50 个取值时开、关一样。API 启动时经 `PipelineConfig.backfill_handles` 生效，`api.startup`
+    日志里有；评测按组用 `run_benchmark --backfill`，不看这个设置。
     """
 
     handle_max_bytes: int = Field(default=65536, ge=1024)

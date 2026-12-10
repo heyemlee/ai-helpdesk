@@ -52,7 +52,7 @@ curl -s localhost:8000/readyz | python -m json.tool
 | `AI_SQL_MAX_EXECUTION_SECONDS` | `10` | 单查询执行超时（数据库侧中断） |
 | `AI_SQL_MAX_RESULT_BYTES` | `8388608` | 单查询返回的值加起来的字节上限；超出的行丢弃，该步骤标 `truncated`。见下方「执行上限」 |
 | `AI_SQL_MAX_VALUE_BYTES` | `8388608` | 仅 SQLite：单个字符串 / 二进制值 / 一行的最大长度（`SQLITE_LIMIT_LENGTH`），超出则语句报错中止 |
-| `AI_SQL_BACKFILL_HANDLES` | `false` | 流水线模式的跨库计划。开着时，上一步某列有 51–1000 个取值，就以结果句柄交给下一步（`order_no IN ({{r1.order_no}})`），执行前换成全部取值；关着时这一列不给，下一步用到了就标记 `backfill_incomplete`。不超过 50 个取值的列开不开都一样 |
+| `AI_SQL_BACKFILL_HANDLES` | `true` | 流水线模式的跨库计划。开着时，上一步某列有 51–1000 个取值，就以结果句柄交给下一步（`order_no IN ({{r1.order_no}})`），执行前换成全部取值；关着时这一列不给，下一步用到了就标记 `backfill_incomplete`。不超过 50 个取值的列开不开都一样 |
 | `AI_SQL_HANDLE_MAX_BYTES` | `65536` | 句柄展开后整条 SQL 最多多少字节（UTF-8），超过就报 `too_large`、不展开。流水线的回填和工具循环共用 |
 | `AI_SQL_HTTP_MAX_RETRIES` | `2` | 模型 429/5xx 退避重试次数 |
 | `AI_SQL_DEFAULT_RATE_LIMIT_PER_MINUTE` | `60` | 未在 Key 上单独配置时的默认限流 |

@@ -99,7 +99,8 @@ DSN, audit, feedback, run records and both vector indexes move to PostgreSQL + p
 - **Understand.** The router picks between querying and answering from the conversation; pronouns and phrases like
   "last quarter" are resolved before retrieval.
 - **Plan.** One step per data source, kept to the columns and rows asked for. Each step gets the previous step's result
-  as ready-made `IN` lists, capped at 50 values per column and 50 listed rows to bound the prompt; a hand-off that
+  as ready-made `IN` lists, capped at 50 values per column and 50 listed rows to bound the prompt; a column with more
+  values goes over as a result handle, expanded into every value before any check runs. A hand-off that still
   doesn't fit says so, and if values had to be dropped, the next step is flagged as a risk unless it filtered only
   on columns whose values were all passed on.
 - **Act and repair.** The tool gate authorizes and runs each statement; a failure is parsed from the execution log and
