@@ -1,7 +1,7 @@
 base：loop-vs-loop/merged/customer-loop-run1.json（customer，--mode loop，1 轮）
 candidate：loop-vs-loop/merged/customer-loop-run2.json（customer，--mode loop，1 轮）
 配对：24 题 × 1 轮 = 24 对
-[注意] 两边提交不一样：7a2d3ef4e0 / f5838022b7（A/B 要求同一个提交）
+[注意] 两边提交不一样：32c30e401a / 3c96671e51（A/B 要求同一个提交）
 
                     base   candidate   差
 准确率            29.17%      95.83%   +66.66 个百分点

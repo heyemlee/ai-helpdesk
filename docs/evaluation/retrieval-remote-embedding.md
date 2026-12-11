@@ -6,7 +6,7 @@ The [simulated factory suite](retrieval-ca-factory.md) rerun with a real embeddi
 
 ## Conditions
 
-- Backend source: commit `40e9547`, exported with `git archive` into an empty directory, so no local `.env` was read.
+- Backend source: commit `d90da30`, exported with `git archive` into an empty directory, so no local `.env` was read.
 - Harness: [eval_retrieval.py](../../backend/scripts/eval_retrieval.py) `--suite ca --embedding env`.
 - Corpus: 52 documents, 56 chunks: the six built-in documents plus the 46 **simulated** policies in [sample_ca_factory_knowledge.json](../../backend/data/demo_docs/sample_ca_factory_knowledge.json).
 - Cases: the 122 in [retrieval_cases.json](../../backend/data/eval/retrieval_cases.json); 108 have an expected document and 14 have no answer in the corpus.

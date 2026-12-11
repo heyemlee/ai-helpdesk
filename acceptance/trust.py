@@ -3,7 +3,7 @@ import argparse
 import re
 import subprocess
 
-AUTH_BOUNDARY = "34b4298f3e1966d71c7ed92d4c1bdabb06727291"
+AUTH_BOUNDARY = "153744e1453b9108ec12a425d9c64736904cc9e7"
 
 
 def validate_revision(revision, trusted_main="refs/remotes/origin/main"):

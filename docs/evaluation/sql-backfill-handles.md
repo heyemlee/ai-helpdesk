@@ -39,7 +39,7 @@ Neither the stats script nor the run wrapper changed after the criteria were wri
 
 ## Conditions
 
-- **Code:** `def4496`, the merge of PR #56, which added handles behind a switch, off by default. Tracked files were unchanged. Both arms ran in one process on one commit and differed only in `--backfill`, which sets the switch for the run whatever the environment says.
+- **Code:** `4b16a34`, the merge of PR #56, which added handles behind a switch, off by default. Tracked files were unchanged. Both arms ran in one process on one commit and differed only in `--backfill`, which sets the switch for the run whatever the environment says.
 - **Model:** `gpt-6.2-sol` for chat and coder, provider `openai`, through an OpenAI-compatible relay. The masked model status is byte-identical to the loop A/B's.
 - **Retrieval:** remote `Qwen/Qwen3-Embedding-0.6B` embeddings at 1,024 dimensions in every batch, with no fallback to local vectors. The built-in demo metadata served as the semantic layer, with no pgvector.
 - **Model calls:** a 60 s timeout, `reasoning_effort` `low` (the default), and five retries with a 2–30 s backoff.

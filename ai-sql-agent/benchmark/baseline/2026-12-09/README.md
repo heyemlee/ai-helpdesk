@@ -1,6 +1,6 @@
 # 句柄回填真跑：hard21–25 上的成对对照（2026-12-09）
 
-测的是 `def4496`，合入 PR #56 的合并提交：流水线的句柄回填，开关 `AI_SQL_BACKFILL_HANDLES` 默认关。
+测的是 `4b16a34`，合入 PR #56 的合并提交：流水线的句柄回填，开关 `AI_SQL_BACKFILL_HANDLES` 默认关。
 - P0 = 流水线 + `--backfill literal`（开关关，今天的默认）；P1 = 流水线 + `--backfill handle`（开关开）。
 - 两组在同一个进程里按批交替，只跑 `benchmark/hard_cases_bizdb.json` 的 hard21–25（跨库大中间结果），每组 3 轮。
 
@@ -106,7 +106,7 @@
 
 | 项 | 值 |
 | --- | --- |
-| 代码 | `def4496`，合入 PR #56（句柄回填，开关默认关）的合并提交；跟踪的文件没有改动（见 `ab-calls.json` 的 `revision`）。两组同一进程、同一提交，只差 `--backfill` |
+| 代码 | `4b16a34`，合入 PR #56（句柄回填，开关默认关）的合并提交；跟踪的文件没有改动（见 `ab-calls.json` 的 `revision`）。两组同一进程、同一提交，只差 `--backfill` |
 | 分组 | P0：流水线 + `--backfill literal`（开关关，今天的默认）；P1：流水线 + `--backfill handle`（开关开）。评测器按 `--backfill` 设这一轮的开关，不看环境变量 |
 | 模型 | 同 A/B 三轮：`gpt-6.2-sol`，chat 与 coder 同一个，provider `openai`，chat 接口。`model-status.json` 和三轮的逐字节相同 |
 | Embedding | 同三轮：远端 `Qwen/Qwen3-Embedding-0.6B`，1024 维；6 批都没有退回本地向量 |

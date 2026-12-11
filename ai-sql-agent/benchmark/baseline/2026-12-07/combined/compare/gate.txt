@@ -1,7 +1,7 @@
 base：merged/gate-pipeline.json（gate，--mode pipeline，3 轮）
 candidate：merged/gate-loop.json（gate，--mode loop，3 轮）
 配对：75 题 × 3 轮 = 225 对（轮次 1, 2, 3）
-[注意] 两边提交不一样：7a2d3ef4e0 / f5838022b7（A/B 要求同一个提交）
+[注意] 两边提交不一样：32c30e401a / 3c96671e51（A/B 要求同一个提交）
 
                     base   candidate   差
 准确率            96.89%      96.44%   -0.45 个百分点
