@@ -3,7 +3,7 @@
 - 题集和第一轮相同：{'dataset.json': True, 'holdout.json': True, 'thresholds.json': True, 'hard_cases.json': True, 'hard_cases_bizdb.json': True, 'customer_cases.json': True}；门禁子集同一批题：True
 - 模型（第一轮, 第二轮）：{'provider': ('openai', 'openai'), 'api_mode': ('chat', 'chat'), 'chat_model': ('gpt-6.2-sol', 'gpt-6.2-sol'), 'coder_model': ('gpt-6.2-sol', 'gpt-6.2-sol')}
 - 每个评测器实际用的向量（后端、模型、维数、退回）：第一轮 [('remote', 'Qwen/Qwen3-Embedding-0.6B', 1024, '')]，第二轮 [('remote', 'Qwen/Qwen3-Embedding-0.6B', 1024, '')]
-- 提交：第一轮 7a2d3ef，第二轮 f583802（跟踪的文件有改动：False）
+- 提交：第一轮 32c30e4，第二轮 3c96671（跟踪的文件有改动：False）
 
 **切换条件（第一轮流水线组 对 第二轮循环组；全部数字见 combined/ab-stats.md）**
 

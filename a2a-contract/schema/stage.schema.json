@@ -31,7 +31,7 @@
       ]
     },
     "emitted-2026-09-04": {
-      "$comment": "历史：ai-sql-agent 在 commit e68e127 实际发出的八个，缺 normalization。保留做对照，不要删——它是 §4.5 那条缺口存在过的证据。",
+      "$comment": "历史：ai-sql-agent 在 commit 0884ac4 实际发出的八个，缺 normalization。保留做对照，不要删——它是 §4.5 那条缺口存在过的证据。",
       "enum": [
         "routing",
         "retrieval",
@@ -53,7 +53,7 @@
       ]
     },
     "emitted-2026-09-08": {
-      "$comment": "当前：ai-sql-agent 的 8340323 把 normalization 补成真 stage()，九个契约 stage 全发。与 contract-declared 相等 ⇒ §4.5 那条缺口关闭。改这一组的提交就是关闭证据。",
+      "$comment": "当前：ai-sql-agent 的 0a58e93 把 normalization 补成真 stage()，九个契约 stage 全发。与 contract-declared 相等 ⇒ §4.5 那条缺口关闭。改这一组的提交就是关闭证据。",
       "enum": [
         "normalization",
         "routing",

@@ -61,7 +61,7 @@ All 78 judged cases also ran once against the same kind of fake model, with no r
 
 ### Conditions
 
-- Backend source: commit `ef18e1c` on the PR branch, run on 2026-11-06 from 00:14 to 00:35 UTC.
+- Backend source: commit `540e243` on the PR branch, run on 2026-11-06 from 00:14 to 00:35 UTC.
 - Model connection: the one production's staff instance uses, saved from the console: `gpt-6-luna` through an OpenAI-compatible endpoint for intent, rewriting, reranking and answers; `Qwen/Qwen3-Embedding-0.6B`, 1024 dimensions, with the query prefix. No cross-encoder is configured, so reranking is the model's listwise rerank. Token limits, the intent fast path and the answer guard came from production's `backend/.env`.
 - Store: a temporary SQLite file loaded with the 52 documents. Production's store was not read.
 - 78 judged cases, one at a time: 329 chat model calls (intent 72, rewrite 90, rerank 90, answer 77), none failed, and 404 texts embedded on the knowledge side. 18 cases took the corrective retrieval round.

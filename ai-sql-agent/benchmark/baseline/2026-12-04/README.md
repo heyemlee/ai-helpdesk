@@ -1,7 +1,7 @@
 # 正式 A/B：流水线对工具循环（2026-12-04）
 
-测的是 `7a2d3ef`（合入 `b7e126d` `feat(sql-agent): loop observability and per-request mode in the console` 的合并提交），
-即工具循环（`0116785`）、交付前检查（`870109f`）和循环的可观测都合进来之后的 main。
+测的是 `32c30e4`（合入 `153a0f9` `feat(sql-agent): loop observability and per-request mode in the console` 的合并提交），
+即工具循环（`e8414f2`）、交付前检查（`f7afee3`）和循环的可观测都合进来之后的 main。
 两组跑的是同一份代码，只差查询模式：`pipeline`（默认）和 `loop`（工具循环）。
 结论、条件和分析写在 [docs/evaluation/sql-loop-ab.md](../../../../docs/evaluation/sql-loop-ab.md)。
 这里放的是逐题结果、运行脚本和复算方法。
@@ -30,7 +30,7 @@
 
 | 项 | 值 |
 | --- | --- |
-| 代码 | `7a2d3ef`，worktree 干净；两组同一进程、同一提交 |
+| 代码 | `32c30e4`，worktree 干净；两组同一进程、同一提交 |
 | model | `gpt-6.2-sol`，chat 与 coder 同一个，provider `openai`，chat 接口（OpenAI 兼容的第三方中转）。<br>循环用 coder 模型，组件名 `agent_loop`。 |
 | Embedding | 远端 `Qwen/Qwen3-Embedding-0.6B`，1024 维；16 批都没有退回本地向量（见 `ab-calls.json` 的 `runners`） |
 | Rerank | 没有配远端 rerank，用内置的本地重排 |

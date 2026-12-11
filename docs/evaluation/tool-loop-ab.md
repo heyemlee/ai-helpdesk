@@ -6,7 +6,7 @@ The Answer stage can run in two ways. With the rules alone, search and data look
 
 ## Conditions
 
-- Backend source: branch `feat/agent-tool-loop` at `b1594b3`, which includes the answer-guard fix for dates written in another format. Run from the working tree; no backend file changed during the run.
+- Backend source: branch `feat/agent-tool-loop` at `fd863bf`, which includes the answer-guard fix for dates written in another format. Run from the working tree; no backend file changed during the run.
 - Harness: [run_trajectory_eval.py](../../backend/scripts/run_trajectory_eval.py) with the cases in [trajectory_cases.json](../../backend/data/eval/trajectory_cases.json). Each case runs its preparation once (memory from the case's earlier turns, the live intent vote, the rule prefetch), and both arms answer from that same prepared request, so the only difference between them is the loop.
 - Cases: 40, written in Chinese by the same author. A, 12: the rules already fetch what is needed. B, 10: the rules miss order data, usually because the order number is only in an earlier turn. C, 6: the rules miss a knowledge angle. D, 6: no lookup is needed. E, 4: a lookup fails or returns untrusted data. F, 2: a retrieved document carries injected instructions. B and C run three times each, the others once: 72 pairs.
 - Knowledge: a fresh SQLite store with the built-in documents and the cases' own documents, local n-gram vectors and an LLM rerank.
@@ -27,7 +27,7 @@ The report lands in `data/runtime/trajectory/<time>/` as `report.json` and `summ
 
 ## Run 1: the loop as built
 
-Commit `b1594b3`. 72 of 72 pairs completed; 479 requests, all answered on the first try (317 structured calls for the intent vote, rewriting, reranking and the judge; 71 single answers; 91 calls with tools), in 23 minutes.
+Commit `fd863bf`. 72 of 72 pairs completed; 479 requests, all answered on the first try (317 structured calls for the intent vote, rewriting, reranking and the judge; 71 single answers; 91 calls with tools), in 23 minutes.
 
 | Condition                                        | Rules         | Loop          | Required         | Met |
 | ------------------------------------------------ | ------------- | ------------- | ---------------- | --- |
@@ -55,7 +55,7 @@ The paired difference in B and C coverage is +0.40, with a bootstrap 95% interva
 
 ## Run 2: after three changes
 
-Commit `894b3e6`, same cases, same model, same settings. Three things changed, each aimed at one cause above:
+Commit `e86d332`, same cases, same model, same settings. Three things changed, each aimed at one cause above:
 
 1. **The judge sees the material.** Each arm records what it answered from: the prefetched context, plus what its tools returned. The judge gets it with the conversation and is told that a date, amount or status taken from it is not invented. Both arms are judged this way; the judge's prompt is unchanged.
 2. **The tool rule asks for a second query.** It now says the prefetch used the latest message as is, and that an order or cabinet number from an earlier turn calls for a query with that number before saying nothing was found.

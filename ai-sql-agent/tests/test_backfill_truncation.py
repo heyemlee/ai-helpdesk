@@ -38,7 +38,7 @@ from ai_sql_agent.validation import AnomalyType
 
 
 def _literals_before(values):
-    """改之前的 `_as_sql_literals`（main @ 84df7d8）：取满 50 个就停。"""
+    """改之前的 `_as_sql_literals`（main @ 0931cf8）：取满 50 个就停。"""
     literals, seen = [], set()
     for value in values:
         if value is None or value in seen:
@@ -56,7 +56,7 @@ def _literals_before(values):
 
 
 def _serialized_before(execution_result) -> str:
-    """改之前的 `_serialize_step_result`（main @ 84df7d8），逐字留作「没截断时不变」的对照。"""
+    """改之前的 `_serialize_step_result`（main @ 0931cf8），逐字留作「没截断时不变」的对照。"""
     if not execution_result.success or not execution_result.rows:
         return ""
     rows = execution_result.rows[:50]

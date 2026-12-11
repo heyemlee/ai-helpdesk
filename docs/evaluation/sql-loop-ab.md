@@ -39,7 +39,7 @@ In run 1 the loop lost at the last step: where it was wrong and the pipeline rig
 
 These are run 1's. Runs 2 and 3 kept them except where their sections, [run 2](#run-2-the-loop-with-the-pipelines-output-rules) and [run 3](#run-3-confirmation-on-the-full-gate), say otherwise.
 
-- **Code:** `7a2d3ef`, the main branch after the tool loop (`0116785`), its pre-delivery checks (`870109f`) and its observability (`b7e126d`) were merged. A clean worktree; both arms in one process, differing only in the query mode.
+- **Code:** `32c30e4`, the main branch after the tool loop (`e8414f2`), its pre-delivery checks (`f7afee3`) and its observability (`153a0f9`) were merged. A clean worktree; both arms in one process, differing only in the query mode.
 - **Model:** `gpt-6.2-sol` for chat and coder, provider `openai`, through an OpenAI-compatible relay. The loop uses the coder model.
   - `gpt-6.2-sol` had just become available on the relay and was chosen for this run. Before this run, an interface probe and a small pilot on it behaved as they had on `gpt-6.1-sol`, with no item changing its result, and the pipeline passed the full release gate on this model in two rounds on the same commit, cross-database accuracy exactly on the 90% line. That gate run is not in the repository.
   - A same-code control on `gpt-6.1-sol` was started and stopped; it is not part of this record.
@@ -85,7 +85,7 @@ For both arms on the full gate, as in run 3, run the same `ab_run.py` with the s
 
 ## Run 1: the loop as merged
 
-Commit `7a2d3ef`, 2026-12-04, 18:31–21:38 UTC. All 16 batches completed. 4,220 chat requests: one timed out after 60 s and succeeded on retry, the rest succeeded at once. 732 embedding requests, all successful.
+Commit `32c30e4`, 2026-12-04, 18:31–21:38 UTC. All 16 batches completed. 4,220 chat requests: one timed out after 60 s and succeeded on retry, the rest succeeded at once. 732 embedding requests, all successful.
 
 ### Gate subset
 
@@ -115,7 +115,7 @@ All 19 runs the loop lost on the gate went wrong in the final output:
 | Extra or swapped columns  | 11   | q043 ×3 adds `record_id`, an internal record number, and drops `DISTINCT`; q049 ×2 adds `material_code` and `unit`; q111 ×3 and q125 ×3 return `DISTINCT job_no, workshop` for "which workshops" |
 | Rewritten values          | 8    | q056 ×2 turns status codes into Chinese with `CASE`; q069 ×3 multiplies the yield by 100 and rounds it; q103 ×3 wraps the sum in `ROUND(COALESCE(…, 0), 2)` after the same first step as the pipeline |
 
-For the column errors, the pipeline's prompts have rules that the loop's prompt lacks. Planning rule 11 in [planning/prompt_builder.py](../../ai-sql-agent/src/ai_sql_agent/planning/prompt_builder.py) says to output only the attribute asked for plus at most one identifier, to leave out internal record numbers, to deduplicate a list of values without adding IDs, not to add statuses, notes or dates nobody asked for, and not to compute time left from today's date. Generation rules 14 and 16 in [generation/prompt_builder.py](../../ai-sql-agent/src/ai_sql_agent/generation/prompt_builder.py) rule out `LEFT JOIN` and `COALESCE` to fill rows unless the question asks for zeros, and localized yes/no text. At `7a2d3ef`, the loop's `SYSTEM_PROMPT` in [pipeline/agent_loop.py](../../ai-sql-agent/src/ai_sql_agent/pipeline/agent_loop.py) has one line on output, rule 3: return only the fields asked for, and include the business number when a specific record is asked about. Its second half matches the extra and swapped IDs in q049, q111, q125 and q117. Neither prompt says to return values as stored, without rounding, scaling or translating them; the pipeline got those tasks right without such a rule.
+For the column errors, the pipeline's prompts have rules that the loop's prompt lacks. Planning rule 11 in [planning/prompt_builder.py](../../ai-sql-agent/src/ai_sql_agent/planning/prompt_builder.py) says to output only the attribute asked for plus at most one identifier, to leave out internal record numbers, to deduplicate a list of values without adding IDs, not to add statuses, notes or dates nobody asked for, and not to compute time left from today's date. Generation rules 14 and 16 in [generation/prompt_builder.py](../../ai-sql-agent/src/ai_sql_agent/generation/prompt_builder.py) rule out `LEFT JOIN` and `COALESCE` to fill rows unless the question asks for zeros, and localized yes/no text. At `32c30e4`, the loop's `SYSTEM_PROMPT` in [pipeline/agent_loop.py](../../ai-sql-agent/src/ai_sql_agent/pipeline/agent_loop.py) has one line on output, rule 3: return only the fields asked for, and include the business number when a specific record is asked about. Its second half matches the extra and swapped IDs in q049, q111, q125 and q117. Neither prompt says to return values as stored, without rounding, scaling or translating them; the pipeline got those tasks right without such a rule.
 
 ### Hard cases
 
@@ -157,7 +157,7 @@ All 364 loop runs ended with `submit`; none hit the budget. A run took a median 
 
 ## Run 2: the loop with the pipeline's output rules
 
-Commit `f583802`, 2026-12-07, 21:00–22:06 UTC. From `7a2d3ef` the only change under `ai-sql-agent/src` is the loop's `SYSTEM_PROMPT` in [pipeline/agent_loop.py](../../ai-sql-agent/src/ai_sql_agent/pipeline/agent_loop.py), so the pipeline runs the same code on both commits. Rules 1 and 3 of the loop's prompt now follow planning rules 9 and 11: a detail row carries its own business number and is not deduplicated, a list of values is deduplicated and carries no number, and nothing goes out that the question did not ask for. A new rule 4 returns values as stored: no rounding, scaling, `CASE` translation or filling unless the question asks for it. Rule 5 groups on the detail table, as planning rule 12 does.
+Commit `3c96671`, 2026-12-07, 21:00–22:06 UTC. From `32c30e4` the only change under `ai-sql-agent/src` is the loop's `SYSTEM_PROMPT` in [pipeline/agent_loop.py](../../ai-sql-agent/src/ai_sql_agent/pipeline/agent_loop.py), so the pipeline runs the same code on both commits. Rules 1 and 3 of the loop's prompt now follow planning rules 9 and 11: a detail row carries its own business number and is not deduplicated, a list of values is deduplicated and carries no number, and nothing goes out that the question did not ask for. A new rule 4 returns values as stored: no rounding, scaling, `CASE` translation or filling unless the question asks for it. Rule 5 groups on the detail table, as planning rule 12 does.
 
 - **Run:** the loop arm only, with run 1's model, retrieval, call settings, loop budget and cases.
   - It ran the gate subset and the hard cases in three rounds each, and the customer phrasings in one.
@@ -168,8 +168,8 @@ Commit `f583802`, 2026-12-07, 21:00–22:06 UTC. From `7a2d3ef` the only change 
   - The loop answered 72 and 23, so the other five batches ran.
 - **Calls:** 1,725 chat requests (cap 2,000) and 341 embedding requests (cap 600), all successful at the first attempt. The median chat call per batch was 2.03–2.17 s, against 1.89–2.36 s in run 1.
 - **Two earlier attempts are not in the record:**
-  - On 2026-12-06, on `5dc2ef3`, where the prompt restated the rules in its own words, the relay returned 503s during gate round 2 and the run stopped. Round 1 had scored 66 of 75, and its new losses all dropped the record numbers from listings. That led to porting the planning rules' own wording.
-  - On 2026-12-07, a run on `7952ae4` was stopped by hand after 12 questions, when that port replaced it.
+  - On 2026-12-06, on `92cff9a`, where the prompt restated the rules in its own words, the relay returned 503s during gate round 2 and the run stopped. Round 1 had scored 66 of 75, and its new losses all dropped the record numbers from listings. That led to porting the planning rules' own wording.
+  - On 2026-12-07, a run on `9aa4c88` was stopped by hand after 12 questions, when that port replaced it.
 
 ### Gate subset
 
@@ -238,7 +238,7 @@ All 324 runs ended with `submit`; none hit the budget. A run took a median of on
 
 ## Run 3: confirmation on the full gate
 
-Commit `8233120`, from 2026-12-07 22:51 to 2026-12-08 01:21 UTC. Nothing under `ai-sql-agent/src` changed after run 2's `f583802`, so the loop ran run 2's prompt and the pipeline the same code as in run 1.
+Commit `236e94b`, from 2026-12-07 22:51 to 2026-12-08 01:21 UTC. Nothing under `ai-sql-agent/src` changed after run 2's `3c96671`, so the loop ran run 2's prompt and the pipeline the same code as in run 1.
 
 - **Run:** both arms in one process, alternating batches: pipeline, loop, loop, pipeline.
   - The full gate: all 150 tasks of `dataset.json`, 125 single-database and 25 cross-database, in two rounds; 300 runs per arm.

@@ -1,7 +1,7 @@
 **跑完没有、比不比得上**
 
 - 批：跑完 4/4；没跑完的批 无；对不上报告的题 0；循环组收尾事件不是恰好一条的题 0；降级的题 0；退出码 0
-- 提交：8233120（跟踪的文件有改动：False），两组同一进程、同一提交
+- 提交：236e94b（跟踪的文件有改动：False），两组同一进程、同一提交
 - 题集和第一轮相同：{'dataset.json': True, 'holdout.json': True, 'thresholds.json': True}；门禁题是 dataset.json 全部 150 题：True（150 题）
 - 模型：{'provider': 'openai', 'api_mode': 'chat', 'chat_model': 'gpt-6.2-sol', 'coder_model': 'gpt-6.2-sol'}；每个评测器实际用的向量：[('remote', 'Qwen/Qwen3-Embedding-0.6B', 1024, '')]
 - 留出集沿用第一轮：{'pipeline': None, 'loop': None}

@@ -1,7 +1,7 @@
 base：loop-vs-loop/merged/hard-loop-run1.json（hard，--mode loop，3 轮）
 candidate：loop-vs-loop/merged/hard-loop-run2.json（hard，--mode loop，3 轮）
 配对：25 题 × 3 轮 = 75 对（轮次 1, 2, 3）
-[注意] 两边提交不一样：7a2d3ef4e0 / f5838022b7（A/B 要求同一个提交）
+[注意] 两边提交不一样：32c30e401a / 3c96671e51（A/B 要求同一个提交）
 
                     base   candidate   差
 准确率            90.67%     100.00%   +9.33 个百分点
