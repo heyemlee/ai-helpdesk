@@ -242,7 +242,7 @@ async def test_the_trajectory_starts_with_what_the_rules_fetched():
     assert result.answer_usage == {"model_calls": 2, "input_tokens": 50, "output_tokens": 20}
 
 
-async def _prepared(tools, message="SO-1 补件到哪了"):
+async def _prepared(tools, message="SO-1 补件到哪了", intent=_Intent):
     """走真的准备阶段：规则预取的两路结果记进这一轮的轨迹和去重表。"""
     prefetch = Prefetch(tool_manager=tools, sql_agent=SQLAgentClient(base_url="http://x:8000"))
 
@@ -250,7 +250,7 @@ async def _prepared(tools, message="SO-1 补件到哪了"):
         return MemoryContext(recent_messages=[], relevant_history=[], user_profile={}, summary="")
 
     async def recognize(message, history=None):
-        return _Intent()
+        return intent()
 
     deps = TurnDeps(load_memory=load_memory, recognize_intent=recognize, outage_reason=lambda: "",
                     prefetch=prefetch, loop=LoopSetup(tools=loop_tools(prefetch), config=LoopConfig()))
@@ -292,6 +292,76 @@ async def test_a_rules_delegation_that_answered_without_data_does_not_block_a_be
 
     assert len(tools.delegations()) == 2
     assert [r["outcome"] for r in result.trajectory if r["actor"] == "model"] == ["evidence"]
+
+
+class _Sequence(_Tools):
+    """业务数据按委派的先后回：第几次委派回第几份结果。"""
+
+    def __init__(self, *results):
+        super().__init__()
+        self.results = list(results)
+
+    async def call(self, name, params, context=None, **_):
+        if name == "knowledge_search":
+            return await super().call(name, params, context)
+        self.calls.append((name, params))
+        return ToolResult(success=True, data=self.results.pop(0), tool_name=name)
+
+
+class _CountsIntent(_Intent):
+    intent = IntentCategory.ORDER_STATUS
+    intent_group = "order"
+    entities: dict = {}
+
+
+def _status_counts():
+    return with_evidence({
+        "answer": "各状态订单数见下表。", "queried_database": True, "execution_status": "success",
+        "has_risk": False, "degraded": False, "selected_databases": ["erp_db"], "trace_id": "t-counts",
+        "steps": [{"database": "erp_db", "success": True,
+                   "final_sql": "SELECT status, COUNT(*) AS order_count FROM orders GROUP BY status",
+                   "column_units": {"order_count": "单"}}],
+    }, rows=[{"status": status, "order_count": count} for status, count in
+             (("待排产", 4), ("生产中", 7), ("待发货", 3), ("已发货", 9), ("已送达", 12), ("已取消", 2))])
+
+
+# SQL Agent 拿同一个会话里已有的统计作答、不查库（data_qa）：契约 data-part/valid/02 的形状
+DATA_QA = {"route": "data_qa", "answer": "上下文已有完整统计，无需重复查库。", "queried_database": False,
+           "execution_status": "not_applicable", "has_risk": False, "degraded": False, "degrade_reason": "",
+           "selected_databases": [], "trace_id": "t-qa", "steps": [], "evidence": []}
+
+
+async def test_a_later_delegation_that_did_not_query_keeps_the_data_this_turn_already_verified():
+    """
+    预取查到了各状态的订单数，模型换个说法又委派一次，SQL Agent 用会话里已有的统计走了 data_qa
+    （not_applicable）。这一次没查库，不能盖掉预取查到、核验过的数据：回答照样按那份数据渲染，
+    这一轮记下的业务数据（响应和 meta 的 business_data 都取自 fact_evidence）仍是 evidence。
+    交给模型的也不能是"没有返回数据"，那会被读成查询失败而转人工。data_qa 的回答照旧不是数据。
+    """
+    tools = _Sequence(_status_counts(), dict(DATA_QA))
+    prepared = await _prepared(tools, message="现在各个订单状态分别有多少单？", intent=_CountsIntent)
+    model = ScriptedModel(
+        tool_step(("call_1", "order_data_query", {"query": "统计每种订单状态各有多少单"})),
+        text_step("各状态的订单数见下。", "\n[[handoff:no]]"),
+    )
+    result = await _orchestrator((AgentType.ORDER, model)).run(prepared.request)
+
+    assert len(tools.delegations()) == 2
+    assert [(r["actor"], r["tool"], r["outcome"]) for r in result.trajectory] == [
+        ("rule", "knowledge_search", "found"),
+        ("rule", "order_data_query", "evidence"),
+        ("model", "order_data_query", "not_applicable"),
+    ]
+    business = prepared.request.fact_evidence["business_data"]
+    assert (business.get("outcome"), business.get("trace_id"), len(business.get("evidence") or [])) == (
+        "evidence", "t-counts", 12)
+    for status in ("待排产", "生产中", "待发货", "已发货", "已送达", "已取消"):
+        assert status in result.response
+    assert "12 单" in result.response
+    [reply] = model.requests[1]["messages"][-1]["content"]
+    assert "is_error" not in reply and "不是查询失败" in reply["content"]
+    for seen in (result.response, reply["content"], json.dumps(business, ensure_ascii=False, default=str)):
+        assert DATA_QA["answer"] not in seen
 
 
 async def test_a_model_outage_mid_loop_is_not_a_handoff():

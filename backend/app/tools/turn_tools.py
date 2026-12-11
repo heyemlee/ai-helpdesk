@@ -513,6 +513,11 @@ _ORDER_NO_TEXT = {
     "not_applicable": "业务系统判断这个问题不需要查库，没有返回数据。",
     "empty": "业务系统查了，但没有可以讲的内容。",
 }
+# 这一轮之前的委派已经查到、并通过核验的数据时，not_applicable 改这么说（见 OrderDataQueryTool.run）
+_ORDER_NOT_APPLICABLE_WITH_DATA = (
+    "业务系统判断这个问题不需要再查库，这次没有返回新数据。"
+    "这不是查询失败：本轮之前已经查到并通过核验的业务数据仍然有效。"
+)
 
 
 def order_outcome(text: str, is_evidence: bool, trace: dict[str, Any]) -> ToolOutcome:
@@ -605,6 +610,12 @@ class OrderDataQueryTool(LoopTool):
             lookup_goal=turn.lookup_goal,
         )
         outcome = order_outcome(text, is_evidence, trace)
+        if outcome.outcome == "not_applicable" and any(
+                e.get("tool") == self.name and e.get("evidence") for e in turn.trajectory):
+            # 下游这次走了对话路径（data_qa），它的回答不是数据，照旧不交给模型。只是"没有
+            # 返回数据"会被读成查询失败，模型照作答规则就会转人工；而这一轮已经查到的数据
+            # 还在上下文和出处里，要说清楚它仍然有效。
+            outcome.content = _ORDER_NOT_APPLICABLE_WITH_DATA
         outcome.raw = raw or None
         return outcome
 
