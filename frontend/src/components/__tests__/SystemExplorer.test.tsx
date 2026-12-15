@@ -3,7 +3,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { useState } from 'react'
 import userEvent from '@testing-library/user-event'
 import { fireEvent, render, screen, within, waitFor } from '@/test/render'
-import { fixtureJson } from '@/test/fixtures'
+import { fixture, fixtureJson } from '@/test/fixtures'
 import type { TurnProjection, TurnEvent } from '@/api/types'
 import { applyStreamEvent, withTurn, type ChatMessage } from '@/hooks/useChatStream'
 import { api, ApiError, caseApi } from '@/api/client'
@@ -149,7 +149,11 @@ function mockWorkspace(compact = false) {
     vi.stubGlobal(name, { getItem: (k: string) => values.get(k) ?? null, setItem: (k: string, v: string) => values.set(k,v) })
   }
   vi.stubGlobal('matchMedia', (q: string) => ({ matches: compact && q.includes('max-width'), addEventListener: vi.fn(), removeEventListener: vi.fn() }))
-  HTMLDialogElement.prototype.show = function () { this.open = true }
+  // Like the browser's dialog focusing steps, show() focuses the first focusable element inside the dialog.
+  HTMLDialogElement.prototype.show = function () {
+    this.open = true
+    this.querySelector<HTMLElement>('button, [href], input, select, textarea, [tabindex]')?.focus()
+  }
   HTMLDialogElement.prototype.showModal = function () { this.open = true; this.dataset.modal = 'true' }
   HTMLDialogElement.prototype.close = function () { this.open = false }
   Element.prototype.scrollTo = vi.fn()
@@ -279,4 +283,58 @@ it('opens on a live stream before routing, then shows the completed reply and ev
   writer.close()
   await waitFor(() => expect(api.turnEvents).toHaveBeenCalledWith('/api', answer.turn_id))
   expect(await screen.findByRole('button', { name: /lead time/ })).toBeVisible()
+})
+
+function autoOpenWorkspace() {
+  mockWorkspace()
+  const replies: ReadableStreamDefaultController[] = []
+  vi.stubGlobal('fetch', vi.fn(async () => new Response(new ReadableStream({ start(reply) { replies.push(reply) } }))))
+  localStorage.setItem('helpdesk.explorer.auto', 'on')
+  show(<App />)
+  const header = within(document.querySelector('.topbar')!)
+  const explorer = () => document.querySelector<HTMLDialogElement>('dialog.inspector')!
+  return {
+    draft: () => screen.getByRole('textbox', { name: 'Customer question' }),
+    explorer,
+    closeButton: () => within(explorer()).getByRole('button', { name: 'Close inspector' }),
+    toggle: () => header.getByRole('button', { name: 'System Explorer' }),
+    /** Finishes the open turn with a recorded reply, then starts a new conversation. */
+    newChat: async () => {
+      const reply = replies.at(-1)!
+      reply.enqueue(new TextEncoder().encode(fixture('en-chat-stream-order.sse')))
+      reply.close()
+      const button = header.getByRole('button', { name: 'New conversation' })
+      await waitFor(() => expect(button).toBeEnabled())
+      await userEvent.click(button)
+    },
+  }
+}
+
+it('leaves focus in the composer when System Explorer opens by itself on a first send', async () => {
+  const w = autoOpenWorkspace()
+  for (const question of ['Order SO-1', 'Order SO-2']) {
+    const draft = w.draft()
+    await userEvent.type(draft, question + '{Enter}')
+    expect(w.explorer().open).toBe(true)
+    expect(draft).toHaveFocus()
+    expect(w.closeButton()).not.toHaveFocus()
+    // A new conversation closes the drawer, and its first turn opens it again.
+    await w.newChat()
+    expect(w.explorer().open).toBe(false)
+  }
+})
+
+it('moves focus into System Explorer when its top-bar button opens it, and only for that open', async () => {
+  const w = autoOpenWorkspace()
+  await userEvent.type(w.draft(), 'Order SO-1{Enter}')
+  await userEvent.click(w.toggle())
+  expect(w.explorer().open).toBe(false)
+  await userEvent.click(w.toggle())
+  expect(w.explorer().open).toBe(true)
+  expect(w.closeButton()).toHaveFocus()
+  await w.newChat()
+  const draft = w.draft()
+  await userEvent.type(draft, 'Order SO-2{Enter}')
+  expect(w.explorer().open).toBe(true)
+  expect(draft).toHaveFocus()
 })
