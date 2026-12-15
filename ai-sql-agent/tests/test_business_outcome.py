@@ -479,6 +479,41 @@ class CurrencyAndSourceRecordsTest(unittest.TestCase):
             self._units("SELECT COUNT(*) AS n, job_status AS n FROM job", ["n", "n"]), {}
         )
 
+    def _pg_units(self, sql: str, columns):
+        from ai_sql_agent.pipeline.provenance import column_units
+
+        return column_units(
+            self.semantic, database="erp_db", sql=sql, dialect="postgres", columns=columns
+        )
+
+    def test_postgres_folds_unquoted_names_before_the_duplicate_check(self):
+        """PostgreSQL 把 `AS N` 返回成 `n`：两列同名，执行器按名字拼行，后一个值盖掉前一个。
+        剩下的值是哪一列的说不清，计数单位和数据字典单位都不能给——否则一笔美元合计会
+        以「核验过的计数」出现，或者一个计数以美元出现。"""
+        for sql in (
+            "SELECT COUNT(*) AS n, SUM(contract_amount) AS N FROM job",
+            "SELECT SUM(contract_amount) AS n, COUNT(*) AS N FROM job",
+        ):
+            with self.subTest(sql=sql):
+                self.assertEqual(self._pg_units(sql, ["n", "n"]), {})
+
+    def test_quoted_postgres_names_keep_their_case_and_stay_distinct(self):
+        self.assertEqual(
+            self._pg_units('SELECT COUNT(*) AS n, SUM(contract_amount) AS "N" FROM job', ["n", "N"]),
+            {"n": "count", "N": "USD"},
+        )
+
+    def test_count_names_follow_what_each_database_returns(self):
+        """PostgreSQL 返回 `ordercount`，SQLite 照写下的 `orderCount` 返回。"""
+        self.assertEqual(
+            self._pg_units("SELECT COUNT(*) AS orderCount FROM job", ["ordercount"]),
+            {"ordercount": "count"},
+        )
+        self.assertEqual(
+            self._units("SELECT COUNT(*) AS orderCount FROM job", ["orderCount"]),
+            {"orderCount": "count"},
+        )
+
     def test_count_unit_does_not_need_a_semantic_layer(self):
         """单位来自 SQL 本身，没配语义层（内置演示元数据）时计数照样有单位。"""
         from ai_sql_agent.pipeline.provenance import column_units
