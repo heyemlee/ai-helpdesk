@@ -14,7 +14,7 @@ from evidence_fixtures import policy_hits, with_evidence
 from prometheus_client import REGISTRY
 
 from app.agents.agent_orchestrator import AgentOrchestrator, AgentType, RoutingDecision
-from app.agents.tool_loop import LoopConfig, LoopSetup, TurnContext
+from app.agents.tool_loop import LoopBudget, LoopConfig, LoopSetup, TurnContext
 from app.agents.turn_prep import TurnDeps, prepare_turn
 from app.core.intent_recognizer import IntentCategory, UrgencyLevel
 from app.core.llm_guard import REASON_CREDENTIAL, LLMUnavailableError
@@ -22,7 +22,7 @@ from app.core.openai_compat import ToolsUnsupportedError
 from app.memory.conversation_memory import MemoryContext
 from app.tools.sql_agent_client import SQLAgentClient
 from app.tools.tool_manager import ToolResult
-from app.tools.turn_tools import Prefetch, loop_tools
+from app.tools.turn_tools import Prefetch, loop_tools, order_outcome
 
 KNOWLEDGE = [{"title": "补件流程", "content": "缺件补发在核实后安排。", "score": 0.6,
               "doc_id": "doc_1", "chunk_id": "c1", "chunk": 0, "retrieval": "hybrid"}]
@@ -242,7 +242,7 @@ async def test_the_trajectory_starts_with_what_the_rules_fetched():
     assert result.answer_usage == {"model_calls": 2, "input_tokens": 50, "output_tokens": 20}
 
 
-async def _prepared(tools, message="SO-1 补件到哪了"):
+async def _prepared(tools, message="SO-1 补件到哪了", intent=_Intent, config=None):
     """走真的准备阶段：规则预取的两路结果记进这一轮的轨迹和去重表。"""
     prefetch = Prefetch(tool_manager=tools, sql_agent=SQLAgentClient(base_url="http://x:8000"))
 
@@ -250,10 +250,10 @@ async def _prepared(tools, message="SO-1 补件到哪了"):
         return MemoryContext(recent_messages=[], relevant_history=[], user_profile={}, summary="")
 
     async def recognize(message, history=None):
-        return _Intent()
+        return intent()
 
     deps = TurnDeps(load_memory=load_memory, recognize_intent=recognize, outage_reason=lambda: "",
-                    prefetch=prefetch, loop=LoopSetup(tools=loop_tools(prefetch), config=LoopConfig()))
+                    prefetch=prefetch, loop=LoopSetup(tools=loop_tools(prefetch), config=config or LoopConfig()))
     return await prepare_turn(message, user_id="u1", conv_id="c1", request_id="r", deps=deps)
 
 
@@ -292,6 +292,148 @@ async def test_a_rules_delegation_that_answered_without_data_does_not_block_a_be
 
     assert len(tools.delegations()) == 2
     assert [r["outcome"] for r in result.trajectory if r["actor"] == "model"] == ["evidence"]
+
+
+class _Sequence(_Tools):
+    """业务数据按委派的先后回：第几次委派回第几份结果。"""
+
+    def __init__(self, *results):
+        super().__init__()
+        self.results = list(results)
+
+    async def call(self, name, params, context=None, **_):
+        if name == "knowledge_search":
+            return await super().call(name, params, context)
+        self.calls.append((name, params))
+        return ToolResult(success=True, data=self.results.pop(0), tool_name=name)
+
+
+class _CountsIntent(_Intent):
+    intent = IntentCategory.ORDER_STATUS
+    intent_group = "order"
+    entities: dict = {}
+
+
+def _status_counts():
+    return with_evidence({
+        "answer": "各状态订单数见下表。", "queried_database": True, "execution_status": "success",
+        "has_risk": False, "degraded": False, "selected_databases": ["erp_db"], "trace_id": "t-counts",
+        "steps": [{"database": "erp_db", "success": True,
+                   "final_sql": "SELECT status, COUNT(*) AS order_count FROM orders GROUP BY status",
+                   "column_units": {"order_count": "单"}}],
+    }, rows=[{"status": status, "order_count": count} for status, count in
+             (("待排产", 4), ("生产中", 7), ("待发货", 3), ("已发货", 9), ("已送达", 12), ("已取消", 2))])
+
+
+# SQL Agent 拿同一个会话里已有的统计作答、不查库（data_qa）：契约 data-part/valid/02 的形状
+DATA_QA = {"route": "data_qa", "answer": "上下文已有完整统计，无需重复查库。", "queried_database": False,
+           "execution_status": "not_applicable", "has_risk": False, "degraded": False, "degrade_reason": "",
+           "selected_databases": [], "trace_id": "t-qa", "steps": [], "evidence": []}
+# 交给模型的 not_applicable 那句话不看本轮状态：哪种先后顺序下都是这一句
+NOT_APPLICABLE = order_outcome("", False, {"outcome": "not_applicable"}).content
+
+
+async def test_a_later_delegation_that_did_not_query_keeps_the_data_this_turn_already_verified():
+    """
+    预取查到了各状态的订单数，模型换个说法又委派一次，SQL Agent 用会话里已有的统计走了 data_qa
+    （not_applicable）。这一次没查库，不能盖掉预取查到、核验过的数据：回答照样按那份数据渲染，
+    这一轮记下的业务数据（响应和 meta 的 business_data 都取自 fact_evidence）仍是 evidence。
+    交给模型的也不能是"没有返回数据"，那会被读成查询失败而转人工。data_qa 的回答照旧不是数据。
+    """
+    tools = _Sequence(_status_counts(), dict(DATA_QA))
+    prepared = await _prepared(tools, message="现在各个订单状态分别有多少单？", intent=_CountsIntent)
+    model = ScriptedModel(
+        tool_step(("call_1", "order_data_query", {"query": "统计每种订单状态各有多少单"})),
+        text_step("各状态的订单数见下。", "\n[[handoff:no]]"),
+    )
+    result = await _orchestrator((AgentType.ORDER, model)).run(prepared.request)
+
+    assert len(tools.delegations()) == 2
+    assert [(r["actor"], r["tool"], r["outcome"]) for r in result.trajectory] == [
+        ("rule", "knowledge_search", "found"),
+        ("rule", "order_data_query", "evidence"),
+        ("model", "order_data_query", "not_applicable"),
+    ]
+    business = prepared.request.fact_evidence["business_data"]
+    assert (business.get("outcome"), business.get("trace_id"), len(business.get("evidence") or [])) == (
+        "evidence", "t-counts", 12)
+    for status in ("待排产", "生产中", "待发货", "已发货", "已送达", "已取消"):
+        assert status in result.response
+    assert "12 单" in result.response
+    [reply] = model.requests[1]["messages"][-1]["content"]
+    assert "is_error" not in reply and reply["content"] == NOT_APPLICABLE and "不是查询失败" in NOT_APPLICABLE
+    for seen in (result.response, reply["content"], json.dumps(business, ensure_ascii=False, default=str)):
+        assert DATA_QA["answer"] not in seen
+
+
+# 查库路径、每一步都没成（契约 §4.6.1 的 failed）
+STEPS_FAILED = {"answer": "", "queried_database": True, "execution_status": "failed", "has_risk": False,
+                "degraded": False, "selected_databases": ["erp_db"], "trace_id": "t-fail", "evidence": [],
+                "steps": [{"database": "erp_db", "success": False, "truncated": False, "row_count": 0,
+                           "rows": [], "error": "statement timeout"}]}
+
+
+async def test_after_a_later_delegation_failed_a_declined_one_does_not_call_the_earlier_data_valid():
+    """
+    预取查到（evidence），模型再委派一次失败了（failed），又委派一次走了 data_qa（not_applicable）。
+    失败那次已经换掉了预取的数据，这一轮记下的是 failed。交给模型的仍是那句不看本轮状态的
+    not_applicable，不说之前的数据仍然有效，模型就不会照旧数字作答，和记下的结果对得上。
+    """
+    tools = _Sequence(_status_counts(), dict(STEPS_FAILED), dict(DATA_QA))
+    prepared = await _prepared(tools, message="现在各个订单状态分别有多少单？", intent=_CountsIntent,
+                               config=LoopConfig(budget=LoopBudget(max_delegations=2)))
+    model = ScriptedModel(
+        tool_step(("call_1", "order_data_query", {"query": "按状态统计订单数量"})),
+        tool_step(("call_2", "order_data_query", {"query": "统计每种订单状态各有多少单"})),
+        text_step("这次没能查到系统记录。", "\n[[handoff:yes]]"),
+    )
+    result = await _orchestrator((AgentType.ORDER, model)).run(prepared.request)
+
+    assert len(tools.delegations()) == 3
+    assert [(r["actor"], r["tool"], r["outcome"]) for r in result.trajectory] == [
+        ("rule", "knowledge_search", "found"),
+        ("rule", "order_data_query", "evidence"),
+        ("model", "order_data_query", "failed"),
+        ("model", "order_data_query", "not_applicable"),
+    ]
+    business = prepared.request.fact_evidence["business_data"]
+    assert (business.get("outcome"), business.get("trace_id")) == ("failed", "t-fail")
+    [declined] = model.requests[2]["messages"][-1]["content"]
+    assert declined["content"] == NOT_APPLICABLE
+    assert "12 单" not in result.response
+
+
+async def test_repeating_a_declined_query_after_a_failure_does_not_call_the_earlier_data_valid():
+    """
+    去重会把第一次的结果原样交回：模型查 Q 走了 data_qa，换个说法再查一次失败了，又原样查 Q。
+    这时记下的是 failed，复用的那句话也不能说之前的数据仍然有效。
+    """
+    tools = _Sequence(_status_counts(), dict(DATA_QA), dict(STEPS_FAILED))
+    prepared = await _prepared(tools, message="现在各个订单状态分别有多少单？", intent=_CountsIntent,
+                               config=LoopConfig(budget=LoopBudget(max_model_calls=4, max_delegations=2)))
+    model = ScriptedModel(
+        tool_step(("call_1", "order_data_query", {"query": "统计每种订单状态各有多少单"})),
+        tool_step(("call_2", "order_data_query", {"query": "按状态统计订单数量"})),
+        tool_step(("call_3", "order_data_query", {"query": "统计每种订单状态各有多少单"})),
+        text_step("这次没能查到系统记录。", "\n[[handoff:yes]]"),
+    )
+    result = await _orchestrator((AgentType.ORDER, model)).run(prepared.request)
+
+    assert len(tools.delegations()) == 3
+    assert [(r["actor"], r["outcome"], r["dedup"]) for r in result.trajectory if r["tool"] == "order_data_query"] == [
+        ("rule", "evidence", False),
+        ("model", "not_applicable", False),
+        ("model", "failed", False),
+        ("model", "not_applicable", True),
+    ]
+    business = prepared.request.fact_evidence["business_data"]
+    assert (business.get("outcome"), business.get("trace_id")) == ("failed", "t-fail")
+    [first] = model.requests[1]["messages"][-1]["content"]
+    [repeat] = model.requests[3]["messages"][-1]["content"]
+    assert "仍然有效" not in repeat["content"]
+    assert first["content"] == NOT_APPLICABLE
+    assert repeat["content"] == f"（与本轮之前的查询相同，结果复用）\n{NOT_APPLICABLE}"
+    assert "12 单" not in result.response
 
 
 async def test_a_model_outage_mid_loop_is_not_a_handoff():

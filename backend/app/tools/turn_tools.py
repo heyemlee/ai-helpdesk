@@ -509,8 +509,14 @@ def knowledge_outcome(text: str, used: bool, trace: dict[str, Any]) -> ToolOutco
 
 
 _ORDER_FAILED = frozenset({"unavailable", "failed", "error"})
+# not_applicable：下游判断这个问题不需要查库（走了 data_qa），它的回答不是数据，照旧不交给模型。
+# 这句话不能读成查询失败，否则模型照作答规则就会转人工（12-11 那一轮就是这样）。它也不能说本轮
+# 数据眼下怎样：结果进了去重表会被原样复用，同一步别的调用这时也还没进轨迹，"数据仍然有效"
+# 这类话迟早过期。它只说这次没有新数据、不影响之前的结果，任何时候都成立，因为 collect_evidence
+# 不让 not_applicable 换掉本轮更早的委派。
 _ORDER_NO_TEXT = {
-    "not_applicable": "业务系统判断这个问题不需要查库，没有返回数据。",
+    "not_applicable": ("这不是查询失败：业务系统判断这个问题不需要查库，这次没有返回新数据。"
+                       "本轮之前各次查询的结果不受影响，仍以各自返回的结果为准。"),
     "empty": "业务系统查了，但没有可以讲的内容。",
 }
 

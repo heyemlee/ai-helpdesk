@@ -33,6 +33,11 @@ def collect_evidence(evidence, trajectory=(), *, lookup_goal=None):
             if trace.get("policy_lookup"):
                 knowledge.update({k: trace[k] for k in ("policy_lookup", "lookup_status", "lookup_scope", "degraded") if k in trace})
         elif entry.get("tool") == "order_data_query" and trace.get("attempted"):
+            if trace.get("outcome") == "not_applicable" and business.get("attempted"):
+                # The downstream declined to query (data_qa): no rows, nothing that can
+                # be evidence. It says nothing about what an earlier delegation in this
+                # turn returned, so it replaces neither that data nor that failure.
+                continue
             if is_empty_trace(trace) and not assess_lookup(trace, lookup_goal)["covers_goal"]:
                 limited = restrict_lookup(trace, lookup_goal)
                 if business.get("attempted"):
