@@ -6,7 +6,7 @@ import { fireEvent, render, screen, within, waitFor } from '@/test/render'
 import { fixtureJson } from '@/test/fixtures'
 import type { TurnProjection, TurnEvent } from '@/api/types'
 import { applyStreamEvent, withTurn, type ChatMessage } from '@/hooks/useChatStream'
-import { api, caseApi } from '@/api/client'
+import { api, ApiError, caseApi } from '@/api/client'
 import { buildTrace, evidence, sections, type Selection } from '@/lib/explorer'
 import App from '@/App'
 import { SystemExplorer, AnswerSources } from '../SystemExplorer'
@@ -99,6 +99,23 @@ describe('System Explorer', () => {
     expect(document.body.textContent).not.toMatch(/private-model|private-raw|other-conversation/)
     await userEvent.click(screen.getByRole('button', { name: 'Retrieval' }))
     expect(screen.getByText('Follow-up lookup')).toBeVisible()
+  })
+
+  it('keeps the live timeline until the event log has been written in full', async () => {
+    const turn_id = answer.turn_id
+    const started: TurnEvent = { turn_id, seq: 1, type: 'tool_started', data: { tool: 'knowledge_search' }, body: {} }
+    vi.mocked(api.turnEvents)
+      .mockRejectedValueOnce(new ApiError(404, 'not written yet'))
+      .mockResolvedValueOnce({ turn_id, events: [started] })
+      .mockResolvedValue({ turn_id, events: [started, { turn_id, seq: 2, type: 'turn_completed', data: {}, body: {} }] })
+    const m: ChatMessage = { ...withTurn(empty, answer),
+      progress: [{ stage: 'helpdesk.retrieval', label: 'rewrite', phase: 'rewrite', round: 1, status: 'ok' }] }
+    show(<Harness m={m} />)
+    expect(screen.getByText('Rewrite query')).toBeVisible()
+    await waitFor(() => expect(api.turnEvents).toHaveBeenCalledTimes(2), { timeout: 3_000 })
+    expect(screen.queryByText('Start lookup')).toBeNull()
+    expect(screen.queryByText(/Event log unavailable/)).toBeNull()
+    expect(await screen.findByText('Start lookup', undefined, { timeout: 3_000 })).toBeVisible()
   })
 
   it('links a policy passage and shows real case versions independently from a handoff', async () => {

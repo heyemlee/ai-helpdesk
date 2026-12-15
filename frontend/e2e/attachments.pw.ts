@@ -1,6 +1,14 @@
-import { test, expect } from '@playwright/test'
+import { test, expect, type Page } from '@playwright/test'
 import path from 'node:path'
 const fixture = (name: string) => path.join(import.meta.dirname, 'fixtures', name)
+
+/** The admin entry lives on the settings page; the always-present query-history link proves it rendered. */
+async function expectNoAdminEntry(page: Page) {
+  await page.goto('/#/settings')
+  await expect(page.getByRole('link', { name: '查询历史' })).toBeVisible()
+  await expect(page.getByRole('link', { name: '管理与诊断' })).toHaveCount(0)
+  await expect(page.locator('a[href^="#/admin"]')).toHaveCount(0)
+}
 
 test.beforeEach(async ({ page }, info) => {
   await page.addInitScript(() => localStorage.setItem('helpdesk.lang', 'zh'))
@@ -15,7 +23,7 @@ test.beforeEach(async ({ page }, info) => {
 })
 
 test('employee role can submit a Case but cannot administer or take over work', async ({ page }) => {
-  await expect(page.locator('.nav-admin')).toHaveCount(0)
+  await expectNoAdminEntry(page)
   expect((await page.request.get('/api/admin/employees')).status()).toBe(403)
   expect((await page.request.get('/api/tickets')).status()).toBe(403)
   await page.goto('/#/tickets')
@@ -52,7 +60,7 @@ test('two tabs preserve a draft during an outage and erase it when another emplo
   await expect(other.locator('.desk-person').filter({ hasText: 'browser-employee' })).toBeVisible()
   await expect(other.getByLabel('补充说明')).toHaveValue('')
   expect(await other.evaluate(() => sessionStorage.getItem('helpdesk.pending-case'))).toBeNull()
-  await expect(other.locator('.nav-admin')).toHaveCount(0)
+  await expectNoAdminEntry(other)
   await other.close()
 })
 

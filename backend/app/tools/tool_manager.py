@@ -596,7 +596,7 @@ class ToolManager:
         # 补检这一轮的改写和重排在事件日志里标 round=2
         with retrieval_stage("rewrite", 2, reason="insufficient_evidence") as stage, model_call_tag(round=2):
             more, rewrite_failed = await self._rewritten(query, hint=outcome.missing)
-            stage.update(queries=len(more), status="failed" if rewrite_failed else "ok")
+            stage.update(queries=len(more), status="degraded" if rewrite_failed else "ok")
         if rewrite_failed:
             # 补检这一轮的改写没调成：手里只有原始查询，再检一遍拿回来的还是第一轮
             # 那批候选。第一轮的结论照旧算数，不为了一次失败的调用再重排一遍。

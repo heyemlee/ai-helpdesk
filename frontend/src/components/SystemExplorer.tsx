@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { api, caseApi } from '@/api/client'
+import { api, ApiError, caseApi } from '@/api/client'
 import { usePermissions } from '@/auth/session'
 import { useTicket } from '@/api/hooks'
 import { useSqlRun, useSqlRunEvents } from '@/api/sql/hooks'
 import { useT } from '@/i18n'
-import { buildTrace, display, evidence, sections, type Fields, type Node, type Section, type Selection, type Source } from '@/lib/explorer'
+import { buildTrace, display, evidence, logComplete, sections, type Fields, type Node, type Section, type Selection, type Source } from '@/lib/explorer'
 import { href } from '@/lib/route'
 import type { ChatMessage } from '@/hooks/useChatStream'
 import { useRestoredTurn, type RestoredTurn } from '@/hooks/useRestoredTurn'
@@ -14,6 +14,7 @@ import { RunLink } from './RunLink'
 import { Icon } from './Icon'
 
 type PickSource = (s: Selection) => void
+const LOG_POLLS = 5
 const titles: Record<string, [string, string]> = {
   Trace: ['Trace', '轨迹'], Sources: ['Sources', '依据'], Retrieval: ['Retrieval', '检索'],
   Handoff: ['Handoff', '转人工'], Revisions: ['Revisions', '版本'],
@@ -254,9 +255,17 @@ export function SystemExplorer({ message, question, base, selection, select, res
     queryFn: async () => {
       const data = await api.turnEvents(base, id!)
       return data.turn_id === id ? data.events.filter(e => e.turn_id === id) : []
-    }, retry: false, staleTime: 30_000,
+    },
+    // The result frame arrives before the batched event writer flushes: a 404 or a log
+    // without its terminal event right after a turn usually means "not written yet".
+    retry: (count, error) => error instanceof ApiError && error.status === 404 && count < LOG_POLLS,
+    retryDelay: count => Math.min(500 * 2 ** count, 4_000),
+    refetchInterval: q => q.state.data && !logComplete(q.state.data) && q.state.dataUpdateCount < LOG_POLLS ? 1_000 : false,
+    staleTime: q => logComplete(q.state.data) ? 30_000 : 0,
   })
-  const nodes = buildTrace(message, log.data, question)
+  // A partial log would replace the complete live progress timeline, so only trust a finished one.
+  const complete = logComplete(log.data)
+  const nodes = buildTrace(message, complete || !message.progress?.length ? log.data : undefined, question)
   const tabs = sections(message, nodes)
   const section = tabs.includes(selection.section) ? selection.section : 'Trace'
   const { sources, knowledge, docs, data } = evidence(message)

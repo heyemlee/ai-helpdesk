@@ -32,6 +32,20 @@ async def test_retrieval_rounds_emit_counts_without_customer_or_model_text():
 
 
 @pytest.mark.asyncio
+async def test_a_failed_follow_up_rewrite_is_degraded_not_failed():
+    """The turn still answers with round 1's evidence, so the step must not show as a failure."""
+    manager = ToolManager.__new__(ToolManager)
+    manager._rewritten = AsyncMock(side_effect=[(["q"], False), (["q"], True)])
+    manager._recall = AsyncMock(return_value=[{"content": "c"}])
+    manager._rerank = AsyncMock(return_value=RerankOutcome(["c"], True, sufficient=False, missing="m"))
+    with patch("app.events.retrieval.events") as recorder:
+        result = await manager._search_with_rewrite("knowledge_search", "q")
+    assert result.success
+    recorded = [call.args[1] for call in recorder.return_value.emit.call_args_list]
+    assert [(r["phase"], r["round"], r["status"]) for r in recorded][-1] == ("rewrite", 2, "degraded")
+
+
+@pytest.mark.asyncio
 async def test_progress_is_request_local_and_does_not_swallow_cancellation():
     async def run(n):
         frames = []

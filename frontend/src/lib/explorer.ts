@@ -110,6 +110,10 @@ function recordedNodes(events: TurnEvent[]): Node[] {
   })
 }
 
+export const TERMINAL_EVENTS = ['turn_completed', 'turn_aborted', 'turn_failed', 'turn_abandoned']
+/** The backend writes the log asynchronously: a log without a terminal event is still being written. */
+export const logComplete = (events: TurnEvent[] = []) => events.some(e => TERMINAL_EVENTS.includes(e.type))
+
 export function buildTrace(m: ChatMessage, events: TurnEvent[] = [], question?: string): Node[] {
   const nodes: Node[] = []
   const { meta, routing, result } = m
@@ -126,7 +130,7 @@ export function buildTrace(m: ChatMessage, events: TurnEvent[] = [], question?: 
   if (degrade?.level) add('degrade', 'degraded', { ...degrade })
   const logged = recordedNodes(events)
   // Retain the position of background events following the terminal event.
-  const end = logged.findIndex(n => ['turn_completed', 'turn_aborted', 'turn_failed', 'turn_abandoned'].includes(n.kind))
+  const end = logged.findIndex(n => TERMINAL_EVENTS.includes(n.kind))
   const terminal = end >= 0 ? logged.slice(end) : []
   if (logged.length) {
     nodes.push(...(end >= 0 ? logged.slice(0, end) : logged))
