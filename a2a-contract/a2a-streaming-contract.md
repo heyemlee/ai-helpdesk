@@ -1974,6 +1974,6 @@ v1.8 起再加一条，防的是**第五种**漂移——**契约漏掉了跑生
 
 **服务端何时标注。** 只看本次执行的 SQL，不看语义层，也不按列名推断：最外层 SELECT 的输出列写了别名、别名底下正好是 `COUNT(*)`、`COUNT(col)` 或 `COUNT(DISTINCT col)`，并且这个输出列名不和别的列重名，才标 `count`。以下一律不标，按 §4.6.5 照旧是「单位未知」：没写别名的计数（执行结果里的列名随数据库而变，SQLite 叫 `COUNT(*)`、PostgreSQL 叫 `count`）；窗口里的 `COUNT(*) OVER (...)`；带 `FILTER` 的计数；对计数再运算（`COUNT(*) * 100 / n`、`COALESCE(COUNT(*), 0)`）；`SUM(CASE WHEN … THEN 1 ELSE 0 END)`；CTE 或子查询里算好、外层只是引用的计数列；UNION 等集合运算。判不准就不给，和其他单位一样。
 
-**调用方。** `count` 和其他单位一样参与核验：证据单元的 `unit` 必须等于该步 `column_units` 里的值。核验通过的计数可以当事实陈述（「已交付 129 单」）；员工主草稿只显示数字，不显示单位标识本身。其他数值列缺单位时的处置不变。
+**调用方。** `count` 和其他单位一样参与核验：证据单元的 `unit` 必须等于该步 `column_units` 里的值。核验通过的计数可以当事实陈述（「已交付 129 单」）；员工主草稿只显示数字，不显示单位标识本身；给模型看的内容（委派回执、答案守卫的出处文本）保留 `count`，回执里另附一句说明它是数到的行数，不是件数也不是金额——字段名就是 SQL 别名，可能看起来像数量或金额（`COUNT(*) AS total_quantity`）。其他数值列缺单位时的处置不变。
 
-实现可复核入口：`ai-sql-agent/src/ai_sql_agent/pipeline/provenance.py` 的 `_count_outputs`、`column_units` 与 `dictionary_units`（语义自检的提示词只收数据字典里的单位，计数单位不进去），`backend/app/core/business_facts.py` 的 `unit_suffix`；双边回归为 `ai-sql-agent/tests/test_business_outcome.py`、`backend/tests/test_stage4_evidence.py`，载荷样例为 `fixtures/data-part/valid/05-count-unit.json`（`dp-valid-05`）。未发布 tag。
+实现可复核入口：`ai-sql-agent/src/ai_sql_agent/pipeline/provenance.py` 的 `_count_outputs`、`column_units` 与 `dictionary_units`（语义自检的提示词只收数据字典里的单位，计数单位不进去），`backend/app/core/business_facts.py` 的 `unit_suffix`、`COUNT_LEGEND`；双边回归为 `ai-sql-agent/tests/test_business_outcome.py`、`backend/tests/test_stage4_evidence.py`，载荷样例为 `fixtures/data-part/valid/05-count-unit.json`（`dp-valid-05`）。未发布 tag。

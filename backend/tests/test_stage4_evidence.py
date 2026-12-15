@@ -6,7 +6,7 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
-from app.core.business_facts import render_cells, render_draft, verified_cells
+from app.core.business_facts import COUNT_LEGEND, render_cells, render_draft, verified_cells
 from app.core.evidence import assess, normalize_delegation_result
 
 
@@ -84,13 +84,39 @@ COUNT_ROWS = [{"order_status": "已交付", "order_count": 129}, {"order_status"
 
 def test_a_count_with_the_count_unit_is_a_verified_fact_shown_as_its_number():
     """Contract §4.6.5 v1.16: COUNT columns carry `count` and pass the unit rule.
-    The draft shows the number alone, never "129 count"."""
+    The staff draft shows the number alone, never "129 count"."""
     cells, issues = verified_cells(evidence_payload(COUNT_ROWS, units={"order_count": "count"}))
     assert not issues
     assert {c["value"]: c["unit"] for c in cells if c["field"] == "order_count"} == {129: "count", 7: "count"}
-    lines = render_cells(cells).splitlines()
+    lines = render_draft([], {"attempted": True, "evidence": cells}).splitlines()
     assert "- order count: 129" in lines and "- order count: 7" in lines
-    assert not any("129 count" in line or line.endswith(" count") for line in lines)
+    assert not any(line.endswith(" count") for line in lines)
+    assert COUNT_LEGEND not in lines
+
+
+def test_what_the_model_reads_keeps_the_count_unit_and_says_what_it_means():
+    """The field name is the SQL alias. Under a quantity-like alias a bare number would read
+    as a verified goods quantity, so the model's receipt keeps `count` and explains it."""
+    rows = [{"order_no": "SO-1", "total_quantity": 3}]
+    cells, issues = verified_cells(evidence_payload(rows, units={"total_quantity": "count"}))
+    assert not issues
+    lines = render_cells(cells, model_context=True).splitlines()
+    assert "- total quantity: 3 count" in lines
+    assert lines[-1] == COUNT_LEGEND and "不是货物件数" in COUNT_LEGEND and "不是金额" in COUNT_LEGEND
+
+
+def test_the_model_receipt_has_no_count_legend_without_counts():
+    cells, _ = verified_cells(evidence_payload())
+    text = render_cells(cells, model_context=True)
+    assert "150 USD" in text and COUNT_LEGEND not in text
+
+
+def test_the_answer_guard_grounding_keeps_the_count_unit():
+    from app.tools.turn_tools import business_grounding
+
+    cells, _ = verified_cells(evidence_payload(COUNT_ROWS, units={"order_count": "count"}))
+    grounding = business_grounding("", {"evidence": cells}).splitlines()
+    assert "- order count: 129 count" in grounding
 
 
 def test_a_count_without_its_unit_is_still_not_a_fact():
