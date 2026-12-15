@@ -1638,7 +1638,7 @@ class Text2SQLPipeline:
                         if self.config.enable_intermediate_self_check
                         else ""
                     ),
-                    column_units=units,
+                    column_units=provenance.dictionary_units(units),
                     key_facts=provenance.record_key_facts(
                         self.semantic, database=sql_cot_step.database, sql=final_sql,
                         dialect=step_dialect, columns=list(execution_result.columns or [])),

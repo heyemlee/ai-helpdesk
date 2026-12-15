@@ -645,7 +645,7 @@ class AgentLoop:
                         if pipeline.config.enable_intermediate_self_check
                         else ""
                     ),
-                    column_units=units,
+                    column_units=provenance.dictionary_units(units),
                     key_facts=provenance.record_key_facts(
                         pipeline.semantic,
                         database=handle.database,
