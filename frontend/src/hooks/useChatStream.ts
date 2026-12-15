@@ -31,6 +31,8 @@ export interface ChatMessage {
   agentType?: string
   /** 恢复的助手消息那一轮建出的工单（按 turn_id，老记录按 request_id 从工单列表对上的） */
   ticketId?: string
+  caseId?: string
+  caseVersion?: number
   /** 恢复的助手消息是哪一轮：按它取回这一轮的经过。老记录、老后端没有 */
   turnId?: string
   /** 排队模式：这一轮的 run。断线之后按它续流 */
@@ -53,7 +55,16 @@ const newId = () =>
  */
 export function applyStreamEvent(m: ChatMessage, evt: StreamEvent): ChatMessage {
   switch (evt.event) {
-    case 'progress': return { ...m, progress: [...(m.progress ?? []), evt.data] }
+    case 'progress': {
+      const progress = [...(m.progress ?? [])]
+      const p = evt.data
+      // One visible row per retrieval phase, even when SQL runs concurrently.
+      const i = p.stage === 'helpdesk.retrieval' && p.status !== 'running'
+        ? progress.findIndex(x => x.stage === p.stage && x.phase === p.phase && x.round === p.round && x.status === 'running') : -1
+      if (i >= 0) progress[i] = p
+      else progress.push(p)
+      return { ...m, progress }
+    }
     case 'meta':    return { ...m, meta: evt.data }
     case 'routing': return { ...m, routing: evt.data }
     case 'delta':   return { ...m, content: m.content + evt.data.text }
@@ -184,6 +195,7 @@ export function useChatStream(
   onConversationId: (id: string) => void,
   onConversationLost?: () => void,
   onCaseId?: (id: string) => void,
+  canReadTickets = true,
 ) {
   const [messages, setMessages] = useState<ChatMessage[]>([])
   const [busy, setBusy] = useState(false)
@@ -221,7 +233,8 @@ export function useChatStream(
           if (cancelled) return
           setMessages(c.messages.filter(m => m.role === 'user' || m.role === 'assistant').map(m => ({
             id: m.message_id, role: m.role as 'user' | 'assistant', content: m.content, restored: true,
-            ticketId: c.id, attachments: (m.attachment_ids || []).map(id => ({ id,
+            ticketId: c.id, caseId: c.id, caseVersion: m.version, turnId: m.turn_id || undefined, runId: m.run_id,
+            attachments: (m.attachment_ids || []).map(id => ({ id,
               filename: c.materials.find(a => a.attachment_id === id)?.attachment?.filename })),
           })))
           const running = c.runs.some(r => r.status === 'queued' || r.status === 'running')
@@ -244,7 +257,7 @@ export function useChatStream(
     Promise.all([
       api.conversation(settings.apiBaseUrl, id),
       // 工单只是给历史消息补一个链接：取不到（没有钥匙、老后端）不影响恢复对话本身
-      api.tickets(settings.apiBaseUrl).then((res) => res.tickets).catch(() => []),
+      canReadTickets ? api.tickets(settings.apiBaseUrl).then((res) => res.tickets).catch(() => []) : [],
     ])
       .then(([res, tickets]) => {
         if (cancelled) return
@@ -260,7 +273,7 @@ export function useChatStream(
       .finally(() => { if (!cancelled) setRestoring(false) })
     return () => { cancelled = true }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [settings.conversationId, settings.apiBaseUrl, settings.caseId])
+  }, [settings.conversationId, settings.apiBaseUrl, settings.caseId, canReadTickets])
 
   const send = useCallback(
     async (text: string, streaming: boolean, materials?: ChatMaterials) => {

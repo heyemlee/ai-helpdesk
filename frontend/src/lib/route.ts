@@ -7,7 +7,7 @@ import { useCallback, useEffect, useState } from 'react'
  * "浏览器后退能回到列表""刷新后还停在这篇文档"这三件事都只需要地址栏里
  * 有个位置。hash 不经过服务器，开发代理、nginx 和后端的静态挂载都不用配。
  */
-export type View = 'chat' | 'knowledge' | 'tickets' | 'data' | 'admin'
+export type View = 'home' | 'settings' | 'chat' | 'knowledge' | 'tickets' | 'data' | 'admin'
 export type AdminTab = 'overview' | 'models' | 'sql' | 'sops' | 'monitor' | 'eval' | 'inspector'
 export type KnowledgeMode = 'browse' | 'ask'
 /** 数据（SQL Agent）的几页：问数、数据浏览、查询历史，以及一次查询的经过 */
@@ -15,9 +15,9 @@ export type DataPage = 'ask' | 'explore' | 'history' | 'run'
 export const DATA_TABS: Exclude<DataPage, 'run'>[] = ['ask', 'explore', 'history']
 
 export type Route =
-  | { view: 'chat' }
+  | { view: 'chat' | 'home' | 'settings' }
   | { view: 'knowledge'; mode: KnowledgeMode; docId?: string; category?: string }
-  | { view: 'tickets'; ticketId?: string }
+  | { view: 'tickets'; ticketId?: string; isCase?: boolean }
   | DataRoute
   | { view: 'admin'; tab: AdminTab }
 
@@ -41,6 +41,8 @@ export function parseRoute(hash: string): Route {
   const [head, second, third, fourth] = path.replace(/^#\/?/, '').split('/').map((p) => {
     try { return decodeURIComponent(p) } catch { return p }
   })
+  if (head === 'home' || head === 'settings') return { view: head }
+  if (head === 'cases') return { view: 'tickets', ticketId: second, isCase: true }
   if (head === 'data') return parseDataRoute(second, third, fourth, query)
   if (head === 'knowledge') {
     if (second === 'doc' && third) return { view: 'knowledge', mode: 'browse', docId: third }
@@ -69,6 +71,9 @@ const seg = encodeURIComponent
 
 /** 各个位置的链接。组件里一律用这里的函数拼，不手写 hash 字符串。 */
 export const href = {
+  home: () => '#/home',
+  settings: () => '#/settings',
+  case: (id: string) => '#/cases/' + seg(id),
   chat: () => '#/chat',
   knowledge: (mode: KnowledgeMode = 'browse') => (mode === 'ask' ? '#/knowledge/ask' : '#/knowledge'),
   document: (docId: string) => `#/knowledge/doc/${encodeURIComponent(docId)}`,
@@ -90,17 +95,22 @@ export const href = {
   dataRun: (runId: string) => `#/data/runs/${seg(runId)}`,
 }
 
+function currentRoute() {
+  const start = globalThis.localStorage?.getItem('helpdesk.start')
+  return parseRoute(window.location.hash || (start === 'home' || start === 'tickets' ? '#/' + start : '#/chat'))
+}
+
 export function useRoute(): { route: Route; navigate: (to: string) => void } {
-  const [route, setRoute] = useState<Route>(() => parseRoute(window.location.hash))
+  const [route, setRoute] = useState<Route>(currentRoute)
 
   useEffect(() => {
-    const sync = () => setRoute(parseRoute(window.location.hash))
+    const sync = () => setRoute(currentRoute())
     window.addEventListener('hashchange', sync)
     return () => window.removeEventListener('hashchange', sync)
   }, [])
 
   const navigate = useCallback((to: string) => {
-    if (window.location.hash === to) return
+    if (window.location.hash === to) { setRoute(parseRoute(to)); return }
     window.location.hash = to
     // jsdom 和个别内嵌浏览器不在同一个事件循环里派发 hashchange，这里直接同步一次
     setRoute(parseRoute(to))

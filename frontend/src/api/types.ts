@@ -55,6 +55,7 @@ export interface KnowledgeSource {
 
 /** 这一轮知识检索走了哪条路。老后端没有这个字段，整个对象可能缺失。 */
 export interface KnowledgeTrace {
+  lookup_status?: string
   attempted?: boolean
   /** direct = 规则快通道直检；rewrite_rerank = 改写 + 并行召回 + 重排 */
   mode?: 'direct' | 'rewrite_rerank' | ''
@@ -73,6 +74,7 @@ export type BusinessDataOutcome =
   | 'paused'
 
 export interface BusinessDataTrace {
+  evidence_payload?: { steps?: { database: string; final_sql?: string; success?: boolean; row_count?: number; truncated?: boolean }[] }
   evidence?: Record<string, unknown>[]
   evidence_issues?: string[]
   observed_at?: string | null
@@ -92,6 +94,9 @@ export interface BusinessDataTrace {
 
 export interface ChatResponse {
   case_id?: string
+  case_applied?: boolean
+  case_version?: number
+  case_rejection?: string
   next_run_id?: string
   conv_id: string
   response: string
@@ -280,8 +285,24 @@ export interface ConversationResponse {
 // progress 在 meta 之前：准备阶段（记忆、意图、检索、委派查库）本身就要十几到
 // 四十秒，以前这段是纯空白。委派走 A2A 时下游每进一个阶段推一条。
 
+/** GET /turns/{turn_id}/events，原文超过保留期后 body 可能为空。 */
+export interface TurnEvent {
+  turn_id: string
+  seq: number
+  type: string
+  agent?: string
+  call_id?: string
+  step?: number | null
+  t_ms?: number
+  data: Record<string, unknown>
+  body?: Record<string, unknown> | null
+}
+
 /** 准备阶段的进度。stage 是契约面的机器可读标识，label 是已经本地化好的文案。 */
 export interface StreamProgressEvent {
+  phase?: string
+  round?: number
+  status?: string
   /** 下游透传的阶段名（契约 §4.5），或本系统自己的 `helpdesk.*` 阶段 */
   stage: string
   /** 后端给的文案。`helpdesk.*` 阶段前端按界面语言自己出文案，这个只作兜底 */
@@ -817,7 +838,7 @@ export interface CaseSummary {
   pending_fields: string[]
 }
 export interface CaseDetail extends CaseSummary {
-  messages: { seq: number; role: string; content: string; message_id: string; run_id: string; version: number; attachment_ids?: string[] }[]
+  messages: { turn_id?: string; seq: number; role: string; content: string; message_id: string; run_id: string; version: number; attachment_ids?: string[] }[]
   drafts: { id: string; body: string; body_hash: string; version: number; control_version: number;
     status: string; valid: boolean; invalid_reason: string; approved_by: string | null; evidence: unknown[] }[]
   materials: { attachment_id: string; sha256: string; message_id: string; version: number; attachment?: Attachment }[]

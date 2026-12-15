@@ -2,6 +2,8 @@ import { ScopeFields } from './PolicyFields'
 import type { PolicyScope } from '@/api/types'
 import { useEffect, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
+import { AnswerSources, CachedSources } from './SystemExplorer'
+import type { Selection } from '@/lib/explorer'
 import { MessageBubble } from './MessageBubble'
 import { Icon, type IconName } from './Icon'
 import type { ChatMaterials, ChatMessage } from '@/hooks/useChatStream'
@@ -68,11 +70,13 @@ export function ScopeGuide({ capabilities }: { capabilities?: HealthResponse['ca
   )
 }
 
-export function ChatPanel({ messages, busy, onSend, onInspect, explain, restoring, capabilities, routingConfig, base, caseId, onCaseChange }: {
+export function ChatPanel({ messages, busy, onSend, onInspect, inspected, activeSource, explain, restoring, capabilities, routingConfig, base, caseId, onCaseChange }: {
   messages: ChatMessage[]
   busy: boolean
   onSend: (text: string, materials?: ChatMaterials) => void | Promise<boolean>
-  onInspect: (m: ChatMessage) => void
+  onInspect: (m: ChatMessage, selection?: Selection) => void
+  inspected?: ChatMessage
+  activeSource?: string
   explain?: boolean
   /** 正在从服务端拉刷新前的历史 */
   restoring?: boolean
@@ -85,6 +89,7 @@ export function ChatPanel({ messages, busy, onSend, onInspect, explain, restorin
   const { t, lang } = useT(), en = lang === 'en'
   const [draft, setDraft] = useState('')
   const [policyScope, setPolicyScope] = useState<PolicyScope>({})
+  const [toolsOpen, setToolsOpen] = useState(!!caseId)
   const [scopeOpen, setScopeOpen] = useState(false)
   const [attachments, setAttachments] = useState<Attachment[]>([])
   const [uploading, setUploading] = useState(false)
@@ -92,8 +97,15 @@ export function ChatPanel({ messages, busy, onSend, onInspect, explain, restorin
   const [caseChoice, setCaseChoice] = useState(caseId || '')
   const [caseList, setCaseList] = useState<CaseSummary[]>([])
   const [issueType, setIssueType] = useState<CaseSummary['issue_type']>('general')
-  useEffect(() => { if (caseId) setCaseChoice(caseId) }, [caseId])
-  useEffect(() => { if (base) void caseApi.list(base).then(r => setCaseList(r.tickets)).catch(() => {}) }, [base, caseId])
+  useEffect(() => {
+    if (caseId) { setCaseChoice(caseId); setToolsOpen(true) }
+  }, [caseId])
+  useEffect(() => {
+    if (!base || !toolsOpen) return
+    let current = true
+    void caseApi.list(base).then(r => { if (current) setCaseList(r.tickets) }).catch(() => {})
+    return () => { current = false }
+  }, [base, caseId, toolsOpen])
   const listRef = useRef<HTMLDivElement>(null)
   const areaRef = useRef<HTMLTextAreaElement>(null)
   const followLatest = useRef(true)
@@ -162,11 +174,8 @@ export function ChatPanel({ messages, busy, onSend, onInspect, explain, restorin
             <div className="thinking"><span className="pulse" />{t('cw.restoring')}</div>
           </div>
         ) : messages.length === 0 ? (
-          // 「可以查询什么」的完整说明只留在顶栏的弹层里：第一屏只说一句，
-          // 依据和工单的细节等回复里真出现时再讲（依据列表、工单卡下面都有）
           <div className="thread-empty">
             <h2>{t('cw.empty.title')}</h2>
-            <p>{t('cw.empty.body')}</p>
           </div>
         ) : (
           <div className="thread-inner">
@@ -176,8 +185,16 @@ export function ChatPanel({ messages, busy, onSend, onInspect, explain, restorin
               </p>
             )}
             {messages.map((m) => (
-              <div key={m.id}><div className="attachment-grid">{m.attachments?.map(a => <AttachmentView key={a.id} base={base || '/api'} id={a.id} name={a.filename} />)}</div>
-                <MessageBubble message={m} explain={explain} base={base} routingConfig={routingConfig} onInspect={() => onInspect(m)} /></div>
+              <div key={m.id} className="desk-turn"><div className="attachment-grid">{m.attachments?.map(a => <AttachmentView key={a.id} base={base || '/api'} id={a.id} name={a.filename} />)}</div>
+                <MessageBubble message={m} explain={explain} base={base} routingConfig={routingConfig} onInspect={() => onInspect(m)}
+                  sources={m.restored && m.turnId && base
+                    ? <CachedSources base={base} message={m} active={inspected?.id === m.id ? activeSource : undefined}
+                        select={target => onInspect(m, target)} />
+                    : <AnswerSources message={m} active={inspected?.id === m.id ? activeSource : undefined}
+                        select={target => onInspect(m, target)} />} />
+                {m.role === 'assistant' && messages.length > 2 && <button className="icon-btn desk-inspect" aria-pressed={inspected?.id === m.id}
+                  aria-label="System Explorer" title="System Explorer" onClick={() => onInspect(m)}><Icon name="nodes" size={16} /></button>}
+              </div>
             ))}
           </div>
         )}
@@ -208,10 +225,13 @@ export function ChatPanel({ messages, busy, onSend, onInspect, explain, restorin
               {attachments.length > 0 && <p className="composer-attachments-hint">{files.hint}</p>}
             </div>
           )}
+          <button type="button" aria-label={en ? 'Message options' : '消息选项'} className="desk-plus"
+            aria-expanded={toolsOpen} aria-controls="desk-tools" data-active={!!caseChoice || !!scopeCount || !!attachments.length}
+            onClick={() => setToolsOpen(!toolsOpen)}><Icon name={toolsOpen ? 'close' : 'plus'} /></button>
           <label className="sr-only" htmlFor="draft">{t('cw.composeLabel')}</label>
           <textarea
             id="draft" ref={areaRef} rows={1} value={draft} disabled={restoring}
-            placeholder={t('cw.placeholder')}
+            placeholder={empty ? en ? 'Ask AI Helpdesk…' : '提问…' : en ? 'Ask a follow-up…' : '继续提问…'}
             onChange={(e) => { setDraft(e.target.value); grow() }}
             onKeyDown={(e) => {
               // 输入法组合中的 Enter 是「确认候选」，不是「发送」。少了 isComposing
@@ -224,7 +244,7 @@ export function ChatPanel({ messages, busy, onSend, onInspect, explain, restorin
           />
           {/* 一行工具栏：左边是这条消息的附加选项，右边是发送。下拉框仍是原生 select，只换了外观 */}
           <div className="composer-bar">
-            <div className="composer-tools">
+            <div className="composer-tools" id="desk-tools" hidden={!toolsOpen}>
               <label className={attachDisabled ? 'composer-tool composer-attach is-disabled' : 'composer-tool composer-attach'}
                 title={`${en ? 'Add order or delivery image' : '添加订单、标签或配送图片'} · ${files.hint}`}>
                 <Icon name="plus" size={16} />
@@ -259,7 +279,7 @@ export function ChatPanel({ messages, busy, onSend, onInspect, explain, restorin
             </button>
           </div>
           {/* 这几个输入框在 form 里：拦住 Enter，否则填完一格回车就把消息发出去了 */}
-          {scopeOpen && <div id="composer-scope" className="composer-scope"
+          {toolsOpen && scopeOpen && <div id="composer-scope" className="composer-scope"
             onKeyDown={e => { if (e.key === 'Enter') e.preventDefault() }}>
             <ScopeFields value={policyScope} onChange={setPolicyScope} />
           </div>}
@@ -272,14 +292,12 @@ export function ChatPanel({ messages, busy, onSend, onInspect, explain, restorin
           <div className="suggestions starters" role="group" aria-label={t('cw.examples')}>
             {samples.map((sample) => (
               <button key={sample.question} type="button" className="suggestion" onClick={() => fill(sample.question)}>
-                <Icon name={sample.icon} size={14} />{t(sample.label)}
+                <Icon name={sample.icon} size={16} /><span>{t(sample.label)}</span><Icon name="right" size={14} />
               </button>
             ))}
           </div>
         )}
-        <p className="composer-hint">
-          <Icon name="shield" size={12} />{t('cw.hint')}
-        </p>
+
       </div>
     </>
   )

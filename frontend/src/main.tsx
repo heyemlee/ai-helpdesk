@@ -3,7 +3,7 @@ import { createRoot } from 'react-dom/client'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import App from './App'
 import { SessionGate } from './auth/session'
-import { LangProvider } from './i18n'
+import { LangProvider, useT } from './i18n'
 import './index.css'
 
 const queryClient = new QueryClient({
@@ -18,6 +18,11 @@ const queryClient = new QueryClient({
   },
 })
 
+function Workspace() {
+  const { lang } = useT()
+  return <SessionGate english={lang === 'en'}><App /></SessionGate>
+}
+
 const root = document.getElementById('root')
 if (!root) throw new Error('找不到 #root 挂载点')
 
@@ -25,7 +30,7 @@ createRoot(root).render(
   <StrictMode>
     <QueryClientProvider client={queryClient}>
       <LangProvider>
-        <SessionGate><App /></SessionGate>
+        <Workspace />
       </LangProvider>
     </QueryClientProvider>
   </StrictMode>,
