@@ -22,7 +22,7 @@ from app.core.openai_compat import ToolsUnsupportedError
 from app.memory.conversation_memory import MemoryContext
 from app.tools.sql_agent_client import SQLAgentClient
 from app.tools.tool_manager import ToolResult
-from app.tools.turn_tools import Prefetch, loop_tools
+from app.tools.turn_tools import Prefetch, loop_tools, order_outcome
 
 KNOWLEDGE = [{"title": "补件流程", "content": "缺件补发在核实后安排。", "score": 0.6,
               "doc_id": "doc_1", "chunk_id": "c1", "chunk": 0, "retrieval": "hybrid"}]
@@ -329,6 +329,8 @@ def _status_counts():
 DATA_QA = {"route": "data_qa", "answer": "上下文已有完整统计，无需重复查库。", "queried_database": False,
            "execution_status": "not_applicable", "has_risk": False, "degraded": False, "degrade_reason": "",
            "selected_databases": [], "trace_id": "t-qa", "steps": [], "evidence": []}
+# 交给模型的 not_applicable 那句话不看本轮状态：哪种先后顺序下都是这一句
+NOT_APPLICABLE = order_outcome("", False, {"outcome": "not_applicable"}).content
 
 
 async def test_a_later_delegation_that_did_not_query_keeps_the_data_this_turn_already_verified():
@@ -359,7 +361,7 @@ async def test_a_later_delegation_that_did_not_query_keeps_the_data_this_turn_al
         assert status in result.response
     assert "12 单" in result.response
     [reply] = model.requests[1]["messages"][-1]["content"]
-    assert "is_error" not in reply and "不是查询失败" in reply["content"]
+    assert "is_error" not in reply and reply["content"] == NOT_APPLICABLE and "不是查询失败" in NOT_APPLICABLE
     for seen in (result.response, reply["content"], json.dumps(business, ensure_ascii=False, default=str)):
         assert DATA_QA["answer"] not in seen
 
@@ -374,8 +376,8 @@ STEPS_FAILED = {"answer": "", "queried_database": True, "execution_status": "fai
 async def test_after_a_later_delegation_failed_a_declined_one_does_not_call_the_earlier_data_valid():
     """
     预取查到（evidence），模型再委派一次失败了（failed），又委派一次走了 data_qa（not_applicable）。
-    失败那次已经换掉了预取的数据，这一轮记下的是 failed：这时交给模型的不能说"之前查到的数据
-    仍然有效"，否则模型会照旧数字作答、不转人工，和记下的结果对不上。
+    失败那次已经换掉了预取的数据，这一轮记下的是 failed。交给模型的仍是那句不看本轮状态的
+    not_applicable，不说之前的数据仍然有效，模型就不会照旧数字作答，和记下的结果对得上。
     """
     tools = _Sequence(_status_counts(), dict(STEPS_FAILED), dict(DATA_QA))
     prepared = await _prepared(tools, message="现在各个订单状态分别有多少单？", intent=_CountsIntent,
@@ -397,7 +399,40 @@ async def test_after_a_later_delegation_failed_a_declined_one_does_not_call_the_
     business = prepared.request.fact_evidence["business_data"]
     assert (business.get("outcome"), business.get("trace_id")) == ("failed", "t-fail")
     [declined] = model.requests[2]["messages"][-1]["content"]
-    assert declined["content"] == "业务系统判断这个问题不需要查库，没有返回数据。"
+    assert declined["content"] == NOT_APPLICABLE
+    assert "12 单" not in result.response
+
+
+async def test_repeating_a_declined_query_after_a_failure_does_not_call_the_earlier_data_valid():
+    """
+    去重会把第一次的结果原样交回：模型查 Q 走了 data_qa，换个说法再查一次失败了，又原样查 Q。
+    这时记下的是 failed，复用的那句话也不能说之前的数据仍然有效。
+    """
+    tools = _Sequence(_status_counts(), dict(DATA_QA), dict(STEPS_FAILED))
+    prepared = await _prepared(tools, message="现在各个订单状态分别有多少单？", intent=_CountsIntent,
+                               config=LoopConfig(budget=LoopBudget(max_model_calls=4, max_delegations=2)))
+    model = ScriptedModel(
+        tool_step(("call_1", "order_data_query", {"query": "统计每种订单状态各有多少单"})),
+        tool_step(("call_2", "order_data_query", {"query": "按状态统计订单数量"})),
+        tool_step(("call_3", "order_data_query", {"query": "统计每种订单状态各有多少单"})),
+        text_step("这次没能查到系统记录。", "\n[[handoff:yes]]"),
+    )
+    result = await _orchestrator((AgentType.ORDER, model)).run(prepared.request)
+
+    assert len(tools.delegations()) == 3
+    assert [(r["actor"], r["outcome"], r["dedup"]) for r in result.trajectory if r["tool"] == "order_data_query"] == [
+        ("rule", "evidence", False),
+        ("model", "not_applicable", False),
+        ("model", "failed", False),
+        ("model", "not_applicable", True),
+    ]
+    business = prepared.request.fact_evidence["business_data"]
+    assert (business.get("outcome"), business.get("trace_id")) == ("failed", "t-fail")
+    [first] = model.requests[1]["messages"][-1]["content"]
+    [repeat] = model.requests[3]["messages"][-1]["content"]
+    assert "仍然有效" not in repeat["content"]
+    assert first["content"] == NOT_APPLICABLE
+    assert repeat["content"] == f"（与本轮之前的查询相同，结果复用）\n{NOT_APPLICABLE}"
     assert "12 单" not in result.response
 
 

@@ -509,15 +509,16 @@ def knowledge_outcome(text: str, used: bool, trace: dict[str, Any]) -> ToolOutco
 
 
 _ORDER_FAILED = frozenset({"unavailable", "failed", "error"})
+# not_applicable：下游判断这个问题不需要查库（走了 data_qa），它的回答不是数据，照旧不交给模型。
+# 这句话不能读成查询失败，否则模型照作答规则就会转人工（12-11 那一轮就是这样）。它也不能说本轮
+# 数据眼下怎样：结果进了去重表会被原样复用，同一步别的调用这时也还没进轨迹，"数据仍然有效"
+# 这类话迟早过期。它只说这次没有新数据、不影响之前的结果，任何时候都成立，因为 collect_evidence
+# 不让 not_applicable 换掉本轮更早的委派。
 _ORDER_NO_TEXT = {
-    "not_applicable": "业务系统判断这个问题不需要查库，没有返回数据。",
+    "not_applicable": ("这不是查询失败：业务系统判断这个问题不需要查库，这次没有返回新数据。"
+                       "本轮之前各次查询的结果不受影响，仍以各自返回的结果为准。"),
     "empty": "业务系统查了，但没有可以讲的内容。",
 }
-# 这一轮记下的业务数据还是查到、核验过的那一份时，not_applicable 改这么说（见 _turn_keeps_evidence）
-_ORDER_NOT_APPLICABLE_WITH_DATA = (
-    "业务系统判断这个问题不需要再查库，这次没有返回新数据。"
-    "这不是查询失败：本轮之前已经查到并通过核验的业务数据仍然有效。"
-)
 
 
 def order_outcome(text: str, is_evidence: bool, trace: dict[str, Any]) -> ToolOutcome:
@@ -610,28 +611,8 @@ class OrderDataQueryTool(LoopTool):
             lookup_goal=turn.lookup_goal,
         )
         outcome = order_outcome(text, is_evidence, trace)
-        if outcome.outcome == "not_applicable" and _turn_keeps_evidence(turn):
-            # 下游这次走了对话路径（data_qa），它的回答不是数据，照旧不交给模型。只是"没有
-            # 返回数据"会被读成查询失败，模型照作答规则就会转人工；而这一轮记下的业务数据
-            # 还是查到、核验过的那一份，要说清楚它仍然有效。
-            outcome.content = _ORDER_NOT_APPLICABLE_WITH_DATA
         outcome.raw = raw or None
         return outcome
-
-
-def _turn_keeps_evidence(turn: TurnContext) -> bool:
-    """
-    这一轮记下的业务数据眼下是不是查到、核验过的那一份。
-
-    照回答、meta 和工单审核卡的选法（collect_evidence）来判断，光看"之前查到过"不够：之后
-    失败的一次委派会把它换掉（evidence → failed，记下的是 failed），这时还说数据仍然有效，
-    模型会照旧数字作答、不转人工，和记下的结果对不上。not_applicable 不换掉已有的结果，所以
-    这次之后记下的还是现在这一份。规则预取那次也在轨迹里（seed_from_prefetch），只看轨迹
-    就够了；同一步里还没跑完的委派还没进轨迹，这里看不到。
-    """
-    from app.core.business_facts import collect_evidence
-    business = collect_evidence({}, turn.trajectory, lookup_goal=turn.lookup_goal)["business_data"]
-    return business.get("outcome") == "evidence"
 
 
 def loop_tools(prefetch: Prefetch) -> dict[str, LoopTool]:
