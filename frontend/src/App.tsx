@@ -74,6 +74,9 @@ export default function App() {
 
   const [auto, setAuto] = useState(() => localStorage.getItem(INSPECTOR_KEY) === 'on')
   const [inspectorOpen, setInspector] = useState(auto)
+  // True from openInspector() until the drawer is open. The drawer also opens by itself (auto-open as the first
+  // turn appears, coming back to the chat page), and then focus stays where it was, normally in the composer.
+  const [focusOnOpen, setFocusOnOpen] = useState(false)
   const resetTurn = useCallback(() => { setPinned(null); select({ section: 'Trace' }) }, [])
 
   const updateSettings = useCallback((patch: Partial<Settings>) => {
@@ -149,10 +152,13 @@ export default function App() {
   const restored = useRestoredTurn(settings.apiBaseUrl, inspected ?? { id: '', role: 'assistant', content: '' },
     drawerOpen && !!inspected?.restored)
   const resolved = restored.state === 'ready' ? restored.message : inspected
+  // The user asked for the drawer (top-bar toggle, inspect(), a shortcut): it opens and takes focus.
+  const openInspector = () => { setFocusOnOpen(true); setInspector(true) }
+  useEffect(() => { if (drawerOpen && focusOnOpen) setFocusOnOpen(false) }, [drawerOpen, focusOnOpen])
   const inspect = (m: ChatMessage, target: Selection = { section: 'Trace' }) => {
     setPinned(m.id)
     select(target)
-    setInspector(true)
+    openInspector()
   }
 
   useEffect(() => {
@@ -232,7 +238,7 @@ export default function App() {
             <Icon name={isChat ? 'edit' : 'plus'} />{!isChat && t('shell.newChat')}
           </button>}
           {isChat && inspected && <button className="desk-toggle" aria-label="System Explorer" aria-pressed={drawerOpen}
-            onClick={() => { if (drawerOpen) setInspector(false); else { resetTurn(); setInspector(true) } }}>
+            onClick={() => { if (drawerOpen) setInspector(false); else { resetTurn(); openInspector() } }}>
             <Icon name="nodes" size={16} /><span>System Explorer</span>
           </button>}
           <NotificationBell base={settings.apiBaseUrl} expanded={popup === 'notifications'} open={setPopup} />
@@ -277,7 +283,7 @@ export default function App() {
         </Suspense>}
       </main>
 
-      <InspectorDrawer open={drawerOpen} onClose={() => setInspector(false)}>
+      <InspectorDrawer open={drawerOpen} focusOnOpen={focusOnOpen} onClose={() => setInspector(false)}>
         {drawerOpen && resolved && <SystemExplorer key={resolved.id} message={resolved} question={current?.question}
           base={settings.apiBaseUrl} selection={selection} select={select} restored={inspected?.restored ? restored : undefined}
           switcher={<select className="xp-switcher" aria-label={en ? 'Conversation turn' : '对话轮次'} value={resolved.id}
