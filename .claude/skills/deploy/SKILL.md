@@ -22,9 +22,22 @@ Docker and the loopback ports aren't reachable from the sandbox, so run these co
 | frontend | `frontend` | `ai-helpdesk-frontend` | `ai-helpdesk-frontend` | 127.0.0.1:5174 |
 | sql-agent | `sql-agent` | `ai-helpdesk-sql-agent` | `ai-helpdesk-sql-agent` | none: only on `sql-net`, reached as `http://sql-agent:8000` |
 
-The console's data pages call `/sql-api/`, which the console's nginx forwards to the SQL Agent with the console's admin key added on the server side. The browser never holds that key. The key is the `caller: console` one from `deploy/secrets/sql_agent_keys.json`, kept by itself in `deploy/secrets/console/sql_agent_key` (gitignored, 0600) and mounted read-only into the frontend container. If the file is missing the console still starts, and only the data pages get 401. `verify.sh` checks that `/sql-api` reaches the SQL Agent as the console admin, and that the key appears nowhere the browser can read: the page, the JS bundle, or the response headers.
+The console's data pages call `/sql-api/`. The console's nginx passes that to the staff instance's data gateway (`backend/app/api/staff_sql.py`), which needs a signed-in employee and then calls the SQL Agent with a key of its own. For reads it uses `SQL_AGENT_API_KEY` from `backend/.env` (`caller: ai-helpdesk`, the same key delegation uses). For the admin operations it uses the `caller: console` key from `deploy/secrets/sql_agent_keys.json`, kept by itself in `deploy/secrets/console/sql_agent_key` (gitignored, 0600) and mounted read-only into the staff container. Neither the browser nor the frontend container holds a key. `verify.sh` checks that `/sql-api` refuses a request without a session, that it recognizes the signed-in verification account and the SQL Agent accepts the gateway's key, that each of the staff instance's two keys maps to the caller it should, that the admin key is in neither the page nor the JS bundle, and that neither key comes back in the `/sql-api` response. That last comparison runs inside the staff container, so the keys never leave it. It matters most for the read key, because `whoami` is a read route and goes out with that one.
 
 The SQL Agent publishes no host port on purpose. A published port would let any container reach it through `host.docker.internal`, which undoes the network isolation. Reach it with `docker exec ai-helpdesk-sql-agent …`. Its state (audit, runs, conversation memory, the model connection saved from the console) lives in the `sql-agent-state` volume, and an image rollback leaves that volume as it is.
+
+## The verification account
+
+Since 2026-11-09 the staff instance and the console's `/api` and `/sql-api` need an employee session. To still check the staff instance's config and what the console gets through to, `verify.sh` signs in with an employee account kept only for this. Without that account, the checks that need a session print `skip` and the run exits 2: nothing failed, but not everything was verified. Those checks are the staff instance's config, the console's `/api`, and the two `/sql-api` checks: whoami, and the key-leak scan of its response. The last line says how many went unverified. Exit 1 means a check failed, and a failed sign-in when the account file exists counts as one. `VERIFY_ALLOW_SKIP=1` makes a run with skips exit 0. Set it only when the user has agreed to go on without those checks.
+
+The user sets it up once, and only the user does:
+
+1. In the console, under 员工账号管理, create an account with the 员工 role and a password of at least 14 characters, for example `deploy-verify`. It needs no other role.
+2. In their own terminal, run `"$SCRIPTS/save_verify_login.sh"`. It asks for the login and, without echoing, the password, and writes `deploy/secrets/verify/staff_login.json` (gitignored, 0600). Run it again after changing the password.
+
+Don't create the account, type or pass in the password, or read that file for the user. `verify.sh` sends the file unchanged as the sign-in request body, keeps the session in a 0700 temporary directory, and prints neither.
+
+Each run signs in once and signs out at the end. In the staff database that adds two audit entries (`login` and `logout_all_sessions`), counts one sign-in against the rate limit, creates a session row that the sign-out removes, and bumps the account's `auth_version`. Nothing else is written. Signing out ends every session of the account, so run one `verify.sh` at a time: of two overlapping runs, the one that finishes later fails with 401. The file is backed up with the rest of `deploy/`.
 
 ## 1. Check before touching anything
 
@@ -42,7 +55,7 @@ Stop and ask if any of these is off:
 
 - **The commit isn't on `origin/main`, or its CI isn't all `success`.** Don't deploy something the required checks haven't passed.
 - **The checkout isn't on `main`, is dirty, or is behind.** Don't switch branches or pull on your own: on 2026-10-21 nginx restarted while the checkout was on a feature branch and loaded that branch's config. Once you have the go-ahead to pull, note that if the pull changes `deploy/nginx/nginx.conf`, the file's single-file bind mount goes stale inside the container, and nginx needs a restart in step 4.
-- **`"$SCRIPTS/verify.sh"` fails now.** A deploy on top of an existing failure makes both harder to read.
+- **`"$SCRIPTS/verify.sh"` doesn't exit 0 now.** A deploy on top of an existing failure (exit 1) makes both harder to read. Exit 2 means the checks that need the verification account were skipped, so the staff side can't be verified after the deploy either: ask whether to set the account up first or go on without those checks.
 
 Save the environment fingerprint for step 4:
 
@@ -107,11 +120,11 @@ diff "$TMPDIR/env-before.txt" "$TMPDIR/env-after.txt"
 docker logs --since 10m <container> 2>&1 | grep -E 'Traceback|ERROR'
 ```
 
-- `verify.sh` must pass, and it must print the new release for the services you deployed. Besides the instances, it checks the SQL Agent's `/readyz` and that it rejects a request without a key, and the network isolation: no published port on the SQL Agent, which containers sit on `sql-net`, and that a throwaway container on the customer instance's network can't reach `sql-agent:8000` or `host.docker.internal:8000`. It never execs into the customer container. Its first check is that :80 reaches the customer instance. If only that fails, wait 15 seconds and run it again, since nginx re-resolves the container's address every 10 seconds. If it still fails, check that the checkout is on `main`, then run `docker restart ai-helpdesk-nginx`. `nginx -s reload` isn't enough, because the bind-mounted config can be stale.
+- `verify.sh` must exit 0, and it must print the new release for the services you deployed. Exit 2 means nothing failed, but the checks that need the verification account were skipped, so the staff instance's config and the console's `/api` and `/sql-api` weren't verified. Count that as a pass only if the user agreed to go without those checks, and name them in the report. Besides the instances, it checks the SQL Agent's `/readyz`, that it rejects a request without a key, which caller each of the staff instance's two keys maps to, and the network isolation: no published port on the SQL Agent, which containers sit on `sql-net`, and that a throwaway container on the customer instance's network can't reach `sql-agent:8000` or `host.docker.internal:8000`. It never execs into the customer container. Its first check is that :80 reaches the customer instance. If only that fails, wait 15 seconds and run it again, since nginx re-resolves the container's address every 10 seconds. If it still fails, check that the checkout is on `main`, then run `docker restart ai-helpdesk-nginx`. `nginx -s reload` isn't enough, because the bind-mounted config can be stale.
 - The env diff should show only `AI_HELPDESK_RELEASE` on the backends you deployed, and `AI_SQL_RELEASE` on the SQL Agent. Anything else is a config change nobody asked for, so report it.
 - The logs should have no `Traceback` or `ERROR` from this startup.
 
-`verify.sh` makes no model calls. A real chat smoke test spends money and writes to production's logs, so run one only if the user asks.
+`verify.sh` makes no model calls and, apart from the verification account's sign-in and sign-out, writes nothing. A real chat smoke test spends money and writes to production's logs, so run one only if the user asks.
 
 If everything passes, remove the export with `rm -rf "$EXPORT"`.
 
@@ -137,4 +150,4 @@ Keep rollback tags until the user says to remove them.
 
 ## Report
 
-Say which services now run which commit, give the rollback tags, and state the `verify.sh` result and the env diff. If something failed or you rolled back, lead with that.
+Say which services now run which commit, give the rollback tags, and state the `verify.sh` result, naming any skipped checks, and the env diff. If something failed or you rolled back, lead with that.
