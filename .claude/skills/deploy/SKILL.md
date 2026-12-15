@@ -28,7 +28,7 @@ The SQL Agent publishes no host port on purpose. A published port would let any 
 
 ## The verification account
 
-Since 2026-11-09 the staff instance and the console's `/api` and `/sql-api` need an employee session. To still check the staff instance's config and what the console gets through to, `verify.sh` signs in with an employee account kept only for this. Without that account, those three checks print `skip`, don't count as failures, and the run still exits 0. If the account file exists but the sign-in fails, that is a failure.
+Since 2026-11-09 the staff instance and the console's `/api` and `/sql-api` need an employee session. To still check the staff instance's config and what the console gets through to, `verify.sh` signs in with an employee account kept only for this. Without that account, the checks that need a session print `skip`, don't count as failures, and the run still exits 0, with a last line saying how many went unverified. Those checks are the staff instance's config, the console's `/api`, and the two `/sql-api` checks: whoami, and the key-leak scan of its response. If the account file exists but the sign-in fails, that is a failure.
 
 The user sets it up once, and only the user does:
 

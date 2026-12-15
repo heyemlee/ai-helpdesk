@@ -8,9 +8,9 @@
 # 只有比对实例名才看得出来。
 #
 # 员工实例和控制台的 /api、/sql-api 从 2026-11-09 起要员工登录，登录这一层在员工实例的最外面。
-# 员工实例的配置、控制台通到哪里，这 3 项要用专门做核验的员工账号登录了才看得到（账号和密码文件
-# 怎么建见 SKILL.md）。没建这个账号时它们打 skip、不算失败；建了却没登上算失败。登出会作废这个
-# 账号的所有会话，所以别同时跑两个。Host 白名单、跨站和 CORS 这几层不用会话，探的是不过登录的 /livez。
+# 员工实例的配置、控制台通到哪里、/sql-api 的响应，这几项要用专门做核验的员工账号登录了才看得到（账号
+# 和密码文件怎么建见 SKILL.md）。没建这个账号时它们打 skip、不算失败，退出码照样是 0，最后一行写明
+# 几项没验到；建了却没登上算失败。登出会作废这个账号的所有会话，所以别同时跑两个。Host 白名单、跨站和 CORS 这几层不用会话，探的是不过登录的 /livez。
 #
 # SQL Agent 不发布宿主机端口，它的探针在它自己的容器里跑。"客户实例连不到它"用一个挂在客户实例
 # 网络上的一次性容器来试（用客户实例的镜像，跑完就删），不进客户实例的容器。
@@ -184,7 +184,7 @@ trap 'exit 130' INT TERM
 session_login() {
     local code mode why roles
     if [ ! -e "$VERIFY_LOGIN_FILE" ]; then
-        note "没有 $VERIFY_LOGIN_FILE，要登录的 3 项跳过（建核验账号见 SKILL.md）"
+        note "没有 $VERIFY_LOGIN_FILE，要登录的几项会跳过（建核验账号见 SKILL.md）"
         return
     fi
     SESSION=failed
@@ -350,16 +350,24 @@ if [ -s "$CONSOLE_KEY_FILE" ]; then
     for asset in / $(printf '%s' "$page" | grep -oE '/assets/[A-Za-z0-9._-]+\.(js|css)' | sort -u); do
         if has_key curl -s -m 10 "$CONSOLE$asset"; then leaked=1; fi
     done
-    # 有会话时看的是网关真去问过 SQL Agent 之后的响应；没有会话时只有登录那一层回的 401
-    if [ "$SESSION" = ok ]; then
-        if has_key curl -s -m 10 -D - -K "$SESSION_RC" -H "$CONSOLE_HEADER" "$CONSOLE/sql-api/whoami"; then leaked=1; fi
-    elif has_key curl -s -m 5 -D - -H "$CONSOLE_HEADER" "$CONSOLE/sql-api/whoami"; then
-        leaked=1
-    fi
     if [ "$leaked" = 0 ]; then
-        ok "页面、JS 包和 /sql-api 的响应里都没有管理用的 SQL Agent Key"
+        ok "页面和 JS 包里都没有管理用的 SQL Agent Key"
     else
-        bad "管理用的 SQL Agent Key 出现在了浏览器拿得到的内容里"
+        bad "管理用的 SQL Agent Key 出现在了页面或 JS 包里"
+    fi
+    # /sql-api 的响应要带会话才是网关真去问过 SQL Agent 之后的样子：不带会话只有登录那一层回的 401，
+    # 查了等于没查。也要先拿到 200，没拿到响应不能算没泄露
+    if need_session "/sql-api 的响应里没有管理用的 SQL Agent Key"; then
+        code="$(curl -s -m 10 -D "$WORK/whoami.headers" -o "$WORK/whoami.body" -w '%{http_code}' \
+            -K "$SESSION_RC" -H "$CONSOLE_HEADER" "$CONSOLE/sql-api/whoami")"
+        if [ "$code" != 200 ]; then
+            bad "/sql-api/whoami → ${code}，没拿到响应，Key 泄露没验到"
+        elif grep -qF -f <(key_pattern) "$WORK/whoami.headers" "$WORK/whoami.body" 2>/dev/null; then
+            bad "管理用的 SQL Agent Key 出现在了 /sql-api 的响应里"
+        else
+            ok "/sql-api 的响应里没有管理用的 SQL Agent Key"
+        fi
+        rm -f "$WORK/whoami.headers" "$WORK/whoami.body"
     fi
 else
     bad "缺 $CONSOLE_KEY_FILE（员工实例做管理操作用的 SQL Agent Key）"
@@ -452,7 +460,7 @@ if [ "$FAILED" = 1 ]; then
     exit 1
 fi
 if [ "$SKIPPED" -gt 0 ]; then
-    printf '\n没有不对的，但有 %d 项要登录、跳过了（没有核验账号）\n' "$SKIPPED"
+    printf '\n没有不对的，但有 %d 项要登录、没验到（没有核验账号，见上面的 skip）\n' "$SKIPPED"
     exit 0
 fi
 printf '\n全部通过\n'
