@@ -1,9 +1,16 @@
 #!/usr/bin/env bash
-# 只读核对生产，不改任何东西，随时可以跑。任一项不对就退出 1。要 Docker 和本机端口，沙箱外跑。
+# 核对生产，不调模型，随时可以跑。任一项不对就退出 1。要 Docker 和本机端口，沙箱外跑。
+# 除了核验账号的一次登录和一次登出（员工库里多两条审计、记一次登录次数、账号的 auth_version 加一，
+# 会话那一行登出时删掉），不写任何东西。
 #
 # 最要紧的是第一项：:80 必须转到客户实例。2026-10-18 重建后端时两个容器的 IP 对调，
 # 80 有约 98 秒转到了员工实例（没有 API key、能查订单）。那段时间 /health 照样返回 ok，
 # 只有比对实例名才看得出来。
+#
+# 员工实例和控制台的 /api、/sql-api 从 2026-11-09 起要员工登录，登录这一层在员工实例的最外面。
+# 员工实例的配置、控制台通到哪里，这 3 项要用专门做核验的员工账号登录了才看得到（账号和密码文件
+# 怎么建见 SKILL.md）。没建这个账号时它们打 skip、不算失败；建了却没登上算失败。登出会作废这个
+# 账号的所有会话，所以别同时跑两个。Host 白名单、跨站和 CORS 这几层不用会话，探的是不过登录的 /livez。
 #
 # SQL Agent 不发布宿主机端口，它的探针在它自己的容器里跑。"客户实例连不到它"用一个挂在客户实例
 # 网络上的一次性容器来试（用客户实例的镜像，跑完就删），不进客户实例的容器。
@@ -13,6 +20,7 @@
 # 合仓设计 §3.3 写明了这次不堵，要堵就给员工实例设 AI_HELPDESK_API_KEY 和 AI_HELPDESK_PROTECT_CHAT。
 # 下面会打一行 note 说它还开着，不算失败。
 set -uo pipefail
+umask 077
 
 EDGE="${EDGE:-http://127.0.0.1:80}"
 STAFF="${STAFF:-http://127.0.0.1:8080}"
@@ -21,13 +29,23 @@ CONSOLE="${CONSOLE:-http://127.0.0.1:5174}"
 # compose 项目名就是仓库目录名 ai-helpdesk，网络名是 <项目>_<网络>
 CUSTOMER_NET="${CUSTOMER_NET:-ai-helpdesk_ai-helpdesk-network}"
 SQL_NET="${SQL_NET:-ai-helpdesk_sql-net}"
-# 这个脚本在主检出的 .claude/skills/deploy/scripts/ 下；控制台的 Key 文件在主检出的 deploy/secrets/console/
-ROOT="${ROOT:-$(cd "$(dirname "$0")/../../../.." && pwd)}"
+# 生产用的密钥文件都在主检出的 deploy/secrets/ 下（gitignore）。脚本从 worktree 里跑也读主检出的
+SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+ROOT="${ROOT:-$(git -C "$SCRIPT_DIR" worktree list --porcelain 2>/dev/null | sed -n '1s/^worktree //p')}"
+ROOT="${ROOT:-$(cd "$SCRIPT_DIR/../../../.." && pwd)}"
+# 员工实例做管理操作用的 SQL Agent Key（caller console）。这里只拿它查有没有漏到浏览器拿得到的地方
 CONSOLE_KEY_FILE="${CONSOLE_KEY_FILE:-$ROOT/deploy/secrets/console/sql_agent_key}"
+# 核验账号的登录名和密码，save_verify_login.sh 写的（0600）
+VERIFY_LOGIN_FILE="${VERIFY_LOGIN_FILE:-$ROOT/deploy/secrets/verify/staff_login.json}"
+# 登录请求的 Origin 要和员工实例的 AI_HELPDESK_PUBLIC_ORIGIN 一样。不给就从员工实例的容器里只读这一个变量
+STAFF_ORIGIN="${STAFF_ORIGIN:-}"
 
 FAILED=0
+SKIPPED=0
 ok() { printf '  ok    %s\n' "$1"; }
 bad() { printf '  FAIL  %s\n' "$1"; FAILED=1; }
+skip() { printf '  skip  %s\n' "$1"; SKIPPED=$((SKIPPED + 1)); }
+note() { printf '  note  %s\n' "$1"; }
 
 IS_CUSTOMER='.status == "ok" and .event_log.instance == "customer" and .event_log.mode == "full"
     and .event_log.read == false and .event_log.dropped == 0 and .event_log.retention.body_days == 14
@@ -42,9 +60,11 @@ SUMMARY='{status, instance: .event_log.instance, mode: .event_log.mode, read: .e
     tool_loop: .tool_loop.enabled, cross_session: .memory.cross_session,
     business_data: .capabilities.business_data}'
 
+# 第四个参数起原样交给 curl（比如 -K "$SESSION_RC" 带上会话）
 check_health() {
     local name="$1" url="$2" want="$3" body summary
-    body="$(curl -s -m 5 "$url/health")"
+    shift 3
+    body="$(curl -s -m 5 "$@" "$url/health")"
     if printf '%s' "$body" | jq -e "$want" >/dev/null 2>&1; then
         ok "$name"
     else
@@ -98,10 +118,158 @@ except urllib.error.HTTPError as error:
 ' "$1" 2>/dev/null
 }
 
+# 员工实例手里的两把 SQL Agent Key 各问一次 /whoami（不查库、不调模型），只打印 SQL Agent 认出的身份：
+# {"read": {caller, is_admin}, "admin": {caller, is_admin}}，问不成的是 {"error": ...}。
+# Key 在员工实例的容器里读、在容器里用，不出容器、不打印。读法和网关一样（backend/app/api/staff_sql.py）
+staff_key_identities() {
+    docker exec ai-helpdesk-app python -I -c '
+import json, os, urllib.error, urllib.request
+base = os.environ.get("SQL_AGENT_URL", "http://sql-agent:8000").rstrip("/")
+def who(key):
+    if not key:
+        return {"error": "not configured"}
+    request = urllib.request.Request(base + "/whoami", headers={"X-API-Key": key})
+    try:
+        with urllib.request.urlopen(request, timeout=5) as response:
+            identity = json.load(response).get("identity") or {}
+    except urllib.error.HTTPError as error:
+        return {"error": "HTTP %d" % error.code}
+    except Exception as error:
+        return {"error": type(error).__name__}
+    return {"caller": identity.get("caller"), "is_admin": identity.get("is_admin")}
+path = os.environ.get("SQL_AGENT_ADMIN_API_KEY_FILE", "")
+try:
+    admin = open(path).read().strip() if path else ""
+except OSError:
+    admin = ""
+print(json.dumps({"read": who(os.environ.get("SQL_AGENT_API_KEY", "").strip()), "admin": who(admin)}))
+' 2>/dev/null
+}
+
+check_identity() {
+    local desc="$1" got="$2" want="$3"
+    if printf '%s' "$got" | jq -e "$want" >/dev/null 2>&1; then
+        ok "$desc"
+    else
+        bad "$desc → ${got:-没拿到结果}"
+    fi
+}
+
 # 容器挂在哪些网络上（空格分隔、排好序）
 networks_of() {
     docker inspect --format '{{range $name, $_ := .NetworkSettings.Networks}}{{$name}} {{end}}' "$1" 2>/dev/null |
         tr ' ' '\n' | sed '/^$/d' | sort | tr '\n' ' ' | sed 's/ $//'
+}
+
+# 核验账号的会话。令牌只放在这个 0700 的临时目录里的 curl 配置文件里（-K 读），不进变量、命令行和输出。
+# 退出时（包括中途 Ctrl-C）先登出再删掉
+WORK="$(mktemp -d "${TMPDIR:-/tmp}/aihd-verify.XXXXXX")" || exit 1
+SESSION_RC="$WORK/session.curlrc"
+SESSION=none   # none：没有核验账号文件；ok：登上了；failed：有文件但没登上
+ACTOR_ID=""
+ACTOR_ROLES="[]"
+
+post_logout() {
+    curl -s -m 10 -o /dev/null -w '%{http_code}' -K "$SESSION_RC" -H "Origin: $STAFF_ORIGIN" -X POST "$STAFF/auth/logout"
+}
+cleanup() {
+    if [ -f "$SESSION_RC" ]; then post_logout >/dev/null; fi
+    rm -rf "$WORK"
+}
+trap cleanup EXIT
+trap 'exit 130' INT TERM
+
+# 把账号文件原样当登录请求体发出去：密码不进变量、不进命令行、不打印。
+# Set-Cookie 里的会话令牌和响应里的 CSRF 令牌直接写进 $SESSION_RC
+session_login() {
+    local code mode why roles
+    if [ ! -e "$VERIFY_LOGIN_FILE" ]; then
+        note "没有 $VERIFY_LOGIN_FILE，要登录的 3 项跳过（建核验账号见 SKILL.md）"
+        return
+    fi
+    SESSION=failed
+    mode="$(stat -f '%Lp' "$VERIFY_LOGIN_FILE" 2>/dev/null)" || mode="$(stat -c '%a' "$VERIFY_LOGIN_FILE" 2>/dev/null)"
+    if ! [[ "$mode" =~ ^[0-7]+$ ]] || (( 8#$mode & 8#077 )); then
+        bad "$VERIFY_LOGIN_FILE 的权限是 ${mode:-读不到}，只能你自己读写（chmod 600）"
+        return
+    fi
+    if [ -z "$STAFF_ORIGIN" ]; then
+        STAFF_ORIGIN="$(docker exec ai-helpdesk-app printenv AI_HELPDESK_PUBLIC_ORIGIN 2>/dev/null)"
+    fi
+    if [ -z "$STAFF_ORIGIN" ]; then
+        bad "读不到员工实例的 AI_HELPDESK_PUBLIC_ORIGIN，登录请求的 Origin 要和它一样"
+        return
+    fi
+    code="$(curl -s -m 10 -o "$WORK/login.json" -D "$WORK/login.headers" -w '%{http_code}' \
+        -H 'Content-Type: application/json' -H "Origin: $STAFF_ORIGIN" \
+        --data-binary @"$VERIFY_LOGIN_FILE" "$STAFF/auth/login")"
+    if [ "$code" != 200 ]; then
+        rm -f "$WORK/login.headers" "$WORK/login.json"
+        # 只打固定的说明，不打服务端回的内容
+        case "$code" in
+            401) why="账号或密码不对，或者账号停用了" ;;
+            403) why="Origin 和 AI_HELPDESK_PUBLIC_ORIGIN 对不上，或者生产环境下密码短于 14 位" ;;
+            415|422) why="账号文件的格式不对，重跑 save_verify_login.sh" ;;
+            429) why="这个账号一分钟内登录太多次，过一分钟再跑" ;;
+            000) why="连不上员工实例" ;;
+            *) why="" ;;
+        esac
+        bad "核验账号登录 → ${code}${why:+：$why}"
+        return
+    fi
+    # Set-Cookie: helpdesk_session=<令牌>; HttpOnly; ...（origin 是 https 时名字带 __Host- 前缀）
+    awk 'tolower($1) == "set-cookie:" {
+            pair = $2; sub(/;.*/, "", pair); sub(/\r$/, "", pair)
+            eq = index(pair, "=")
+            name = substr(pair, 1, eq - 1); value = substr(pair, eq + 1)
+            if (name ~ /^(__Host-)?helpdesk_session$/ && value ~ /^[A-Za-z0-9_-]+$/) {
+                printf "header = \"Cookie: %s=%s\"\n", name, value
+                exit
+            }
+        }' "$WORK/login.headers" > "$SESSION_RC"
+    rm -f "$WORK/login.headers"
+    jq -r 'select((.csrf_token | type) == "string" and (.csrf_token | test("^[0-9a-f]+$")))
+        | "header = \"X-CSRF-Token: \(.csrf_token)\""' "$WORK/login.json" >> "$SESSION_RC" 2>/dev/null
+    ACTOR_ID="$(jq -r '.actor.actor_id // empty' "$WORK/login.json" 2>/dev/null)"
+    ACTOR_ROLES="$(jq -c '.actor.roles // []' "$WORK/login.json" 2>/dev/null)"
+    rm -f "$WORK/login.json"
+    if [ "$(grep -c '^header = ' "$SESSION_RC")" != 2 ]; then
+        rm -f "$SESSION_RC"
+        bad "核验账号登录：响应里缺会话 Cookie 或 CSRF 令牌"
+        return
+    fi
+    if [ -z "$ACTOR_ID" ]; then
+        bad "核验账号登录：响应里没有员工身份"   # 会话文件留着，退出时照样登出
+        return
+    fi
+    SESSION=ok
+    roles="$(printf '%s' "$ACTOR_ROLES" | jq -r 'join("、")' 2>/dev/null)"
+    ok "核验账号登录（角色：${roles:-无}）"
+    if [ "$ACTOR_ROLES" != '["employee"]' ]; then
+        note "核验账号只要员工角色就够了，现在是 ${roles:-无}"
+    fi
+}
+
+session_logout() {
+    local code
+    [ -f "$SESSION_RC" ] || return 0
+    code="$(post_logout)"
+    rm -f "$SESSION_RC"
+    if [ "$code" = 200 ]; then
+        ok "核验账号登出（这个账号的会话都作废了）"
+    else
+        bad "核验账号登出 → ${code}，会话要等 30 分钟没动静才失效"
+    fi
+}
+
+# 要会话的检查：没建核验账号时跳过，建了却没登上算失败
+need_session() {
+    case "$SESSION" in
+        ok) return 0 ;;
+        none) skip "$1：要登录（没有核验账号）" ;;
+        *) bad "$1：没有会话（核验账号没登上，见上面）" ;;
+    esac
+    return 1
 }
 
 echo "入口 :80（客户唯一的入口）"
@@ -112,18 +280,26 @@ for route in / /docs /tickets /knowledge/stats /turns/x /conversations/x; do
     check_blocked "$EDGE$route"
 done
 
+echo "核验账号"
+session_login
+
 echo "实例"
-check_health "员工实例配置对得上" "$STAFF" "$IS_STAFF"
+if need_session "员工实例配置对得上"; then
+    check_health "员工实例配置对得上" "$STAFF" "$IS_STAFF" -K "$SESSION_RC"
+fi
 check_health "客户实例配置对得上" "$CUSTOMER" "$IS_CUSTOMER"
+# 登录这一层在员工实例的最外面（backend/app/core/staff_auth.py）：不带会话的请求一律 401
+check_code_with "员工实例：不带会话的 /health" 401 "$STAFF/health"
 # 员工实例只给本机用（backend/app/core/browser_guard.py）：员工的浏览器打开的别的网站，
-# 借它发来的请求要被拒，跨站也读不到响应（不发 CORS 头）
-check_code_with "员工实例：Host 不是本机的请求" 421 -H 'Host: rebind.example' "$STAFF/health"
-check_code_with "员工实例：标明跨站的请求" 403 -H 'Sec-Fetch-Site: cross-site' "$STAFF/health"
+# 借它发来的请求要被拒，跨站也读不到响应（不发 CORS 头）。这几层在登录里面，探 /health 只会拿到
+# 登录回的 401，白名单关了也是 401，什么都验不到；/livez 不过登录，照样经过这几层
+check_code_with "员工实例：Host 不是本机的请求" 421 -H 'Host: rebind.example' "$STAFF/livez"
+check_code_with "员工实例：标明跨站的请求" 403 -H 'Sec-Fetch-Site: cross-site' "$STAFF/livez"
 # 只看"没有 CORS 头"不够：连不上、超时、502 也都没有这个头。先要拿到 200，才算验到了
-response="$(curl -s -m 5 -o /dev/null -D - -w '%{http_code}' -H 'Origin: https://evil.example' "$STAFF/health")"
+response="$(curl -s -m 5 -o /dev/null -D - -w '%{http_code}' -H 'Origin: https://evil.example' "$STAFF/livez")"
 code="${response##*$'\n'}"
 if [ "$code" != 200 ]; then
-    bad "带别的网站 Origin 的 $STAFF/health → ${code:-没有响应}，应该是 200，CORS 没验到"
+    bad "带别的网站 Origin 的 $STAFF/livez → ${code:-没有响应}，应该是 200，CORS 没验到"
 elif printf '%s' "$response" | grep -qi '^access-control-allow-origin'; then
     bad "员工实例给别的网站发了 CORS 头：跨站读得到响应"
 else
@@ -132,43 +308,63 @@ fi
 
 echo "控制台"
 check_code "$CONSOLE/" 200
-check_health "控制台的 /api 通到员工实例" "$CONSOLE/api" '.status == "ok" and .event_log.instance == "staff"'
+if need_session "控制台的 /api 通到员工实例"; then
+    check_health "控制台的 /api 通到员工实例" "$CONSOLE/api" '.status == "ok" and .event_log.instance == "staff"' -K "$SESSION_RC"
+fi
 # 控制台的 nginx 把浏览器的 Sec-Fetch-Site 原样转给员工实例，经 /api/ 绕过来的跨站请求一样被拒
-check_code_with "控制台的 /api：标明跨站的请求" 403 -H 'Sec-Fetch-Site: cross-site' "$CONSOLE/api/health"
-# 数据页面：/sql-api/ 由控制台的 nginx 带上 console（admin）那把 Key 转给 SQL Agent。
-# whoami 不查库、不调模型，认出是 console 且是管理员，就说明 Key 在服务端加上了。
+check_code_with "控制台的 /api：标明跨站的请求" 403 -H 'Sec-Fetch-Site: cross-site' "$CONSOLE/api/livez"
+# 数据页面：/sql-api/ 由控制台的 nginx 转给员工实例的数据网关（backend/app/api/staff_sql.py）。网关先认
+# 员工会话，再在服务端带上员工实例的 SQL Agent Key 去问；浏览器和前端容器里都没有 Key。whoami 不查业务库、
+# 不调模型：identity 由网关按登录的员工改写（caller 是 employee-console），service 是 SQL Agent 自己回的，
+# 拿到了就说明 SQL Agent 收下了网关带的 Key。
 # 请求要带控制台自己的头（X-Console-Request: 1），和页面一样；不带的、标明跨站的、Host 不是本机的都该被拒
 CONSOLE_HEADER='X-Console-Request: 1'
-whoami="$(curl -s -m 5 -H "$CONSOLE_HEADER" "$CONSOLE/sql-api/whoami")"
-if printf '%s' "$whoami" | jq -e '.identity.caller == "console" and .identity.is_admin == true' >/dev/null 2>&1; then
-    ok "控制台的 /sql-api 带着管理员 Key 通到 SQL Agent"
-else
-    bad "控制台的 /sql-api/whoami → $(printf '%s' "$whoami" | head -c 160)"
+check_code_with "控制台的 /sql-api：不带会话的请求" 401 -H "$CONSOLE_HEADER" "$CONSOLE/sql-api/whoami"
+if need_session "控制台的 /sql-api 认出登录的员工"; then
+    whoami="$(curl -s -m 10 -K "$SESSION_RC" -H "$CONSOLE_HEADER" "$CONSOLE/sql-api/whoami")"
+    if printf '%s' "$whoami" | jq -e --arg actor "$ACTOR_ID" --argjson roles "$ACTOR_ROLES" '
+            .identity.caller == "employee-console" and .identity.user_id == $actor
+            and .identity.is_admin == ($roles | any(. == "admin"))
+            and .service.auth_mode == "api_key"' >/dev/null 2>&1; then
+        ok "控制台的 /sql-api 认出登录的员工，SQL Agent 收下了员工实例带的 Key"
+    else
+        bad "控制台的 /sql-api/whoami → $(printf '%s' "$whoami" | jq -c '{caller: .identity.caller, is_admin: .identity.is_admin, auth_mode: .service.auth_mode, detail}' 2>/dev/null || printf '%s' "$whoami" | head -c 160)"
+    fi
 fi
-# 跨站请求（CSRF）和 DNS 重绑定：这几种在 Key 生效之前就该被 nginx 拒掉
+# 跨站请求（CSRF）和 DNS 重绑定：这几种在进员工实例之前就该被控制台的 nginx 拒掉
 check_code "$CONSOLE/sql-api/whoami" 403
 code="$(curl -s -m 5 -o /dev/null -w '%{http_code}' -H "$CONSOLE_HEADER" -H 'Sec-Fetch-Site: cross-site' "$CONSOLE/sql-api/whoami")"
 if [ "$code" = 403 ]; then ok "标明跨站的 /sql-api 请求 → 403"; else bad "标明跨站的 /sql-api 请求 → $code，应该是 403"; fi
 code="$(curl -s -m 5 -o /dev/null -w '%{http_code}' -H "$CONSOLE_HEADER" -H 'Host: rebind.example' "$CONSOLE/sql-api/whoami")"
 if [ "$code" = 421 ]; then ok "Host 不是本机的请求 → 421"; else bad "Host 不是本机的请求 → $code，应该是 421"; fi
-# Key 只在控制台的容器里：页面、JS 包和响应头里都不能有它。拿 Key 文件当 grep 的模式（-f），不进命令行、不打印
+# 管理用的那把 Key 从 deploy/secrets/console/ 挂进员工实例，前端容器里没有。页面、JS 包和 /sql-api 的
+# 响应（头和正文）里都不能有它。拿 Key 文件当 grep 的模式（-f），不进命令行、不打印
 if [ -s "$CONSOLE_KEY_FILE" ]; then
     # 模式里不能有空行：空模式匹配一切，会报"泄露"
     key_pattern() { grep -v '^[[:space:]]*$' "$CONSOLE_KEY_FILE"; }
+    # grep -q 一匹配就退出，curl 后面写不进管道会报错，pipefail 会把"找到了"算成没找到，
+    # 所以不看 curl 的退出码
+    has_key() { { "$@" || true; } | grep -qF -f <(key_pattern); }
     leaked=0
     page="$(curl -s -m 5 "$CONSOLE/")"
     for asset in / $(printf '%s' "$page" | grep -oE '/assets/[A-Za-z0-9._-]+\.(js|css)' | sort -u); do
-        if curl -s -m 10 "$CONSOLE$asset" | grep -qF -f <(key_pattern); then leaked=1; fi
+        if has_key curl -s -m 10 "$CONSOLE$asset"; then leaked=1; fi
     done
-    if curl -s -m 5 -D - -o /dev/null -H "$CONSOLE_HEADER" "$CONSOLE/sql-api/whoami" | grep -qF -f <(key_pattern); then leaked=1; fi
+    # 有会话时看的是网关真去问过 SQL Agent 之后的响应；没有会话时只有登录那一层回的 401
+    if [ "$SESSION" = ok ]; then
+        if has_key curl -s -m 10 -D - -K "$SESSION_RC" -H "$CONSOLE_HEADER" "$CONSOLE/sql-api/whoami"; then leaked=1; fi
+    elif has_key curl -s -m 5 -D - -H "$CONSOLE_HEADER" "$CONSOLE/sql-api/whoami"; then
+        leaked=1
+    fi
     if [ "$leaked" = 0 ]; then
-        ok "页面、JS 包和 /sql-api 的响应头里都没有控制台的 Key"
+        ok "页面、JS 包和 /sql-api 的响应里都没有管理用的 SQL Agent Key"
     else
-        bad "控制台的 Key 出现在了浏览器拿得到的内容里"
+        bad "管理用的 SQL Agent Key 出现在了浏览器拿得到的内容里"
     fi
 else
-    bad "缺 $CONSOLE_KEY_FILE（控制台带给 SQL Agent 的 Key）"
+    bad "缺 $CONSOLE_KEY_FILE（员工实例做管理操作用的 SQL Agent Key）"
 fi
+session_logout
 
 echo "SQL Agent"
 readyz="$(sql_agent_get /readyz)"
@@ -183,6 +379,13 @@ if [ "${history%% *}" = 401 ]; then
 else
     bad "不带 Key 的 /history → ${history%% *}，应该是 401"
 fi
+# 委派和数据页面读数据用 SQL_AGENT_API_KEY，不该是管理员；数据页面的管理操作用
+# SQL_AGENT_ADMIN_API_KEY_FILE 那一把，应是 console 管理员。换 Key、从备份恢复之后最容易对不上
+keys="$(staff_key_identities)"
+check_identity "员工实例委派和读数据用的 Key：SQL Agent 认出是 ai-helpdesk，不是管理员" \
+    "$(printf '%s' "$keys" | jq -c '.read' 2>/dev/null)" '.caller == "ai-helpdesk" and .is_admin == false'
+check_identity "员工实例做管理操作用的 Key：SQL Agent 认出是 console 管理员" \
+    "$(printf '%s' "$keys" | jq -c '.admin' 2>/dev/null)" '.caller == "console" and .is_admin == true'
 
 echo "网络隔离"
 published="$(docker inspect --format '{{json .HostConfig.PortBindings}}' ai-helpdesk-sql-agent 2>/dev/null)"
@@ -227,7 +430,7 @@ done
 code="$(docker run --rm --network "$CUSTOMER_NET" --entrypoint curl ai-helpdesk-ai-helpdesk-customer:latest \
     -s -m 3 -o /dev/null -w '%{http_code}' http://ai-helpdesk:8000/health 2>/dev/null)"
 if [ "$code" != 000 ]; then
-    printf '  note  客户实例的网络上连得到员工实例（ai-helpdesk:8000 → %s）：经它间接委派这条路这次不堵\n' "$code"
+    note "客户实例的网络上连得到员工实例（ai-helpdesk:8000 → $code）：经它间接委派这条路这次不堵"
 fi
 
 echo "容器"
@@ -247,5 +450,9 @@ done
 if [ "$FAILED" = 1 ]; then
     printf '\n有项目不对\n'
     exit 1
+fi
+if [ "$SKIPPED" -gt 0 ]; then
+    printf '\n没有不对的，但有 %d 项要登录、跳过了（没有核验账号）\n' "$SKIPPED"
+    exit 0
 fi
 printf '\n全部通过\n'
