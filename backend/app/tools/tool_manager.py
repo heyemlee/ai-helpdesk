@@ -50,6 +50,7 @@ from app.core.llm_utils import (
     structured_parse,
 )
 from app.events.recorder import model_call_tag
+from app.events.retrieval import retrieval_stage
 from app.runs.memo import current_run, memo_key
 
 logger = logging.getLogger(__name__)
@@ -551,8 +552,14 @@ class ToolManager:
         的置信度闸门），而不是让检索在这里空转。回路的作用是捞回"检索角度
         没选对"的那一类，不是无限逼近。
         """
-        queries, rewrite_failed = await self._rewritten(query)
-        candidates = await self._recall(tool_name, queries, top_k, context)
+        with retrieval_stage("rewrite", 1) as stage:
+            queries, rewrite_failed = await self._rewritten(query)
+            stage.update(queries=len(queries), status="degraded" if rewrite_failed else "ok")
+        with retrieval_stage("recall", 1, queries=len(queries)) as stage:
+            candidates = await self._recall(tool_name, queries, top_k, context)
+            stage.update(candidates=len(candidates))
+            if not candidates:
+                stage["status"] = "empty" if getattr(candidates, "healthy", False) else "unavailable"
         if not candidates:
             healthy = bool(getattr(candidates, "healthy", False))
             return ToolResult(success=healthy, data=[], tool_name=tool_name,
@@ -566,7 +573,10 @@ class ToolManager:
             return ToolResult(success=True, data=candidates[:top_k], tool_name=tool_name,
                               reranked=False, evidence_ok=None)
 
-        outcome = await self._rerank(query, candidates, top_k)
+        with retrieval_stage("rerank", 1, candidates=len(candidates)) as stage:
+            outcome = await self._rerank(query, candidates, top_k)
+            stage.update(reranked=outcome.reranked, selected=len(outcome.items),
+                         status="degraded" if outcome.failed else "ok")
         # **模型调用失败不是"模型判断证据不足"。** 改写或重排没调成的时候，这一轮
         # 没有任何关于证据够不够的判断——以前这里会退回分数阈值、判成"不足"，然后
         # 再跑一轮改写 + 重排：同一个故障打两遍（凭证被拒时就是 2 次 401 变 4 次），
@@ -584,17 +594,24 @@ class ToolManager:
         # 合并而不是替换——第一轮的结果未必没用，只是不够。
         logger.info(f"检索自纠错触发: {query!r}（缺口: {outcome.missing or '相关度不足'}）")
         # 补检这一轮的改写和重排在事件日志里标 round=2
-        with model_call_tag(round=2):
+        with retrieval_stage("rewrite", 2, reason="insufficient_evidence") as stage, model_call_tag(round=2):
             more, rewrite_failed = await self._rewritten(query, hint=outcome.missing)
+            stage.update(queries=len(more), status="degraded" if rewrite_failed else "ok")
         if rewrite_failed:
             # 补检这一轮的改写没调成：手里只有原始查询，再检一遍拿回来的还是第一轮
             # 那批候选。第一轮的结论照旧算数，不为了一次失败的调用再重排一遍。
             return ToolResult(success=True, data=outcome.items, tool_name=tool_name,
                               reranked=outcome.reranked, evidence_ok=evidence_ok)
-        extra = await self._recall(tool_name, more, top_k, context)
-        merged = self._merge_unique(candidates + extra)
-        with model_call_tag(round=2):
+        with retrieval_stage("recall", 2, queries=len(more)) as stage:
+            extra = await self._recall(tool_name, more, top_k, context)
+            merged = self._merge_unique(candidates + extra)
+            stage.update(candidates=len(extra), merged=len(merged))
+            if not extra:
+                stage["status"] = "empty" if getattr(extra, "healthy", False) else "unavailable"
+        with retrieval_stage("rerank", 2, candidates=len(merged)) as stage, model_call_tag(round=2):
             retry = await self._rerank(query, merged, top_k)
+            stage.update(reranked=retry.reranked, selected=len(retry.items),
+                         status="degraded" if retry.failed else "ok")
         return ToolResult(
             success=True,
             data=retry.items,

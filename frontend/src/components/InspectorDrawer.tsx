@@ -10,9 +10,10 @@ export function InspectorDrawer({ open, onClose, children }: {
   const { t } = useT()
   useEffect(() => {
     const dialog = ref.current!
-    const media = window.matchMedia('(max-width: 1180px)')
+    const media = window.matchMedia('(max-width: 1099px)')
     const sync = () => {
       if (dialog.open) dialog.close()
+      dialog.setAttribute('aria-modal', String(media.matches))
       if (open) {
         if (media.matches) dialog.showModal()
         else dialog.show()
@@ -23,7 +24,7 @@ export function InspectorDrawer({ open, onClose, children }: {
     return () => media.removeEventListener('change', sync)
   }, [open])
   return (
-    <dialog ref={ref} className="inspector" aria-label={t('in.title')}
+    <dialog ref={ref} className="inspector" aria-label="System Explorer"
       onCancel={(event) => { event.preventDefault(); onClose() }}
       onClick={(event) => {
         if (event.target !== event.currentTarget) return
@@ -31,7 +32,7 @@ export function InspectorDrawer({ open, onClose, children }: {
         if (event.clientX < rect.left || event.clientX > rect.right || event.clientY < rect.top || event.clientY > rect.bottom) onClose()
       }}>
       <div className="inspector-head">
-        <Icon name="panel" /><h2>{t('in.title')}</h2><span className="spacer" />
+        <h2>System Explorer</h2><span className="spacer" />
         <button className="icon-btn" aria-label={t('in.close')} onClick={onClose}><Icon name="close" /></button>
       </div>
       {children}

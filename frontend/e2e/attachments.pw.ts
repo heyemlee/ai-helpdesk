@@ -1,6 +1,14 @@
-import { test, expect } from '@playwright/test'
+import { test, expect, type Page } from '@playwright/test'
 import path from 'node:path'
 const fixture = (name: string) => path.join(import.meta.dirname, 'fixtures', name)
+
+/** The admin entry lives on the settings page; the always-present query-history link proves it rendered. */
+async function expectNoAdminEntry(page: Page) {
+  await page.goto('/#/settings')
+  await expect(page.getByRole('link', { name: '查询历史' })).toBeVisible()
+  await expect(page.getByRole('link', { name: '管理与诊断' })).toHaveCount(0)
+  await expect(page.locator('a[href^="#/admin"]')).toHaveCount(0)
+}
 
 test.beforeEach(async ({ page }, info) => {
   await page.addInitScript(() => localStorage.setItem('helpdesk.lang', 'zh'))
@@ -9,13 +17,13 @@ test.beforeEach(async ({ page }, info) => {
   await page.getByLabel('员工账号').fill(login)
   await page.getByLabel('密码', { exact: true }).fill('browser-test-password-only')
   await page.getByRole('button', { name: '登录', exact: true }).click()
-  await expect(page.getByRole('button', { name: '退出登录' })).toBeVisible()
+  await expect(page.locator('.desk-person')).toContainText(login)
   const session = await (await page.request.get('/api/auth/session')).json()
   await page.context().setExtraHTTPHeaders({ Origin: process.env.BROWSER_FRONTEND_URL!, 'X-CSRF-Token': session.csrf_token })
 })
 
 test('employee role can submit a Case but cannot administer or take over work', async ({ page }) => {
-  await expect(page.locator('.nav-admin')).toHaveCount(0)
+  await expectNoAdminEntry(page)
   expect((await page.request.get('/api/admin/employees')).status()).toBe(403)
   expect((await page.request.get('/api/tickets')).status()).toBe(403)
   await page.goto('/#/tickets')
@@ -42,20 +50,22 @@ test('two tabs preserve a draft during an outage and erase it when another emplo
   await expect(other.getByRole('alert').filter({ hasText: '已保留当前输入' })).toBeVisible()
   await expect(input).toHaveValue('operations private draft')
   await other.unroute('**/api/auth/session')
+  await page.locator('.desk-person').click()
   await page.getByRole('button', { name: '退出登录' }).click()
   await page.getByLabel('员工账号').fill('browser-employee')
   await page.getByLabel('密码', { exact: true }).fill('browser-test-password-only')
   await page.getByRole('button', { name: '登录', exact: true }).click()
-  await expect(page.getByText('browser-employee · employee')).toBeVisible()
+  await expect(page.locator('.desk-person').filter({ hasText: 'browser-employee' })).toBeVisible()
   await other.evaluate(() => window.dispatchEvent(new Event('focus')))
-  await expect(other.getByText('browser-employee · employee')).toBeVisible()
+  await expect(other.locator('.desk-person').filter({ hasText: 'browser-employee' })).toBeVisible()
   await expect(other.getByLabel('补充说明')).toHaveValue('')
   expect(await other.evaluate(() => sessionStorage.getItem('helpdesk.pending-case'))).toBeNull()
-  await expect(other.locator('.nav-admin')).toHaveCount(0)
+  await expectNoAdminEntry(other)
   await other.close()
 })
 
 test('chat image-only submission, continuation, reload, private preview and download', async ({ page, browser }) => {
+  await page.getByRole('button', { name: '消息选项' }).click()
   await page.getByLabel('关联问题').selectOption('new')
   await page.getByLabel('问题类型').selectOption('missing_parts')
   await page.locator('input[type=file]').setInputFiles(fixture('clear.png'))
@@ -119,6 +129,7 @@ for (const phase of ['model', 'answer']) {
   test(`reload while ${phase} is running follows durable work without resubmission`, async ({ page }) => {
     const before = await (await page.request.get('/api/test/state')).json()
     await page.request.post(`/api/test/hold/${phase}`)
+    await page.getByRole('button', { name: '消息选项' }).click()
     await page.getByLabel('关联问题').selectOption('new')
     await page.getByLabel('问题类型').selectOption('missing_parts')
     await page.locator('input[type=file]').setInputFiles(fixture('clear.png'))
@@ -138,6 +149,7 @@ for (const phase of ['model', 'answer']) {
 
 test('switching away cancels restored Case polling without moving its reply into ordinary chat', async ({ page }) => {
   await page.request.post('/api/test/hold/model')
+  await page.getByRole('button', { name: '消息选项' }).click()
   await page.getByLabel('关联问题').selectOption('new')
   await page.getByLabel('问题类型').selectOption('missing_parts')
   await page.locator('input[type=file]').setInputFiles(fixture('clear.png'))

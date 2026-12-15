@@ -85,10 +85,10 @@ describe('conversation interactions', () => {
 describe('empty conversation', () => {
   beforeEach(() => { Element.prototype.scrollTo = vi.fn() })
 
-  it('keeps the first screen to one line; the full scope guide stays in the top-bar popover', () => {
+  it('keeps the first screen to one line; the full scope guide stays in Settings', () => {
     render(<ChatPanel messages={[]} busy={false} onSend={vi.fn()} onInspect={vi.fn()}
                       capabilities={{ business_data: true, ticket_notifications: false }} />, { lang: 'en' })
-    expect(screen.getByRole('heading', { name: 'What does the customer need?' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'What can I help with?' })).toBeInTheDocument()
     expect(screen.queryByText(/Looked up live from the business systems/)).not.toBeInTheDocument()
     expect(screen.queryByText(/does not mean someone has been notified/)).not.toBeInTheDocument()
     expect(within(screen.getByRole('group', { name: 'Try a question' })).getAllByRole('button')).toHaveLength(4)

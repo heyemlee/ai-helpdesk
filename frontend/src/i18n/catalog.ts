@@ -20,6 +20,8 @@ import { SQ_LOOP_EN, SQ_LOOP_ZH } from './sq-loop'
 export const EN = {
   // ── 外壳与导航 ────────────────────────────────────────────────────────────
   'brand.sub': 'Cabinet & countertop support',
+  'nav.home': 'Home',
+  'nav.settings': 'Settings',
   'nav.chat': 'Conversations',
   'nav.knowledge': 'Knowledge',
   'nav.tickets': 'Tickets',
@@ -78,7 +80,7 @@ export const EN = {
   'policy.lead_time_commitment': 'Unsupported lead-time commitment',
 
   // ── 对话 ──────────────────────────────────────────────────────────────────
-  'cw.empty.title': 'What does the customer need?',
+  'cw.empty.title': 'What can I help with?',
   'cw.empty.body': 'Ask in English or Chinese. Replies show their sources, and anything that needs a person becomes a ticket.',
   'cw.scope.open': 'What can I ask?',
   'cw.scope.title': 'What you can ask',
@@ -106,7 +108,7 @@ export const EN = {
   'cw.learn': 'Learning mode',
   'cw.learn.title': 'Explain what happened in each turn',
   'cw.restoring': 'Restoring conversation…',
-  'cw.restored': 'Restored {n} earlier messages. Sources and explanations are only available for replies sent in this session.',
+  'cw.restored': 'Restored {n} earlier message.|Restored {n} earlier messages.',
   'cw.composeLabel': 'Customer question',
   'cw.placeholder': 'Type or paste the customer’s question…',
   'cw.keyboard': 'Enter to send · Shift + Enter for a new line',
@@ -792,6 +794,8 @@ export type Key = keyof typeof EN
 
 export const ZH: Record<Key, string> = {
   'brand.sub': '橱柜与台面客服工作台',
+  'nav.home': '首页',
+  'nav.settings': '设置',
   'nav.chat': '对话',
   'nav.knowledge': '知识库',
   'nav.tickets': '工单',
@@ -846,7 +850,7 @@ export const ZH: Record<Key, string> = {
   'policy.price_commitment': '无依据的价格承诺',
   'policy.lead_time_commitment': '无依据的时效承诺',
 
-  'cw.empty.title': '客户需要什么帮助？',
+  'cw.empty.title': '有什么可以帮你？',
   'cw.empty.body': '中文、英文都可以。回复会附上依据；需要人工接手时会创建工单。',
   'cw.scope.open': '可以查询什么？',
   'cw.scope.title': '可以查询什么',
@@ -872,7 +876,7 @@ export const ZH: Record<Key, string> = {
   'cw.learn': '学习模式',
   'cw.learn.title': '解释每一轮实际发生了什么',
   'cw.restoring': '正在恢复会话…',
-  'cw.restored': '已恢复 {n} 条之前的消息。知识依据和讲解只对本次新发的回复可用。',
+  'cw.restored': '已恢复 {n} 条历史消息。',
   'cw.composeLabel': '客户问题',
   'cw.placeholder': '输入或粘贴客户的问题…',
   'cw.keyboard': 'Enter 发送 · Shift + Enter 换行',

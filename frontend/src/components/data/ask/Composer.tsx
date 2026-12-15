@@ -15,7 +15,7 @@ export function Composer({ value, onChange, onSubmit, onStop, busy, docked, last
   onSubmit: () => void
   onStop: () => void
   busy: boolean
-  /** 对话里停靠在底部（追问）；首页上是大输入框 */
+  /** 对话里停靠在底部（追问） */
   docked: boolean
   lastQuestion: string
   inputRef: RefObject<HTMLTextAreaElement>
@@ -53,7 +53,7 @@ export function Composer({ value, onChange, onSubmit, onStop, busy, docked, last
     <>
       <form className={`sq-composer${docked ? ' is-dock' : ''}`} onSubmit={submit}>
         <label className="sr-only" htmlFor="sqAskInput">{t('sq.ask.inputLabel')}</label>
-        <textarea id="sqAskInput" ref={inputRef} rows={docked ? 1 : 2} autoComplete="off" value={value}
+        <textarea id="sqAskInput" ref={inputRef} rows={1} autoComplete="off" value={value}
                   placeholder={t(docked ? 'sq.ask.followUpPlaceholder' : 'sq.ask.placeholder')}
                   onChange={(event) => onChange(event.target.value)} onKeyDown={onKeyDown} />
         <div className="sq-composer-bar">
