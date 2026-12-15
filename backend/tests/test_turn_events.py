@@ -70,7 +70,7 @@ async def _recorded(store, turn_id: str) -> list[dict]:
 def test_the_event_types_are_a_fixed_list():
     """读的一方按类型投影，拼错一个字母不会报错，只会让某个字段悄悄变空。"""
     assert EVENT_TYPES == {
-        "turn_started", "memory_loaded", "intent_voted", "prefetch_planned", "tool_started",
+        "turn_started", "memory_loaded", "intent_voted", "prefetch_planned", "tool_started", "retrieval_stage",
         "tool_call", "model_call", "routed", "agent_started", "agent_fallback",
         "preamble_discarded", "loop_ended", "loop_fallback", "guard_replaced", "agent_answered",
         "handoff", "ticket_created", "fact_proposed", "turn_completed", "turn_failed", "turn_aborted", "turn_abandoned",
