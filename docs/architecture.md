@@ -3,7 +3,7 @@
 README 使用手写的动态图 [architecture.svg](architecture.svg)；[Archify 总览图](diagrams/README.md) 保留可编辑 JSON、交互 HTML 和静态 SVG。
 本页以 GitHub 原生支持的 Mermaid 补充请求链路、路由、存储与部署细节；修改架构时需同步更新两处。
 
-仓库里有三部分：客服 Agent（`backend/`、`frontend/`，本页讲的就是它）、SQL Agent（`ai-sql-agent/`，见它的 [README](../ai-sql-agent/README.zh-CN.md) 和[设计说明](../ai-sql-agent/docs/design.zh-CN.md)），以及两者之间的 A2A 契约（`a2a-contract/`，见 [README](../a2a-contract/README.zh-CN.md)）。两个后端是两个服务，各用各的 Python 环境，中间只走 A2A 或 HTTP `/query`；契约的 schema 和 fixtures 由两侧测试读同一个提交上的那一份。系统总览图见 [system.svg](system.svg)。
+仓库里有三部分：客服 Agent（`backend/`、`frontend/`，本页讲的就是它）、SQL Agent（`ai-sql-agent/`，见它的 [README](../ai-sql-agent/README.zh-CN.md) 和[设计说明](../ai-sql-agent/docs/design.zh-CN.md)），以及两者之间的 A2A 契约（`a2a-contract/`，见 [README](../a2a-contract/README.zh-CN.md)）。两个后端是两个服务，各用各的 Python 环境，中间只走 A2A 或 HTTP `/query`；契约的 schema 和 fixtures 由两侧测试读同一个提交上的那一份。动态图展示员工端如何并行查询业务数据和知识库、核验证据并衔接下一轮对话。Compose 中的客户实例关闭了 SQL 委派。
 
 ## 1. 总体架构
 
