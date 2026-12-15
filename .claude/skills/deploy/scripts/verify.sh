@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# 核对生产，不调模型，随时可以跑。任一项不对就退出 1。要 Docker 和本机端口，沙箱外跑。
+# 核对生产，不调模型，随时可以跑。任一项不对就退出 1；没有不对、但有要登录的项跳过了，退出 2（没验全）。
+# 要 Docker 和本机端口，沙箱外跑。
 # 除了核验账号的一次登录和一次登出（员工库里多两条审计、记一次登录次数、账号的 auth_version 加一，
 # 会话那一行登出时删掉），不写任何东西。
 #
@@ -9,8 +10,9 @@
 #
 # 员工实例和控制台的 /api、/sql-api 从 2026-11-09 起要员工登录，登录这一层在员工实例的最外面。
 # 员工实例的配置、控制台通到哪里、/sql-api 的响应，这几项要用专门做核验的员工账号登录了才看得到（账号
-# 和密码文件怎么建见 SKILL.md）。没建这个账号时它们打 skip、不算失败，退出码照样是 0，最后一行写明
-# 几项没验到；建了却没登上算失败。登出会作废这个账号的所有会话，所以别同时跑两个。Host 白名单、跨站和 CORS 这几层不用会话，探的是不过登录的 /livez。
+# 和密码文件怎么建见 SKILL.md）。没建这个账号时它们打 skip，整个退出 2：不算失败，但没验全。用户同意这次
+# 不验这几项时设 VERIFY_ALLOW_SKIP=1，才按通过算、退出 0。建了却没登上算失败。登出会作废这个账号的所有会话，
+# 所以别同时跑两个。Host 白名单、跨站和 CORS 这几层不用会话，探的是不过登录的 /livez。
 #
 # SQL Agent 不发布宿主机端口，它的探针在它自己的容器里跑。"客户实例连不到它"用一个挂在客户实例
 # 网络上的一次性容器来试（用客户实例的镜像，跑完就删），不进客户实例的容器。
@@ -39,6 +41,8 @@ CONSOLE_KEY_FILE="${CONSOLE_KEY_FILE:-$ROOT/deploy/secrets/console/sql_agent_key
 VERIFY_LOGIN_FILE="${VERIFY_LOGIN_FILE:-$ROOT/deploy/secrets/verify/staff_login.json}"
 # 登录请求的 Origin 要和员工实例的 AI_HELPDESK_PUBLIC_ORIGIN 一样。不给就从员工实例的容器里只读这一个变量
 STAFF_ORIGIN="${STAFF_ORIGIN:-}"
+# 设成 1：要登录的几项跳过时也按通过算（退出 0 而不是 2）。只在用户同意这次不验这几项时用
+VERIFY_ALLOW_SKIP="${VERIFY_ALLOW_SKIP:-}"
 
 FAILED=0
 SKIPPED=0
@@ -461,6 +465,12 @@ if [ "$FAILED" = 1 ]; then
 fi
 if [ "$SKIPPED" -gt 0 ]; then
     printf '\n没有不对的，但有 %d 项要登录、没验到（没有核验账号，见上面的 skip）\n' "$SKIPPED"
-    exit 0
+    # 没验全和失败分开：退出 2，只看退出码的人也不会把它当成通过
+    if [ "$VERIFY_ALLOW_SKIP" = 1 ]; then
+        printf '设了 VERIFY_ALLOW_SKIP=1，按通过算\n'
+        exit 0
+    fi
+    printf '退出码 2：没验全。建好核验账号再跑，或者用户同意这次不验时设 VERIFY_ALLOW_SKIP=1\n'
+    exit 2
 fi
 printf '\n全部通过\n'

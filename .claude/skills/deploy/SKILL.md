@@ -28,7 +28,7 @@ The SQL Agent publishes no host port on purpose. A published port would let any 
 
 ## The verification account
 
-Since 2026-11-09 the staff instance and the console's `/api` and `/sql-api` need an employee session. To still check the staff instance's config and what the console gets through to, `verify.sh` signs in with an employee account kept only for this. Without that account, the checks that need a session print `skip`, don't count as failures, and the run still exits 0, with a last line saying how many went unverified. Those checks are the staff instance's config, the console's `/api`, and the two `/sql-api` checks: whoami, and the key-leak scan of its response. If the account file exists but the sign-in fails, that is a failure.
+Since 2026-11-09 the staff instance and the console's `/api` and `/sql-api` need an employee session. To still check the staff instance's config and what the console gets through to, `verify.sh` signs in with an employee account kept only for this. Without that account, the checks that need a session print `skip` and the run exits 2: nothing failed, but not everything was verified. Those checks are the staff instance's config, the console's `/api`, and the two `/sql-api` checks: whoami, and the key-leak scan of its response. The last line says how many went unverified. Exit 1 means a check failed, and a failed sign-in when the account file exists counts as one. `VERIFY_ALLOW_SKIP=1` makes a run with skips exit 0. Set it only when the user has agreed to go on without those checks.
 
 The user sets it up once, and only the user does:
 
@@ -55,7 +55,7 @@ Stop and ask if any of these is off:
 
 - **The commit isn't on `origin/main`, or its CI isn't all `success`.** Don't deploy something the required checks haven't passed.
 - **The checkout isn't on `main`, is dirty, or is behind.** Don't switch branches or pull on your own: on 2026-10-21 nginx restarted while the checkout was on a feature branch and loaded that branch's config. Once you have the go-ahead to pull, note that if the pull changes `deploy/nginx/nginx.conf`, the file's single-file bind mount goes stale inside the container, and nginx needs a restart in step 4.
-- **`"$SCRIPTS/verify.sh"` fails now.** A deploy on top of an existing failure makes both harder to read. A `skip` isn't a failure, but carry it into the report.
+- **`"$SCRIPTS/verify.sh"` doesn't exit 0 now.** A deploy on top of an existing failure (exit 1) makes both harder to read. Exit 2 means the checks that need the verification account were skipped, so the staff side can't be verified after the deploy either: ask whether to set the account up first or go on without those checks.
 
 Save the environment fingerprint for step 4:
 
@@ -120,7 +120,7 @@ diff "$TMPDIR/env-before.txt" "$TMPDIR/env-after.txt"
 docker logs --since 10m <container> 2>&1 | grep -E 'Traceback|ERROR'
 ```
 
-- `verify.sh` must end without a `FAIL`, and it must print the new release for the services you deployed. If it skipped the checks that need the verification account, the staff instance's config and the console's `/api` and `/sql-api` weren't verified, so say that in the report. Besides the instances, it checks the SQL Agent's `/readyz`, that it rejects a request without a key, which caller each of the staff instance's two keys maps to, and the network isolation: no published port on the SQL Agent, which containers sit on `sql-net`, and that a throwaway container on the customer instance's network can't reach `sql-agent:8000` or `host.docker.internal:8000`. It never execs into the customer container. Its first check is that :80 reaches the customer instance. If only that fails, wait 15 seconds and run it again, since nginx re-resolves the container's address every 10 seconds. If it still fails, check that the checkout is on `main`, then run `docker restart ai-helpdesk-nginx`. `nginx -s reload` isn't enough, because the bind-mounted config can be stale.
+- `verify.sh` must exit 0, and it must print the new release for the services you deployed. Exit 2 means nothing failed, but the checks that need the verification account were skipped, so the staff instance's config and the console's `/api` and `/sql-api` weren't verified. Count that as a pass only if the user agreed to go without those checks, and name them in the report. Besides the instances, it checks the SQL Agent's `/readyz`, that it rejects a request without a key, which caller each of the staff instance's two keys maps to, and the network isolation: no published port on the SQL Agent, which containers sit on `sql-net`, and that a throwaway container on the customer instance's network can't reach `sql-agent:8000` or `host.docker.internal:8000`. It never execs into the customer container. Its first check is that :80 reaches the customer instance. If only that fails, wait 15 seconds and run it again, since nginx re-resolves the container's address every 10 seconds. If it still fails, check that the checkout is on `main`, then run `docker restart ai-helpdesk-nginx`. `nginx -s reload` isn't enough, because the bind-mounted config can be stale.
 - The env diff should show only `AI_HELPDESK_RELEASE` on the backends you deployed, and `AI_SQL_RELEASE` on the SQL Agent. Anything else is a config change nobody asked for, so report it.
 - The logs should have no `Traceback` or `ERROR` from this startup.
 
