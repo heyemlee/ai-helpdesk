@@ -20,6 +20,7 @@ from typing import TYPE_CHECKING, Any, NamedTuple
 
 from app.events import events
 from app.events.recorder import TurnRecorder
+from app.events.retrieval import retrieval_progress
 from app.events.shapes import tool_call_parts
 
 if TYPE_CHECKING:
@@ -310,7 +311,7 @@ async def prepare_turn(
                 intent=intent_result.intent,
                 fast_path=intent_result.fast_path,
                 trace=knowledge_trace,
-            ), trace=knowledge_trace),
+            ), trace=knowledge_trace, progress_cb=progress_cb),
             _rule_call(recorder, "order_data_query", querying, order_query, latency_ms, _with_lookup_goal(lookup_goal, prefetch.order_data_context(
                 order_query,
                 intent=intent_result.intent,
@@ -497,6 +498,7 @@ async def _rule_call(
     *,
     trace: dict[str, Any],
     raw: dict[str, Any] | None = None,
+    progress_cb=None,
 ) -> tuple[str, bool]:
     """
     规则预取的一路：查之前发 tool_started，查完发 tool_call，量下实际耗时。
@@ -513,7 +515,8 @@ async def _rule_call(
     recorder.emit("tool_started", {"actor": "rule", "tool": tool, "decision": "execute", "idem_key": idem_key},
                   {"args": {"query": message}}, step=0)
     started = time.monotonic()
-    text, flag = await call
+    with retrieval_progress(progress_cb):
+        text, flag = await call
     latency_ms[tool] = round((time.monotonic() - started) * 1000, 1)
     outcome = rule_outcome(tool, text, flag, trace)
     data, body = tool_call_parts(rule_record(tool, message, outcome, latency_ms[tool]), idem_key=idem_key,

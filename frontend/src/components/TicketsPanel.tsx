@@ -6,9 +6,7 @@ import { useConversation, useSetTicketStatus, useTicket, useTickets } from '@/ap
 import { ApiError, caseApi } from '@/api/client'
 import { Chip, StateBlock, type Tone } from './ui'
 import { Icon } from './Icon'
-import { RoutingInspector, TurnNotes, TurnPending } from './RoutingInspector'
-import { useRestoredTurn } from '@/hooks/useRestoredTurn'
-import type { ChatMessage } from '@/hooks/useChatStream'
+import { TurnExplorer } from './SystemExplorer'
 import { agentIdentity, dateTime, num } from '@/lib/format'
 import { explainError } from '@/lib/errors'
 import { handoffReason } from '@/lib/handoff'
@@ -54,10 +52,10 @@ export function StatusChip({ status }: { status: string }) {
  * 系统里**没有**负责人、响应时限这些字段，所以界面上也没有——"已分配"只是
  * 一个状态，不代表分给了谁。通知同理：只转述投递记录，没记录就说没记录。
  */
-export function TicketsPanel({ base, ticketId }: { base: string; ticketId?: string }) {
+export function TicketsPanel({ base, ticketId, isCase }: { base: string; ticketId?: string; isCase?: boolean }) {
   const { lang } = useT()
   const { operations } = usePermissions()
-  const [cases, setCases] = useState(!operations)
+  const [cases, setCases] = useState(!!isCase || !operations)
   return <>
     {operations && <div className="case-switch">
       <button className="btn btn-secondary" aria-pressed={cases} onClick={() => setCases(!cases)}>
@@ -73,6 +71,10 @@ function LegacyTicketsPanel({ base, ticketId, onAdopt }: { base: string; ticketI
   const { t, lang } = useT()
   const [status, setStatus] = useState('')
   const list = useTickets(base, status)
+  const [search, setSearch] = useState('')
+  const query = search.trim().toLowerCase()
+  const matches = list.data?.tickets.filter(ticket => [ticket.id, ticket.last_message, ticket.reason, ticket.intent]
+    .some(value => value?.toLowerCase().includes(query))) ?? []
 
   if (ticketId) return <TicketDetailView base={base} ticketId={ticketId} onAdopt={onAdopt} />
 
@@ -81,18 +83,14 @@ function LegacyTicketsPanel({ base, ticketId, onAdopt }: { base: string; ticketI
 
   return (
     <div className="page scroll">
-      <div className="page-inner">
-        <div className="page-heading">
-          <div>
-            <h2 className="page-title">{t('tk.pageTitle')}</h2>
-            <p className="page-lede">{t('tk.lede')}</p>
-          </div>
-        </div>
+      <div className="page-inner desk-tickets">
+        <h2 className="sr-only">{t('tk.pageTitle')}</h2>
 
         {data?.notifications_enabled === false && (
           <p className="note neutral">{t('tk.notify.off')}</p>
         )}
 
+        <div className="desk-ticket-tools">
         <div className="tabs" role="tablist" aria-label={t('tk.filter')}>
           {['', ...STATUSES].map((s) => (
             <button key={s || 'all'} role="tab" aria-selected={status === s}
@@ -103,6 +101,9 @@ function LegacyTicketsPanel({ base, ticketId, onAdopt }: { base: string; ticketI
           ))}
         </div>
 
+        <input type="search" className="field" aria-label={lang === 'en' ? 'Search tickets' : '搜索工单'}
+          placeholder={lang === 'en' ? 'Search tickets' : '搜索工单'} value={search} onChange={e => setSearch(e.target.value)} />
+        </div>
         {list.isError ? (
           (() => {
             const { body, detail } = explainError(list.error, t)
@@ -115,6 +116,8 @@ function LegacyTicketsPanel({ base, ticketId, onAdopt }: { base: string; ticketI
           })()
         ) : !data ? (
           <StateBlock busy title={t('tk.loading')} />
+        ) : query && !matches.length ? (
+          <StateBlock title={lang === 'en' ? 'No matching tickets' : '没有匹配的工单'} />
         ) : data.tickets.length === 0 ? (
           <StateBlock title={status
             ? t('tk.empty.filtered', { status: t(STATUS_LABEL[status]!) })
@@ -140,7 +143,7 @@ function LegacyTicketsPanel({ base, ticketId, onAdopt }: { base: string; ticketI
                 </tr>
               </thead>
               <tbody>
-                {data.tickets.map((ticket) => (
+                {matches.map((ticket) => (
                   <tr key={ticket.id}>
                     <td><a className="mono" href={href.ticket(ticket.id)}>{ticket.id}</a></td>
                     <td className="ticket-summary">
@@ -177,26 +180,16 @@ function notificationText(
 }
 
 /**
- * 转人工那一轮的经过：用工单上的 turn_id 从事件日志取回，原样交给编排检查器。
+ * 转人工那一轮的经过：按 turn_id 复用会话中的 System Explorer。
  * 点了才取；超出保留期、或者当时日志没开，照实说。老工单没有 turn_id，这一节不出现。
  */
 function TicketTurn({ base, turnId }: { base: string; turnId: string }) {
   const { t } = useT()
-  const [open, setOpen] = useState(false)
-  const message: ChatMessage = { id: turnId, role: 'assistant', content: '', restored: true, turnId }
-  const turn = useRestoredTurn(base, message, open)
   return (
     <section className="ticket-section" aria-labelledby="tk-turn">
       <h3 id="tk-turn">{t('tk.turn')}</h3>
       <p className="field-hint">{t('tk.turn.note')}</p>
-      {!open ? (
-        <button className="btn btn-secondary" onClick={() => setOpen(true)}>{t('tk.turn.show')}</button>
-      ) : turn.state === 'ready' ? (
-        <div className="ticket-turn">
-          <TurnNotes redacted={turn.redacted} complete={turn.complete} abandoned={turn.abandoned} />
-          <RoutingInspector message={turn.message} />
-        </div>
-      ) : <TurnPending turn={turn} />}
+      <TurnExplorer base={base} turnId={turnId} />
     </section>
   )
 }

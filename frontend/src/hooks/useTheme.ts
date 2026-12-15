@@ -2,26 +2,26 @@ import { useEffect, useState } from 'react'
 
 const KEY = 'helpdesk.theme'
 export type Theme = 'light' | 'dark'
+export type Appearance = Theme | 'system'
 
-/** 跟随系统，用户显式选择后写入 localStorage。深浅两套灰阶在设计系统里互为镜像。 */
 export function useTheme() {
-  const [theme, setTheme] = useState<Theme>(() => {
+  const [appearance, set] = useState<Appearance>(() => {
     const saved = localStorage.getItem(KEY)
-    if (saved === 'light' || saved === 'dark') return saved
-    return matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'
+    return saved === 'system' || saved === 'dark' ? saved : 'light'
   })
-
+  const [dark, setDark] = useState(() => matchMedia('(prefers-color-scheme: dark)').matches)
+  const theme: Theme = appearance === 'system' ? dark ? 'dark' : 'light' : appearance
   useEffect(() => {
-    document.documentElement.dataset.theme = theme
-  }, [theme])
-
-  const toggle = () => {
-    setTheme((prev) => {
-      const next = prev === 'dark' ? 'light' : 'dark'
-      localStorage.setItem(KEY, next)
-      return next
-    })
+    const media = matchMedia('(prefers-color-scheme: dark)')
+    const sync = () => setDark(media.matches)
+    sync()
+    media.addEventListener('change', sync)
+    return () => media.removeEventListener('change', sync)
+  }, [])
+  useEffect(() => { document.documentElement.dataset.theme = theme }, [theme])
+  const setAppearance = (value: Appearance) => {
+    localStorage.setItem(KEY, value)
+    set(value)
   }
-
-  return { theme, toggle }
+  return { theme, appearance, setAppearance, toggle: () => setAppearance(theme === 'dark' ? 'light' : 'dark') }
 }

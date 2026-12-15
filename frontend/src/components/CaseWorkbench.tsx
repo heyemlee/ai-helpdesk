@@ -3,6 +3,7 @@ import { ScopeFields } from './PolicyFields'
 import type { PolicyScope } from '@/api/types'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { SafeMarkdown } from './SafeMarkdown'
+import { TurnExplorer } from './SystemExplorer'
 import { EvidenceDetails } from './EvidenceDetails'
 import { ApiError, api, caseApi, loadSettings } from '@/api/client'
 import type { Attachment, CaseAction, CaseDetail, CaseInput, CaseSummary } from '@/api/types'
@@ -204,7 +205,11 @@ export function CaseWorkbench({ base, ticketId }: { base: string; ticketId?: str
             <p className="note neutral">{text('确认草稿只记录内部审批，不会向客户发送。', 'Approval records an internal decision; it does not send a message to the customer.')}</p>
           </article>)}
           <h3>{text('本问题历史', 'Case history')}</h3>
-          {current.messages.map(m => <p key={m.message_id}><strong>{m.role === 'user' ? text('员工', 'Employee') : text('助手', 'Assistant')} · v{m.version}</strong> {m.content}</p>)}
+          {current.messages.map(m => <div key={m.message_id} className="case-message">
+            <p><strong>{m.role === 'user' ? text('员工', 'Employee') : text('助手', 'Assistant')} · v{m.version}</strong> {m.content}</p>
+            {m.role === 'assistant' && m.turn_id && <TurnExplorer base={base} turnId={m.turn_id}
+              caseId={current.id} caseVersion={m.version} />}
+          </div>)}
           <details><summary>{text('处理记录', 'Execution history')}</summary>
             {current.runs.map(r => <p key={r.run_id}>{r.run_id} · {r.status ?? text('执行记录已过保留期', 'Execution record expired')}{r.applied === false ? ` · ${text('未采纳', 'Not applied')}: ${r.reason}` : ''}</p>)}
             {current.events.map(e => <p key={e.id}>{e.kind} · v{e.version}{e.actor_id ? ` · ${e.actor_id}` : ''}{e.data.reason ? ` · ${String(e.data.reason)}` : ''}</p>)}

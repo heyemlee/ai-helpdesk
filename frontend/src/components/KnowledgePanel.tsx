@@ -8,7 +8,7 @@ import { ApiError } from '@/api/client'
 import { Icon } from './Icon'
 import { KnowledgeDocumentView } from './KnowledgeDocument'
 import { HighlightQuestion, HighlightTerms } from '@/lib/highlight'
-import { num } from '@/lib/format'
+import { dateTime, num } from '@/lib/format'
 import { explainError } from '@/lib/errors'
 import { UNCATEGORIZED, categoryName, groupByCategory, originLabel } from '@/lib/knowledge'
 import { href, type KnowledgeMode } from '@/lib/route'
@@ -146,28 +146,25 @@ export function KnowledgePanel({ base, mode, docId, category, navigate }: {
 
   return (
     <div className="page scroll">
-      <div className="page-inner">
+      <div className="page-inner desk-knowledge">
         <div className="page-heading">
           <div>
-            <h2 className="page-title">{t('kb.pageTitle')}</h2>
-            <p className="page-lede">{t('kb.lede')} <a href={href.admin('sops')}>{t('kb.lede.sops')}</a></p>
+            <h2 className="sr-only">{t('kb.pageTitle')}</h2>
+            {data && (
+              <p className="kb-counts" title={t('kb.count.hint')}>
+                <strong>{t('kb.count.docs', { n: data.total_documents })}</strong>
+                <span>·</span>
+                <span>{t('kb.count.passages', { n: data.total_chunks })}</span>
+              </p>
+            )}
           </div>
           <div className="page-heading-actions">
+            {admin && <a className="btn btn-ghost btn-sm" href={href.admin('sops')}>{t('kb.lede.sops')}</a>}
             <button disabled={!admin} className="btn btn-primary" onClick={() => openImport()}>
               <Icon name="upload" size={16} />{t('kb.import')}
             </button>
           </div>
         </div>
-
-        {/* 文档数和片段数是两个数：文档是导入的整篇，片段是检索的单位 */}
-        {data && (
-          <p className="kb-counts" title={t('kb.count.hint')}>
-            <strong>{t('kb.count.docs', { n: data.total_documents })}</strong>
-            <span>·</span>
-            <span>{t('kb.count.passages', { n: data.total_chunks })}</span>
-            <span className="kb-counts-hint">{t('kb.count.hint')}</span>
-          </p>
-        )}
 
         <div className="tabs" role="tablist" aria-label={t('kb.pageTitle')}>
           {(['browse', 'ask'] as const).map((m) => (
@@ -549,7 +546,7 @@ function DocumentRows({ docs, terms, fresh }: { docs: KnowledgeDocument[]; terms
  * 把导入时的标题也露出来，说清楚为什么匹配。
  */
 function DocumentRow({ doc, terms, isNew }: { doc: KnowledgeDocument; terms: string[]; isNew: boolean }) {
-  const { t } = useT()
+  const { t, lang } = useT()
   const origin = originLabel(doc)
   const name = doc.display_title || doc.title || t('kb.untitled')
   const snippet = doc.match?.snippet
@@ -559,6 +556,8 @@ function DocumentRow({ doc, terms, isNew }: { doc: KnowledgeDocument; terms: str
       <div className="doc-row-head">
         {/* 链接只包标题，整行可点靠 ::after 铺满：读屏听到的链接名是文档标题 */}
         <a href={href.document(doc.id)}><HighlightTerms text={name} terms={terms} /></a>
+        {doc.policy?.version && <span className="desk-version">{doc.policy.version}</span>}
+        {doc.created_at > 0 && <time>{dateTime(doc.created_at, lang)}</time>}
         {isNew && <Chip tone="success">{t('kb.new')}</Chip>}
         {origin && <Chip tone="caution">{t(origin)}</Chip>}
         {doc.chunks === 0 && <Chip tone="danger">{t('kb.unindexed')}</Chip>}

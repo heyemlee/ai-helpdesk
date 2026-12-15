@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import { SafeMarkdown } from './SafeMarkdown'
 import { EvidenceDetails } from './EvidenceDetails'
 import { Chip } from './ui'
@@ -13,6 +13,7 @@ import { llmReasonKey, llmRecovery } from '@/lib/llm'
 import { degradeSummary } from '@/lib/runs'
 import { useT } from '@/i18n'
 import { useTicket } from '@/api/hooks'
+import { usePermissions } from '@/auth/session'
 import type { Key } from '@/i18n/catalog'
 import { fallbackAgent, type ChatMessage } from '@/hooks/useChatStream'
 import type {
@@ -199,6 +200,7 @@ export function TicketNote({ ticketId, status, notification }: {
 }) {
   const { t } = useT()
   const statusKey = status ? STATUS_KEYS[status] : undefined
+  const { operations } = usePermissions()
   const notifyKey = notification ? NOTIFY_KEYS[notification] : undefined
   // 工单已经被人流转过（已分配 / 已解决 / 已取消）之后，"需要人工跟进""还在等处理"
   // 就成了过时的话——这张卡片会一直留在对话里，得跟着工单现在的状态说
@@ -212,7 +214,7 @@ export function TicketNote({ ticketId, status, notification }: {
       <p className="ticket-note-line">
         {t('cw.ticket.created')} <span className="mono">{ticketId}</span>
         {statusKey && <Chip>{t(statusKey)}</Chip>}
-        <a className="ticket-note-link" href={href.ticket(ticketId)}>{t('cw.ticket.view')}</a>
+        {operations && <a className="ticket-note-link" href={href.ticket(ticketId)}>{t('cw.ticket.view')}</a>}
       </p>
       {notifyKey && !moved && <p className="ticket-note-sub">{t(notifyKey)}</p>}
     </div>
@@ -271,7 +273,8 @@ export function RunNote({ message }: { message: ChatMessage }) {
 function LiveTicketNote({ base, ticketId, initialStatus, initialNotification }: {
   base: string; ticketId: string; initialStatus?: string; initialNotification?: string
 }) {
-  const { data: live, isError } = useTicket(base, ticketId)
+  const { operations } = usePermissions()
+  const { data: live, isError } = useTicket(base, operations ? ticketId : undefined)
   const delivery: TicketNotification | null | undefined = live?.notification
   const notification = delivery ? delivery.status
     : delivery === null && live?.notifications_enabled === false ? 'not_configured'
@@ -310,10 +313,11 @@ function RestoredExplanation({ message, base, routingConfig, onInspect }: {
   )
 }
 
-export function MessageBubble({ message, onInspect, explain, routingConfig, base }: {
+export function MessageBubble({ message, sources: sourceCards, onInspect, explain, routingConfig, base }: {
   message: ChatMessage
   onInspect?: () => void
   explain?: boolean
+  sources?: ReactNode
   /** /health 里的编排阈值，学习模式用它讲门槛；拿不到就不讲具体数字 */
   routingConfig?: RoutingConfig
   /** 传了才去取工单的实时状态 */
@@ -357,7 +361,7 @@ export function MessageBubble({ message, onInspect, explain, routingConfig, base
     return (
       <article className="turn assistant restored">
         <div className="chip-row">
-          <p className="turn-role">{agent.name}</p>
+          <p className="turn-role"><span className="desk-mark"><Icon name="headset" size={16} /></span>{agent.name}</p>
           <Chip>{t('cw.history')}</Chip>
           {/* 审计日志里只留了"这句是系统提示"，原因没留——标出没作答，不编原因 */}
           {message.agentType === 'system' && <Chip tone="danger">{t('cw.unavailable')}</Chip>}
@@ -367,7 +371,8 @@ export function MessageBubble({ message, onInspect, explain, routingConfig, base
             <SafeMarkdown>{message.content}</SafeMarkdown>
           </div>
         </div>
-        {message.ticketId && (base
+        {sourceCards}
+        {message.caseId ? <a className="ticket-note-link" href={href.case(message.caseId)}>{message.caseId} ↗</a> : message.ticketId && (base
           ? <LiveTicketNote base={base} ticketId={message.ticketId} />
           : <TicketNote ticketId={message.ticketId} />)}
         {explain && message.turnId && base && (
@@ -383,7 +388,7 @@ export function MessageBubble({ message, onInspect, explain, routingConfig, base
     return (
       <article className="turn assistant unavailable">
         <div className="chip-row">
-          <p className="turn-role">{agentIdentity('system', t).name}</p>
+          <p className="turn-role"><span className="desk-mark"><Icon name="headset" size={16} /></span>{agentIdentity('system', t).name}</p>
           <Chip tone="danger">{t('cw.unavailable')}</Chip>
         </div>
         {/* 后端给客户的那句原话照样显示：员工要知道客户端看到的是什么 */}
@@ -407,7 +412,8 @@ export function MessageBubble({ message, onInspect, explain, routingConfig, base
   // 在做的事，前面的划掉表示已完成。后端不发 progress 时（非流式、老后端）这里
   // 退回原来的转圈，行为不变。
   if (!routing?.primary_agent) {
-    const steps = message.progress ?? []
+    // Detailed retrieval phases live in System Explorer. The chat keeps one gathering row.
+    const steps = (message.progress ?? []).filter(p => p.stage !== 'helpdesk.retrieval')
     return (
       <article className="turn assistant" aria-live="polite">
         <RunNote message={message} />
@@ -441,13 +447,14 @@ export function MessageBubble({ message, onInspect, explain, routingConfig, base
   const agent = agentIdentity(fallback ?? routing.primary_agent, t)
   const cut = result?.handoff_review?.outcome === 'replaced_by_verified_draft'
     ? undefined : result?.policy_violations?.[0]
-  const sources = meta?.knowledge_sources ?? []
-  const data = meta?.business_data
+  const sources = result?.knowledge_sources ?? meta?.knowledge_sources ?? []
+  const data = result?.business_data ?? meta?.business_data
 
   return (
     <article className="turn assistant">
       <div className="chip-row">
         <p className="turn-role">
+          <span className="desk-mark"><Icon name="headset" size={16} /></span>
           {agent.name}
           {support.length > 0 && (
             <>
@@ -466,6 +473,7 @@ export function MessageBubble({ message, onInspect, explain, routingConfig, base
           <SafeMarkdown>{message.content}</SafeMarkdown>
         </div>
         {message.streaming && <span className="caret" />}
+        {sourceCards}
       </div>
       {message.streaming && <ToolStatus progress={message.progress ?? []} />}
       <RunNote message={message} />
@@ -476,7 +484,16 @@ export function MessageBubble({ message, onInspect, explain, routingConfig, base
         </p>
       )}
 
-      {result?.handoff && (
+      {result?.case_id && (result.handoff ? (
+        <div className="ticket-note">
+          <p className="ticket-note-head"><Icon name="person" size={14} /><strong>{t('cw.handoff')}</strong>
+            <a className="ticket-note-link" href={href.case(result.case_id)}>{result.case_id} ↗</a>
+          </p>
+          {result.ticket_notification && NOTIFY_KEYS[result.ticket_notification] &&
+            <p className="ticket-note-sub">{t(NOTIFY_KEYS[result.ticket_notification]!)}</p>}
+        </div>
+      ) : <a className="ticket-note-link" href={href.case(result.case_id)}>{result.case_id} ↗</a>)}
+      {result?.handoff && !result.case_id && (
         result.ticket_id
           ? base
             ? <LiveTicketNote base={base} ticketId={result.ticket_id}
@@ -500,7 +517,7 @@ export function MessageBubble({ message, onInspect, explain, routingConfig, base
 
       {result && data && <DataNote data={data} />}
       {result && (data?.evidence || sources.some(s => s.policy_revision)) && <EvidenceDetails records={[...sources, ...(data ? [data] : [])]} />}
-      {result && sources.length > 0 && <Sources sources={sources} />}
+      {result && !sourceCards && sources.length > 0 && <Sources sources={sources} />}
 
       {explain && result && (
         <TurnExplanation message={message} routingConfig={routingConfig} onInspect={onInspect} />

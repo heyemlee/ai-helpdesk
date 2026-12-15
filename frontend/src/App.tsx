@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { loadSettings, saveSettings, type Settings } from '@/api/client'
 import { useHealth } from '@/api/hooks'
@@ -6,21 +6,28 @@ import { useT } from '@/i18n'
 import type { Key } from '@/i18n/catalog'
 import { useChatStream, type ChatMessage } from '@/hooks/useChatStream'
 import { useTheme } from '@/hooks/useTheme'
-import { href, useRoute, type DataRoute, type View } from '@/lib/route'
-import { AdminPanel, type ConnectionDraft } from '@/components/AdminPanel'
+import { DATA_TABS, href, useRoute, type DataRoute, type View } from '@/lib/route'
+import type { ConnectionDraft } from '@/components/AdminPanel'
 import { ChatPanel, ScopeGuide } from '@/components/ChatPanel'
-import { KnowledgePanel } from '@/components/KnowledgePanel'
 import { RoutingInspector } from '@/components/RoutingInspector'
-import { Sidebar } from '@/components/Sidebar'
+import { Sidebar, Home, Preferences, DeskPopup, NotificationBell, type Popup, type Recent } from '@/components/Sidebar'
 import { TicketsPanel } from '@/components/TicketsPanel'
 import { InspectorDrawer } from '@/components/InspectorDrawer'
 import { Icon } from '@/components/Icon'
+import { useRestoredTurn } from '@/hooks/useRestoredTurn'
+import { SystemExplorer } from '@/components/SystemExplorer'
+import { evidence, type Selection } from '@/lib/explorer'
 import { usePermissions } from '@/auth/session'
 
-// 数据页面（SQL Agent）单独成一个包，进了数据页才下载：员工大多数时候只用对话、知识库和工单
+// Keep diagnostics, document management and the data browser out of the initial conversation bundle.
+const AdminPanel = lazy(() => import('@/components/AdminPanel').then(m => ({ default: m.AdminPanel })))
+const KnowledgePanel = lazy(() => import('@/components/KnowledgePanel').then(m => ({ default: m.KnowledgePanel })))
 const DataPanel = lazy(() => import('@/components/data/DataPanel').then((m) => ({ default: m.DataPanel })))
+const loadingPage = <div className="page"><div className="page-inner"><p className="empty" role="status">…</p></div></div>
 
 const TITLE_KEYS: Record<View, Key> = {
+  home: 'nav.home',
+  settings: 'nav.settings',
   chat: 'nav.chat',
   knowledge: 'nav.knowledge',
   tickets: 'nav.tickets',
@@ -28,20 +35,18 @@ const TITLE_KEYS: Record<View, Key> = {
   admin: 'nav.admin',
 }
 
-const INSPECTOR_KEY = 'helpdesk.inspector'
+const INSPECTOR_KEY = 'helpdesk.explorer.auto'
+const RECENT_KEY = 'helpdesk.recent'
 const EXPLAIN_KEY = 'helpdesk.explain'
 const STREAM_KEY = 'helpdesk.stream'
 
-/**
- * 员工工作台的外壳。
- *
- * 主导航只有三项——对话、知识库、工单——这是员工每天做的三件事。
- * 监控、评测、编排检查器、模型信息和连接配置都在「管理与诊断」里：
- * 它们还在，但不再是进门就看到的东西。
- *
- * 这里没有"切换成客户视角"之类的开关。谁能看什么是后端判的（员工钥匙），
- * 前端的一个按钮隔离不了任何数据；客户入口是另一套页面和另一组接口的事。
- */
+function loadRecent(): Recent[] {
+  try {
+    const saved = JSON.parse(sessionStorage.getItem(RECENT_KEY) || '[]')
+    return Array.isArray(saved) ? saved.filter(r => typeof r?.id === 'string' && typeof r.title === 'string') : []
+  } catch { return [] }
+}
+
 export default function App() {
   const permissions = usePermissions()
   const [settings, setSettings] = useState<Settings>(loadSettings)
@@ -50,8 +55,12 @@ export default function App() {
   const [explain, setExplain] = useState(() => localStorage.getItem(EXPLAIN_KEY) === 'on')
   const [chatGeneration, setChatGeneration] = useState(0)
   const [pinned, setPinned] = useState<string | null>(null)
-  const { theme, toggle } = useTheme()
-  const { t } = useT()
+  const { theme, toggle, appearance, setAppearance } = useTheme()
+  const [popup, setPopup] = useState<Popup | null>(null)
+  const [recent, setRecent] = useState<Recent[]>(loadRecent)
+  const [selection, select] = useState<Selection>({ section: 'Trace' })
+  const { t, lang } = useT()
+  const en = lang === 'en'
   const { route, navigate } = useRoute()
   const queryClient = useQueryClient()
 
@@ -63,15 +72,9 @@ export default function App() {
     ? { minScore: routingConfig.supporting_min_score, minRatio: routingConfig.supporting_min_ratio }
     : undefined
 
-  // 检查器只在学习模式里从某一轮打开；上次开着的话保持开着。
-  const [inspectorOpen, setInspectorOpen] = useState(
-    () => localStorage.getItem(INSPECTOR_KEY) === 'open' && localStorage.getItem(EXPLAIN_KEY) === 'on',
-  )
-
-  const setInspector = useCallback((open: boolean) => {
-    setInspectorOpen(open)
-    localStorage.setItem(INSPECTOR_KEY, open ? 'open' : 'closed')
-  }, [])
+  const [auto, setAuto] = useState(() => localStorage.getItem(INSPECTOR_KEY) === 'on')
+  const [inspectorOpen, setInspector] = useState(auto)
+  const resetTurn = useCallback(() => { setPinned(null); select({ section: 'Trace' }) }, [])
 
   const updateSettings = useCallback((patch: Partial<Settings>) => {
     setSettings((prev) => {
@@ -95,7 +98,7 @@ export default function App() {
   const onCaseId = useCallback((caseId: string) => updateSettings({ caseId }), [updateSettings])
 
   const { messages, busy, restoring, send, clear } =
-    useChatStream(settings, onConversationId, onConversationLost, onCaseId)
+    useChatStream(settings, onConversationId, onConversationLost, onCaseId, permissions.operations)
 
   // 这一轮建了工单：侧栏的待处理数和工单列表马上重新取，不等下一次轮询
   const latestTicket = [...messages].reverse().find((m) => m.result?.ticket_id)?.result?.ticket_id
@@ -110,10 +113,11 @@ export default function App() {
   const startNewChat = useCallback(() => {
     clear()
     setChatGeneration((generation) => generation + 1)
-    setPinned(null)
+    resetTurn()
+    setInspector(auto)
     updateSettings({ conversationId: '', caseId: '' })
     navigate(href.chat())
-  }, [clear, updateSettings, navigate])
+  }, [clear, updateSettings, navigate, auto, resetTurn])
 
   const saveConnection = useCallback((draft: ConnectionDraft) => {
     setStreaming(draft.streaming)
@@ -121,7 +125,7 @@ export default function App() {
     // 换了会话 id：先清屏，恢复历史的那个 effect 只在屏幕上没有消息时才拉
     if (draft.conversationId.trim() !== settings.conversationId) {
       clear()
-      setPinned(null)
+      resetTurn()
       setChatGeneration((generation) => generation + 1)
     }
     updateSettings({
@@ -131,115 +135,157 @@ export default function App() {
     })
     // 钥匙或地址变了，之前取到的（或没取到的）数据都不算数了
     void queryClient.invalidateQueries()
-  }, [clear, queryClient, settings.apiBaseUrl, settings.conversationId, settings.userId, updateSettings])
-
-  // 检查器默认跟最近一条助手消息；点某一轮的检查按钮后钉在那一轮。
-  //
-  // 真实后端一轮要 8~21s，而本轮的 routing 事件到达之前这条助手消息上什么都没有，
-  // 直接跟最新一条就等于「一发消息，检查器整块清空、空到 routing 到达为止」——
-  // 而这十几秒恰恰是最想回头看上一轮依据的时候。所以本轮还没有任何决策数据时
-  // 继续显示上一轮，并在面板上标出「这是上一轮」。
-  const inspected = useMemo<ChatMessage | undefined>(() => {
-    if (pinned) return messages.find((m) => m.id === pinned)
-    const assistants = messages.filter((m) => m.role === 'assistant')
-    const latest = assistants[assistants.length - 1]
-    if (!latest || latest.routing || latest.result || latest.error) return latest
-    return [...assistants].reverse().find((m) => m.routing || m.result) ?? latest
-  }, [messages, pinned])
-
-  // 上面那个回退生效时，面板里的数字属于上一轮，必须说出来——否则读成本轮就是误导
-  const inspectedIsStale = !pinned && !!inspected && inspected !== messages[messages.length - 1]
+  }, [clear, resetTurn, queryClient, settings.apiBaseUrl, settings.conversationId, settings.userId, updateSettings])
 
   const view = route.view
   const isChat = view === 'chat'
+  const title = messages.find(m => m.role === 'user')?.content.trim().slice(0, 72)
+  const turns = messages.flatMap((m, i) => m.role === 'assistant' ? [
+    { message: m, question: messages[i - 1]?.role === 'user' ? messages[i - 1]?.content : undefined },
+  ] : [])
+  const current = turns.find(x => x.message.id === pinned) ?? turns.at(-1)
+  const inspected = current?.message
+  const drawerOpen = !!inspected && isChat && inspectorOpen
+  const restored = useRestoredTurn(settings.apiBaseUrl, inspected ?? { id: '', role: 'assistant', content: '' },
+    drawerOpen && !!inspected?.restored)
+  const resolved = restored.state === 'ready' ? restored.message : inspected
+  const inspect = (m: ChatMessage, target: Selection = { section: 'Trace' }) => {
+    setPinned(m.id)
+    select(target)
+    setInspector(true)
+  }
+
+  useEffect(() => {
+    const id = settings.conversationId
+    if (!id || !title || restoring) return
+    setRecent(prev => [{ id, caseId: settings.caseId, title }, ...prev.filter(r => r.id !== id)].slice(0, 20))
+  }, [settings.conversationId, settings.caseId, title, restoring])
+  useEffect(() => {
+    try { sessionStorage.setItem(RECENT_KEY, JSON.stringify(recent)) } catch { /* memory only */ }
+  }, [recent])
+  const recents = { recent, busy: busy || restoring, resume: (r: Recent) => {
+    if (busy || restoring) return
+    setPopup(null)
+    if (settings.conversationId !== r.id || settings.caseId !== r.caseId) {
+      clear()
+      resetTurn()
+      setInspector(auto)
+      setChatGeneration(n => n + 1)
+      updateSettings({ conversationId: r.id, caseId: r.caseId || '' })
+    }
+    navigate(href.chat())
+  } }
+
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || e.isComposing || document.querySelector('dialog[open]:not(.inspector), dialog[open][aria-modal=true]')) return
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault()
+        setPopup('search')
+      } else if (e.key === 'Escape' && drawerOpen) setInspector(false)
+    }
+    window.addEventListener('keydown', key)
+    return () => window.removeEventListener('keydown', key)
+  }, [drawerOpen])
 
   // 数据页切走时只隐藏不卸载：问数页上可能有一个问题正在跑（几十秒），去看一眼工单再回来不能丢。
   // 没进过数据页之前不挂载，免得一打开工作台就去请求 SQL Agent。
   const [dataRoute, setDataRoute] = useState<DataRoute | null>(route.view === 'data' ? route : null)
   useEffect(() => { if (route.view === 'data') setDataRoute(route) }, [route])
-  const drawerOpen = isChat && inspectorOpen && explain
-
-  const inspector = (
-    <>
-      {inspectedIsStale && <p className="note caution" style={{ marginBottom: 12 }}>{t('in.stale')}</p>}
-      <RoutingInspector message={inspected} thresholds={thresholds} base={settings.apiBaseUrl} />
-    </>
-  )
-
+  const inspector = <RoutingInspector message={inspected} thresholds={thresholds} base={settings.apiBaseUrl} />
+  const sub = route.view === 'tickets' ? route.ticketId : route.view === 'knowledge' ? route.docId : undefined
+  const context = resolved && !isChat ? evidence(resolved) : undefined
+  const source = route.view === 'knowledge' && route.docId
+    ? context?.sources.find(s => s.doc?.doc_id === route.docId) : undefined
+  const backTo: Selection | undefined = source ? { section: 'Sources', source: source.id }
+    : route.view === 'data' && route.page === 'run' && context?.data?.run_id === route.runId
+      ? { section: 'SQL', source: selection.source }
+    : route.view === 'tickets' && route.ticketId && route.ticketId === (context?.caseId || resolved?.result?.ticket_id || resolved?.ticketId)
+      ? { section: context?.caseId && !resolved?.result?.handoff ? 'Revisions' : 'Handoff' } : undefined
   return (
-    <div className="app" data-inspector={drawerOpen ? 'open' : 'closed'}>
-      <Sidebar base={settings.apiBaseUrl} view={view} busy={busy || restoring}
-               onNewChat={startNewChat} theme={theme} onToggleTheme={toggle} />
-
+    <div className="app desk" data-inspector={drawerOpen ? 'open' : 'closed'}>
+      <Sidebar base={settings.apiBaseUrl} view={view} open={setPopup} />
+      {popup && <DeskPopup mode={popup} key={popup} base={settings.apiBaseUrl} view={view} open={setPopup} {...recents} />}
       <main className="main">
         <header className="topbar">
-          <h1>{t(TITLE_KEYS[view])}</h1>
+          <button className="icon-btn desk-hamburger" aria-label={en ? 'Menu' : '菜单'} onClick={() => setPopup('menu')}><Icon name="menu" /></button>
+          <h1>{isChat ? <button className="desk-current" onClick={() => setPopup('recent')} aria-haspopup="dialog">
+            <span>{title || t('shell.newChat')}</span><Icon name="down" size={14} />
+          </button> : sub ? <a href={view === 'knowledge' ? href.knowledge() : href.tickets()} className="desk-current">
+            {t(TITLE_KEYS[view])}<Icon name="right" size={14} /><span>{sub}</span></a> : t(TITLE_KEYS[view])}</h1>
           <span className="spacer" />
-          {isChat && (
-            <>
-              <details className="chat-options" onKeyDown={(e) => {
-                if (e.key === 'Escape') {
-                  e.currentTarget.open = false
-                  e.currentTarget.querySelector('summary')?.focus()
-                }
-              }} onBlur={(e) => {
-                if (!e.currentTarget.contains(e.relatedTarget)) e.currentTarget.open = false
-              }}>
-                <summary className="btn btn-ghost scope-toggle">
-                  <Icon name="spark" size={16} /><span>{t('cw.scope.open')}</span>
-                </summary>
-                <div className="options-popover scope-popover">
-                  <strong>{t('cw.scope.title')}</strong>
-                  <ScopeGuide capabilities={health?.capabilities} />
-                </div>
-              </details>
-              <label className="switch learn-switch" title={t('cw.learn.title')}>
-                <input type="checkbox" checked={explain} onChange={(e) => {
-                  setExplain(e.target.checked)
-                  localStorage.setItem(EXPLAIN_KEY, e.target.checked ? 'on' : 'off')
-                  if (!e.target.checked) setInspector(false)
-                }} />
-                <span className="track" /><span className="switch-text">{t('cw.learn')}</span>
-              </label>
-              <button className="btn btn-secondary mobile-new-chat" onClick={startNewChat}
-                      disabled={busy || restoring} aria-label={t('shell.newChat')}>
-                <Icon name="plus" />
-              </button>
-            </>
-          )}
+          {backTo && inspected && <button className="desk-toggle" aria-label="System Explorer" onClick={() => {
+            inspect(inspected, backTo)
+            navigate(href.chat())
+          }}><Icon name="nodes" size={16} /><span>System Explorer</span></button>}
+          {route.view === 'data' && <div className="tabs" role="tablist" aria-label={t('sq.tabs')}>
+            {DATA_TABS.map(id => {
+              const active = (route.page === 'run' ? 'history' : route.page) === id
+              return <a key={id} role="tab" aria-selected={active} className={active ? 'tab is-active' : 'tab'}
+                href={id === 'ask' ? href.dataAsk() : id === 'explore' ? href.dataExplore() : href.dataHistory()}>
+                {t(`sq.tab.${id}`)}
+              </a>
+            })}
+          </div>}
+          {(isChat || view === 'home') && <button className={isChat ? 'icon-btn' : 'btn btn-primary'} onClick={startNewChat}
+            disabled={busy || restoring} aria-label={t('shell.newChat')} title={t('shell.newChat')}>
+            <Icon name={isChat ? 'edit' : 'plus'} />{!isChat && t('shell.newChat')}
+          </button>}
+          {isChat && inspected && <button className="desk-toggle" aria-label="System Explorer" aria-pressed={drawerOpen}
+            onClick={() => { if (drawerOpen) setInspector(false); else { resetTurn(); setInspector(true) } }}>
+            <Icon name="nodes" size={16} /><span>System Explorer</span>
+          </button>}
+          <NotificationBell base={settings.apiBaseUrl} expanded={popup === 'notifications'} open={setPopup} />
         </header>
-
+        {view === 'home' && <Home base={settings.apiBaseUrl} {...recents} />}
+        {view === 'settings' && <Preferences appearance={appearance} change={setAppearance} auto={auto} setAuto={next => {
+          setAuto(next); setInspector(next); localStorage.setItem(INSPECTOR_KEY, next ? 'on' : 'off')
+        }}>
+          <label>{t('cw.learn')}<input type="checkbox" role="switch" checked={explain} onChange={e => {
+            setExplain(e.target.checked); localStorage.setItem(EXPLAIN_KEY, e.target.checked ? 'on' : 'off')
+          }} /></label>
+          <details><summary>{t('cw.scope.open')}</summary><ScopeGuide capabilities={health?.capabilities} /></details>
+        </Preferences>}
         {/* 对话面板切走时只隐藏不卸载：回复还在流的时候去查一眼知识库，回来不能丢 */}
         <div className="chat-view" hidden={!isChat}>
           <ChatPanel key={chatGeneration}
             messages={messages} busy={busy} explain={explain} restoring={restoring}
             capabilities={health?.capabilities} routingConfig={routingConfig} base={settings.apiBaseUrl}
-            caseId={settings.caseId} onCaseChange={caseId => { clear(); updateSettings({ caseId, conversationId: '' }) }}
-            onSend={(text, materials) => { setPinned(null); return send(text, streaming, materials) }}
-            onInspect={(m) => { setPinned(m.id); setInspector(true) }}
+            caseId={settings.caseId} onCaseChange={caseId => { clear(); resetTurn(); updateSettings({ caseId, conversationId: '' }) }}
+            onSend={(text, materials) => { resetTurn(); return send(text, streaming, materials) }}
+            onInspect={inspect} inspected={drawerOpen ? resolved : undefined}
+            activeSource={drawerOpen && resolved && ['Sources', 'SQL'].includes(selection.section)
+              ? selection.source ?? evidence(resolved).sources[0]?.id : undefined}
           />
         </div>
-        {route.view === 'knowledge' && (
+        {route.view === 'knowledge' && <Suspense fallback={loadingPage}>
           <KnowledgePanel base={settings.apiBaseUrl} mode={route.mode} docId={route.docId}
                           category={route.category} navigate={navigate} />
-        )}
-        {route.view === 'tickets' && <TicketsPanel base={settings.apiBaseUrl} ticketId={route.ticketId} />}
+        </Suspense>}
+        {route.view === 'tickets' && <TicketsPanel key={String(route.isCase) + route.ticketId} isCase={route.isCase} base={settings.apiBaseUrl} ticketId={route.ticketId} />}
         {dataRoute && (
           <div className="data-view" hidden={view !== 'data'}>
-            <Suspense fallback={<div className="page"><div className="page-inner"><p className="empty">…</p></div></div>}>
+            <Suspense fallback={loadingPage}>
               <DataPanel route={dataRoute} />
             </Suspense>
           </div>
         )}
-        {route.view === 'admin' && !permissions.admin && <p role="alert">此页面需要管理员权限。</p>}
-        {route.view === 'admin' && permissions.admin && (
+        {route.view === 'admin' && !permissions.admin && <p role="alert">{en ? 'Administrator access required.' : '此页面需要管理员权限。'}</p>}
+        {route.view === 'admin' && permissions.admin && <Suspense fallback={loadingPage}>
           <AdminPanel base={settings.apiBaseUrl} tab={route.tab} settings={settings} streaming={streaming}
                       onSave={saveConnection} inspector={inspector} theme={theme} onToggleTheme={toggle} />
-        )}
+        </Suspense>}
       </main>
 
       <InspectorDrawer open={drawerOpen} onClose={() => setInspector(false)}>
-        <div className="inspector-body scroll">{inspector}</div>
+        {drawerOpen && resolved && <SystemExplorer key={resolved.id} message={resolved} question={current?.question}
+          base={settings.apiBaseUrl} selection={selection} select={select} restored={inspected?.restored ? restored : undefined}
+          switcher={<select className="xp-switcher" aria-label={en ? 'Conversation turn' : '对话轮次'} value={resolved.id}
+            onChange={e => { setPinned(e.target.value); select({ section: 'Trace' }) }}>
+            {turns.map(({ message, question }, i) => <option key={message.id} value={message.id}>
+              {i + 1} · {(question || message.content || t('nav.chat')).slice(0, 90)}
+            </option>)}
+          </select>} />}
       </InspectorDrawer>
     </div>
   )

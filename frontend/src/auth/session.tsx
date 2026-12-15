@@ -20,7 +20,9 @@ export function clearEmployeeStorage() {
   }
 }
 
-export function SessionGate({ children }: { children: ReactNode }) {
+export const LogoutContext = createContext<(() => void) | undefined>(undefined)
+
+export function SessionGate({ children, english = false }: { children: ReactNode; english?: boolean }) {
   const [session, setSession] = useState<Session | null>(null)
   const [checking, setChecking] = useState(true)
   const [login, setLogin] = useState('')
@@ -53,7 +55,7 @@ export function SessionGate({ children }: { children: ReactNode }) {
           identity.current = next; sessionStorage.setItem('ai-helpdesk.session-owner', next); setSessionIdentity(next)
           setSession(value); setCsrfToken(value.csrf_token); setError('')
         }
-      } catch { if (current()) setError('暂时无法验证会话，已保留当前输入和恢复记录，连接恢复后会重试。') }
+      } catch { if (current()) setError(english ? 'Session check failed. Your draft is safe. Retrying automatically.' : '暂时无法验证会话，已保留当前输入和恢复记录，连接恢复后会重试。') }
       finally { if (current()) setChecking(false) }
     }
     void check()
@@ -64,37 +66,37 @@ export function SessionGate({ children }: { children: ReactNode }) {
     return () => { active = false; ++checks.current; clearInterval(timer); window.removeEventListener('employee-session-expired', expired); window.removeEventListener('focus', check) }
     // The gateway origin is fixed for this page lifetime.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [base])
-  if (checking) return <main className="login-page"><p>正在验证员工会话…</p></main>
+  }, [base, english])
+  if (checking) return <main className="login-page"><p>{english ? 'Checking session…' : '正在验证员工会话…'}</p></main>
   if (!session) return <main className="login-page"><form className="login-card" onSubmit={async event => {
     event.preventDefault(); changingIdentity.current = true; ++checks.current; setBusy(true); setError('')
     try {
       const response = await fetch(base + '/auth/login', { method: 'POST', credentials: 'same-origin',
         headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ login, password }) })
-      if (!response.ok) throw new Error(response.status === 429 ? '登录尝试过多，请稍后重试。' : '账号或密码无效，或登录服务暂不可用。')
+      if (!response.ok) throw new Error(english ? (response.status === 429 ? 'Too many attempts. Try again later.' : 'Unable to sign in. Check your credentials and try again.')
+        : response.status === 429 ? '登录尝试过多，请稍后重试。' : '账号或密码无效，或登录服务暂不可用。')
       const value: Session = await response.json()
       clearEmployeeStorage(); identity.current = value.actor.actor_id + ':' + value.actor.auth_version; sessionStorage.setItem('ai-helpdesk.session-owner', identity.current); setSessionIdentity(identity.current); queries.clear(); setPassword(''); setCsrfToken(value.csrf_token); setSession(value)
     } catch (e) { setError(e instanceof Error ? e.message : '登录失败') }
     finally { changingIdentity.current = false; setBusy(false) }
   }}>
-    <p className="eyebrow">AI HELPDESK</p><h1>员工登录</h1>
-    <p>使用管理员分配的员工账号访问工作台。</p>
-    <label>员工账号<input className="field" autoComplete="username" value={login} onChange={e => setLogin(e.target.value)} required /></label>
-    <label>密码<input className="field" type="password" autoComplete="current-password" value={password} onChange={e => setPassword(e.target.value)} required /></label>
+    <p className="eyebrow">AI HELPDESK</p><h1>{english ? 'Staff sign in' : '员工登录'}</h1>
+    <label>{english ? 'Username' : '员工账号'}<input className="field" autoComplete="username" value={login} onChange={e => setLogin(e.target.value)} required /></label>
+    <label>{english ? 'Password' : '密码'}<input className="field" type="password" autoComplete="current-password" value={password} onChange={e => setPassword(e.target.value)} required /></label>
     {error && <p role="alert">{error}</p>}
-    <button className="btn btn-primary" disabled={busy}>{busy ? '正在登录…' : '登录'}</button>
+    <button className="btn btn-primary" disabled={busy}>{english ? (busy ? 'Signing in…' : 'Sign in') : (busy ? '正在登录…' : '登录')}</button>
   </form></main>
   return <EmployeeContext.Provider value={session.actor} key={session.actor.actor_id + ':' + session.actor.auth_version}>
-    <div className="employee-session"><span>{session.actor.actor_id} · {session.actor.roles.join(', ')}</span>
-      <button className="btn btn-ghost" onClick={async () => {
+    <span className="sr-only">{session.actor.actor_id} · {session.actor.roles.join(', ')}</span>
+    {error && <div className="employee-session" role="alert">{error}</div>}
+    <LogoutContext.Provider value={busy ? undefined : async () => {
         changingIdentity.current = true; ++checks.current; setBusy(true)
         try {
           const response = await fetch(base + '/auth/logout', { method: 'POST', credentials: 'same-origin', headers: authHeaders() })
           if (!response.ok && response.status !== 401) throw new Error()
           forget()
-        } catch { setError('退出未完成，请重试。') }
+        } catch { setError(english ? 'Sign out failed. Try again.' : '退出未完成，请重试。') }
         finally { changingIdentity.current = false; setBusy(false) }
-      }} disabled={busy}>退出登录</button>{error && <span role="alert">{error}</span>}
-    </div>{children}
+    }}>{children}</LogoutContext.Provider>
   </EmployeeContext.Provider>
 }

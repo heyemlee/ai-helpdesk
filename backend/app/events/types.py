@@ -23,7 +23,7 @@ EVENT_TYPES = frozenset({
     # 准备阶段：记忆、意图、预取的门控
     "memory_loaded", "intent_voted", "prefetch_planned",
     # 工具调用：规则预取和工具循环共用这一对
-    "tool_started", "tool_call",
+    "tool_started", "retrieval_stage", "tool_call",
     # 每次模型请求，在 GuardedLLMClient 那一层记
     "model_call",
     # 编排器和专家

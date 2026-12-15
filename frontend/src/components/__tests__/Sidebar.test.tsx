@@ -1,6 +1,3 @@
-/**
- * 主导航只有三项：对话、知识库、工单。调试和配置类的入口都收在「管理与诊断」后面。
- */
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { render, screen, within } from '@/test/render'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
@@ -16,7 +13,7 @@ const { Sidebar } = await import('../Sidebar')
 function show(view: 'chat' | 'knowledge' | 'tickets' | 'admin' = 'chat') {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   return render(
-    <Sidebar base="/api" view={view} onNewChat={() => {}} theme="light" onToggleTheme={() => {}} />,
+    <Sidebar base="/api" view={view} open={vi.fn()} />,
     { lang: 'en', wrapper: ({ children }) => <QueryClientProvider client={client}>{children}</QueryClientProvider> },
   )
 }
@@ -26,20 +23,23 @@ describe('侧栏导航', () => {
   // 当成清理函数在用例结束后调用——等于每个用例收尾时多调一次 health()。
   beforeEach(() => { health.mockReset() })
 
-  it('主导航是对话、知识库、工单、数据四项，管理与诊断单独在下面', async () => {
+  it('keeps the five main destinations between workspace search and account settings', async () => {
     health.mockResolvedValue({ status: 'ok', agents: {}, tickets: { open: 2, total: 5 } })
     show('knowledge')
 
     const primary = screen.getByRole('navigation', { name: 'Workspace' })
     expect(within(primary).getAllByRole('link').map((a) => a.getAttribute('href')))
-      .toEqual(['#/chat', '#/knowledge', '#/tickets', '#/data/ask'])
+      .toEqual(['#/home', '#/chat', '#/knowledge', '#/tickets', '#/data/ask'])
     expect(within(primary).getByRole('link', { name: 'Knowledge' })).toHaveAttribute('aria-current', 'page')
 
-    const admin = screen.getByRole('navigation', { name: 'Administration' })
-    expect(within(admin).getByRole('link', { name: /Admin & diagnostics/ })).toHaveAttribute('href', '#/admin')
-
+    const search = screen.getByRole('button', { name: 'Search' })
+    expect(search).toHaveAttribute('aria-keyshortcuts', 'Meta+K Control+K')
+    expect(search).toHaveAttribute('aria-haspopup', 'dialog')
+    expect(screen.queryByRole('button', { name: 'Notifications' })).toBeNull()
+    expect(screen.getByRole('link', { name: 'Settings' })).toHaveAttribute('href', '#/settings')
+    expect(document.querySelector('.desk-footer + .desk-person')).toBeInTheDocument()
     // 监控、评测、检查器、模型、API 配置都不在第一屏的导航里
-    for (const name of [/monitor/i, /eval/i, /inspector/i, /model/i, /api/i, /settings/i]) {
+    for (const name of [/monitor/i, /eval/i, /inspector/i, /model/i, /api/i]) {
       expect(screen.queryByRole('link', { name })).not.toBeInTheDocument()
       expect(screen.queryByRole('button', { name })).not.toBeInTheDocument()
     }
@@ -54,6 +54,6 @@ describe('侧栏导航', () => {
     health.mockRejectedValue(new TypeError('Failed to fetch'))
     show()
     expect(await screen.findByText('Unreachable')).toBeInTheDocument()
-    expect(document.querySelector('.nav-item .count')).toBeNull()
+    expect(document.querySelector('.desk-links small')).toBeNull()
   })
 })

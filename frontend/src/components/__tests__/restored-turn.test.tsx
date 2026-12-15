@@ -22,6 +22,7 @@ vi.mock('@/api/client', async (importOriginal) => {
     api: {
       ...original.api,
       turn: (_base: string, id: string) => mocks.turn(id),
+      turnEvents: async (_base: string, id: string) => ({ turn_id: id, events: [] }),
       ticket: (_base: string, id: string) => mocks.ticket(id),
       conversation: (_base: string, id: string) => mocks.conversation(id),
     },
@@ -148,13 +149,13 @@ describe('工单详情', () => {
     const user = userEvent.setup()
     withQueries(<TicketsPanel base={BASE} ticketId={ticket.id} />)
 
-    await user.click(await screen.findByRole('button', { name: '查看' }))
+    await user.click(await screen.findByRole('button', { name: 'System Explorer' }))
     expect(mocks.turn).toHaveBeenCalledWith(ticket.turn_id)
     // 意图在下面的"技术详情"里也有一份：只在这一节里找
     const section = screen.getByRole('region', { name: '转人工那一轮的经过' })
-    expect(await within(section).findByText('human_handoff')).toBeInTheDocument()
-    // 直接转人工的路由原因和转人工原因是同一句：两处都在
-    expect(within(section).getAllByText(handoff.result.handoff_reason!).length).toBeGreaterThan(0)
+    expect(await within(section).findByText('human_handoff', { selector: 'small' })).toBeVisible()
+    await user.click(within(section).getByRole('button', { name: '转人工' }))
+    expect(within(section).getByText(handoff.result.handoff_reason!)).toBeVisible()
   })
 
   it('老工单没有 turn_id：这一节不出现', async () => {
