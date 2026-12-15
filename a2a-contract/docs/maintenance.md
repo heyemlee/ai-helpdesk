@@ -155,6 +155,7 @@ python3 tools/check_contract.py version
 
 | 版本 | 状态行 |
 | --- | --- |
+| `v1.16` | 计数单位 `count`，见契约文末；服务端和调用方同提交测试。 |
 | `v1.15` | 可选来源字段说明，见契约文末；服务端和调用方同提交测试。 |
 | `v1.14` | 逐字段 evidence、稳定 evidence_id 及独立 observed_at。 |
 | `v1.13` | **服务端在调用方断开后停下（§5.4）、新增传输终态 `canceled`（§4.4）、429 的错误码改为 `-32029`（§3.2 / §5.5）。**这是一次 §6 契约变更：新增 `schema/terminal-event.schema.json` 和 `fixtures/terminal-event/` 五个用例（F 组有了 fixture）；服务端实现三处，调用方不改代码，只改 pin 并补消费用例 |

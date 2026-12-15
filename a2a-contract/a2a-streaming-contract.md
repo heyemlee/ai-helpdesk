@@ -1,6 +1,6 @@
 # A2A 流式契约：`message/stream`
 
-> 状态：**v1.15：三承载者兼容新增可选的来源字段说明 column_metadata；绑定实际 SQL、来源列及语义配置内容修订，缺失保持未知。实现及反例见文末本版说明。**
+> 状态：**v1.16：§4.6.5 定义计数单位 `count`；服务端只给写了别名的直接 COUNT 结果列标注，调用方据此把计数当核验过的事实，其余列缺单位仍是未知。实现及反例见文末本版说明。**
 >
 > **v1.13 是一次 §6 契约变更**：三项都改了我方承诺的行为，两侧都要跟着动 pin。
 >
@@ -1033,7 +1033,15 @@ routing → retrieval → planning → generation → execution → validation
 | 字段 | 类型 / 取值域 | 说明 |
 | --- | --- | --- |
 | `currency` | ISO 4217 三字母大写（`"USD"`）\| `null` | 顶层：本轮金额列的币种。多币种时留 `null`，逐列在下面给 |
-| `steps[i].column_units` | object：列名 → 单位标识 \| 不出现 | 例：`{"contract_amt": "USD", "qty": "EA", "lead_time_days": "day"}` |
+| `steps[i].column_units` | object：列名 → 单位标识 \| 不出现 | 例：`{"contract_amt": "USD", "qty": "EA", "lead_time_days": "day", "order_count": "count"}` |
+
+**计数单位 `count`（v1.16）。** 值是非负整数：本次查询在它的筛选和分组下数到的行数，
+或不同取值的个数。它和被计数的那一列无关——`COUNT(contract_amt)` 是几条，不是多少美元；
+它也不是货物数量，调用方不得把它当 `EA` 之类的件数使用，也不得给它配币种。
+服务端只给**最外层直接是** `COUNT(*)`、`COUNT(col)`、`COUNT(DISTINCT col)` 并且写了别名
+的结果列标 `count`；没写别名的、算过一道或转过一手的计数（窗口函数、`FILTER`、四则运算、
+`COALESCE`、`SUM(CASE …)`、CTE 或子查询转出的列、UNION、重名列）不标，按本节照旧是「单位未知」。
+细则见文末本版说明。
 
 **这一条有现成的证据说明它为什么必须进契约。** 服务端不返回币种
 （`grep -rn currency ai_sql_pipeline/ ai_sql_api/ ai_sql_semantic/` 无命中），
@@ -1825,6 +1833,7 @@ python3 -c 'import os; print(min(32, (os.cpu_count() or 1) + 4), os.cpu_count())
 
 | 版本 | 日期 | 变更 |
 | --- | --- | --- |
+| v1.16 | 2026-12-15 | §4.6.5 定义计数单位 `count`：服务端给写了别名的直接 COUNT 结果列标注，调用方据此核验计数；它不是货物数量也不是币种。schema 不变，旧载荷仍有效，新增 `dp-valid-05`。两侧同步。 |
 | v1.15 | 2026-11-06 | 可选步骤级 column_metadata：直接列映射、查询摘要和来源说明修订；描述用于解释字段含义，不作承诺的数字依据。两侧同步，旧载荷仍有效。 |
 | v1.14 | 2026-11-06 | 结构化逐字段证据、稳定 evidence_id、query_row 联合见证、独立 observed_at 查验时点；修正 nullable as_of_source 与截断行上限校验；同步三个承载者和消费端。 |
 | v1.13 | 2026-06-09 | **三项双边变更：断开即取消（§5.4）、`canceled` 终态（§4.2 / §4.4 / §5.1）、429 改用 `-32029`（§3.2 / §5.5）。**<br>**起因：** 服务端加了每次请求的运行记录和取消检查点（阶段边界、模型调用之间、SQL 执行中），从此**能**在调用方断开后停下，而 v1.12 §5.4 写的是"不会停"。这一条不改，服务端只能一直关着这个能力，否则就违反契约。<br>**§5.4：** 三个承载者（`message/stream`、`message/send`、直连 `/query`）都在下一个检查点停下；已经发出去的那一次模型调用打断不了，上限是模型调用超时。实测 6 次取消，停下用时 0.07–2.7s，每次都等于在途调用剩下的时间。审计照写（499），配额照计一份，§5.5 不变。服务端开关 `AI_SQL_CANCEL_ON_DISCONNECT` 默认开，关掉就回到 v1.12 的行为。<br>**§4.4：** `canceled` 只在流打开期间、被本连接以外的途径取消时发（服务端取消接口、运维、关停）；本连接自己断开时发不出去。拼写跟 A2A 0.2 规范走（`canceled`），`metadata.error` 照带，形如 `cancelled: api`；send 返回的 Task 用同一套取值。v1.12 之前同样的情况发 `failed` + `cancelled: …`。<br>**终态第一次有了 schema：** 新增 `schema/terminal-event.schema.json`（状态 ∈ `completed` / `failed` / `canceled`），以及 `fixtures/terminal-event/` 三正两反；F 组从此有 fixture。`tools/check_contract.py` 新增两条断言：终态枚举恰为这三种，F 组至少有一条用例。<br>**§3.2 / §5.5：** 限流、每日配额、流式并发准入满了，统一回 429 + `-32029`（带 `Retry-After`）。原来的 `-32001` 在 A2A 规范里是 TaskNotFoundError，§7 自己也按这个意思用它。<br>**§7：** `tasks/cancel`、`tasks/get`、`tasks/resubscribe`、断线续传仍返回 `-32004`，只把理由从"做不到"改为"暂不需要"。**§8.2：** 补一句措辞同步：运行事件日志是旁路，不在契约面上，进度事件不加 `run_id` / `seq`。<br>**不变的部分：** delta 永久不做；`progress-event.schema.json`、data part、三承载者载荷同构、`protocolVersion` `0.2` 都不变。<br>**两侧同步：** ai-sql-agent 两处 pin、ai-helpdesk 三处 pin 由 `v1.12` 改到 `v1.13`。服务端 `e6b0533` 实现三项；调用方 `e5b8818` 不改代码，只改 pin，并补终态 schema 与 `canceled` 的消费用例。**判据仍是降级的**：本机按两侧 CI 入口复现全绿（数字见状态行）；本版推送后的 GitHub CI 结果写不进 tag。 |
@@ -1956,3 +1965,15 @@ v1.8 起再加一条，防的是**第五种**漂移——**契约漏掉了跑生
 图片核验的结构化 `business_source` 保留最初核验步骤的 `final_sql/query_hash/output_columns`，连同原有 database、step_index、row_index、column、as_of、run_id 与字段说明一起持久化。不能拿后续草稿查询替代原图片核验来源，历史记录缺失的绑定不回填。员工主草稿只显示业务名称、值及有用的配置说明；来源路径在正文中隐去，SQL 用法及摘要留在结构化证据和模型上下文，不成为正文业务断言。
 
 实现可复核入口：`ai-sql-agent/src/ai_sql_agent/pipeline/provenance.py` 的 `column_metadata`、`backend/app/core/business_facts.py` 的 `verified_column_metadata`；双边回归为 `ai-sql-agent/tests/test_column_metadata.py`、`backend/tests/test_stage6_context.py`。本机验证使用 `.claude/skills/test-backend/scripts/run.sh` 与 `run-sql-agent.sh` 的一次性副本流程。未发布 tag，完整门禁结果由本轮校准记录另行报告。
+
+### 计数单位（v1.16）
+
+`steps[].column_units` 多了一个有定义的单位标识 `count`。schema 不变（`column_units` 的值本来就是任意非空字符串），旧载荷仍有效：v1.15 及以前的服务端从不给计数列标单位，调用方照旧把它们当「单位未知」。
+
+**语义。** `count` 列的值是非负整数：本次查询在它的筛选和分组下数到的行数（`COUNT(*)`；`COUNT(col)` 不数空值），或不同取值的个数（`COUNT(DISTINCT col)`）。它不是货物数量：取数需求要求件数（`pcs`、`EA` 之类）时，`count` 单元满足不了；它也不带币种，对一列金额计数不会继承那一列的币种。
+
+**服务端何时标注。** 只看本次执行的 SQL，不看语义层，也不按列名推断：最外层 SELECT 的输出列写了别名、别名底下正好是 `COUNT(*)`、`COUNT(col)` 或 `COUNT(DISTINCT col)`，并且这个输出列名不和别的列重名，才标 `count`。重名按数据库实际返回的列名判断：PostgreSQL 把没加引号的名字折成小写，`COUNT(*) AS n, SUM(x) AS N` 返回两列 `n`，执行结果按列名拼行时后一个值盖掉前一个，这样的列计数单位和数据字典单位都不给。以下一律不标，按 §4.6.5 照旧是「单位未知」：没写别名的计数（执行结果里的列名随数据库而变，SQLite 叫 `COUNT(*)`、PostgreSQL 叫 `count`）；窗口里的 `COUNT(*) OVER (...)`；带 `FILTER` 的计数；对计数再运算（`COUNT(*) * 100 / n`、`COALESCE(COUNT(*), 0)`）；`SUM(CASE WHEN … THEN 1 ELSE 0 END)`；CTE 或子查询里算好、外层只是引用的计数列；UNION 等集合运算。判不准就不给，和其他单位一样。
+
+**调用方。** `count` 和其他单位一样参与核验：证据单元的 `unit` 必须等于该步 `column_units` 里的值。核验通过的计数可以当事实陈述（「已交付 129 单」）；字段名就是 SQL 别名，可能看起来像数量或金额（`COUNT(*) AS total_quantity`、`AS delivered_qty`）。所以计数只拿别名本身当名字，不套用调用方自己的业务字段名（如「送达数量」）或来源字段说明，数字也不单独出现：员工主草稿写成「129（计数）」（英文「129 (count)」），不显示单位标识本身；给模型看的内容（委派回执、答案守卫的出处文本）保留 `count`，回执里另附一句说明它是数到的行数，不是件数也不是金额。其他数值列缺单位时的处置不变。
+
+实现可复核入口：`ai-sql-agent/src/ai_sql_agent/pipeline/provenance.py` 的 `_count_outputs`、`column_units` 与 `dictionary_units`（语义自检的提示词只收数据字典里的单位，计数单位不进去），`backend/app/core/business_facts.py` 的 `unit_suffix`、`COUNT_MARK`、`COUNT_LEGEND`；双边回归为 `ai-sql-agent/tests/test_business_outcome.py`、`backend/tests/test_stage4_evidence.py`，载荷样例为 `fixtures/data-part/valid/05-count-unit.json`（`dp-valid-05`）。未发布 tag。

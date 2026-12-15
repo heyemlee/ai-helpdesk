@@ -6,7 +6,7 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
-from app.core.business_facts import render_draft, verified_cells
+from app.core.business_facts import COUNT_LEGEND, render_cells, render_draft, verified_cells
 from app.core.evidence import assess, normalize_delegation_result
 
 
@@ -77,6 +77,91 @@ def test_unit_and_trace_gaps_are_not_filled_from_global_currency():
     assert "missing_unit" in issues and not any(c["field"] == "amount" for c in cells)
     payload.pop("trace_id")
     assert not verified_cells(payload)[0]
+
+
+COUNT_ROWS = [{"order_status": "已交付", "order_count": 129}, {"order_status": "已取消", "order_count": 7}]
+
+
+def test_a_count_with_the_count_unit_is_a_verified_fact_marked_as_a_count():
+    """Contract §4.6.5 v1.16: COUNT columns carry `count` and pass the unit rule.
+    The staff draft marks them in words, "129（计数）", never "129 count" or a bare 129."""
+    cells, issues = verified_cells(evidence_payload(COUNT_ROWS, units={"order_count": "count"}))
+    assert not issues
+    assert {c["value"]: c["unit"] for c in cells if c["field"] == "order_count"} == {129: "count", 7: "count"}
+    zh = render_draft([], {"attempted": True, "evidence": cells}).splitlines()
+    assert "- order count: 129（计数）" in zh and "- order count: 7（计数）" in zh
+    assert COUNT_LEGEND not in zh and not any(line.endswith(" count") for line in zh)
+    en = render_draft([], {"attempted": True, "evidence": cells}, language="en").splitlines()
+    assert "- order count: 129 (count)" in en
+
+
+# The field name is the SQL alias: a count under a quantity-like name must not read as pieces.
+ALIASED_COUNT = [{"order_no": "SO-1", "total_quantity": 3}]
+
+
+def test_a_count_named_like_a_quantity_is_still_marked_as_a_count_in_the_draft():
+    cells, issues = verified_cells(evidence_payload(ALIASED_COUNT, units={"total_quantity": "count"}))
+    assert not issues
+    assert "- total quantity: 3（计数）" in render_draft([], {"attempted": True, "evidence": cells}).splitlines()
+
+
+@pytest.mark.parametrize("alias,business_label", [
+    ("delivered_qty", "送达数量"), ("total_amount", "总金额"), ("quantity", "数量"),
+])
+def test_a_count_never_borrows_a_business_label_from_its_alias(alias, business_label):
+    """`COUNT(*) AS delivered_qty` is the number of matching rows, not goods delivered. Before v1.16
+    the cell was rejected as missing_unit; now it is verified, so it must not be shown as
+    "送达数量: 3" in the reply or in what the model reads."""
+    cells, issues = verified_cells(evidence_payload([{"order_no": "SO-1", alias: 3}], units={alias: "count"}))
+    assert not issues
+    shown = alias.replace("_", " ")
+    for language, mark in (("zh", "（计数）"), ("en", " (count)")):
+        draft = render_draft([], {"attempted": True, "evidence": cells}, language=language).splitlines()
+        assert f"- {shown}: 3{mark}" in draft
+    model = render_cells(cells, model_context=True).splitlines()
+    assert f"- {shown}: 3 count" in model and model[-1] == COUNT_LEGEND
+    for text in (render_draft([], {"attempted": True, "evidence": cells}), "\n".join(model)):
+        assert f"{business_label}: 3" not in text
+
+
+def test_what_the_model_reads_keeps_the_count_unit_and_says_what_it_means():
+    cells, issues = verified_cells(evidence_payload(ALIASED_COUNT, units={"total_quantity": "count"}))
+    assert not issues
+    lines = render_cells(cells, model_context=True).splitlines()
+    assert "- total quantity: 3 count" in lines
+    assert lines[-1] == COUNT_LEGEND and "不是货物件数" in COUNT_LEGEND and "不是金额" in COUNT_LEGEND
+
+
+def test_the_model_receipt_has_no_count_legend_without_counts():
+    cells, _ = verified_cells(evidence_payload())
+    text = render_cells(cells, model_context=True)
+    assert "150 USD" in text and COUNT_LEGEND not in text
+
+
+def test_the_answer_guard_grounding_keeps_the_count_unit():
+    from app.tools.turn_tools import business_grounding
+
+    cells, _ = verified_cells(evidence_payload(COUNT_ROWS, units={"order_count": "count"}))
+    grounding = business_grounding("", {"evidence": cells}).splitlines()
+    assert "- order count: 129 count" in grounding
+
+
+def test_a_count_without_its_unit_is_still_not_a_fact():
+    cells, issues = verified_cells(evidence_payload(COUNT_ROWS, units={}))
+    assert "missing_unit" in issues and not any(c["field"] == "order_count" for c in cells)
+
+
+def test_other_units_still_follow_the_value():
+    cells, _ = verified_cells(evidence_payload())
+    assert any(line.endswith(": 150 USD") for line in render_cells(cells).splitlines())
+
+
+def test_a_count_does_not_stand_in_for_a_goods_quantity():
+    from app.core.request_plan import _typed
+
+    quantity = {"type": "number", "unit": "pcs"}
+    assert not _typed("ordered_quantity", {"value": 129, "unit": "count"}, quantity)
+    assert _typed("ordered_quantity", {"value": 129, "unit": "pcs"}, quantity)
 
 
 def test_same_entity_conflicting_statuses_do_not_become_two_confirmations():

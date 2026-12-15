@@ -1,0 +1,121 @@
+{
+  "route": "database_query",
+  "confidence": 0.9,
+  "queried_database": true,
+  "execution_status": "success",
+  "has_risk": false,
+  "degraded": false,
+  "degrade_reason": "",
+  "selected_databases": [
+    "erp_db"
+  ],
+  "trace_id": "c0a7f1e2d3b4a596",
+  "steps": [
+    {
+      "database": "erp_db",
+      "sql": "SELECT order_status, COUNT(order_no) AS order_count FROM orders GROUP BY order_status",
+      "final_sql": "SELECT order_status, COUNT(order_no) AS order_count FROM orders GROUP BY order_status",
+      "success": true,
+      "row_count": 2,
+      "truncated": false,
+      "rows": [
+        {
+          "order_status": "已交付",
+          "order_count": 129
+        },
+        {
+          "order_status": "已取消",
+          "order_count": 7
+        }
+      ],
+      "error": null,
+      "repair_attempts": [],
+      "risk_findings": [],
+      "as_of": "2026-12-15T00:00:00Z",
+      "as_of_source": "query_time",
+      "column_units": {
+        "order_count": "count"
+      },
+      "source_records": []
+    }
+  ],
+  "evidence": [
+    {
+      "evidence_id": "ev_3881a7c472b2899ecd005a8a87904055cb113249a8479ef90f2b4e851a15bbb0",
+      "entity": {
+        "kind": "query_row",
+        "query_hash": "56904effda82a5bdff61b861fbdd17f0a5a455cfed818504ce3cc21977f8c61b",
+        "row_index": 0
+      },
+      "field": "order_status",
+      "value": "已交付",
+      "unit": null,
+      "as_of": "2026-12-15T00:00:00Z",
+      "as_of_source": "query_time",
+      "database": "erp_db",
+      "step_index": 0,
+      "row_index": 0,
+      "query_hash": "56904effda82a5bdff61b861fbdd17f0a5a455cfed818504ce3cc21977f8c61b",
+      "source_records": [],
+      "issues": []
+    },
+    {
+      "evidence_id": "ev_387377201cdb454d33b67e0fa9fcfd6cbcd2d874a305fb4345f053048af7bd2c",
+      "entity": {
+        "kind": "query_row",
+        "query_hash": "56904effda82a5bdff61b861fbdd17f0a5a455cfed818504ce3cc21977f8c61b",
+        "row_index": 0
+      },
+      "field": "order_count",
+      "value": 129,
+      "unit": "count",
+      "as_of": "2026-12-15T00:00:00Z",
+      "as_of_source": "query_time",
+      "database": "erp_db",
+      "step_index": 0,
+      "row_index": 0,
+      "query_hash": "56904effda82a5bdff61b861fbdd17f0a5a455cfed818504ce3cc21977f8c61b",
+      "source_records": [],
+      "issues": []
+    },
+    {
+      "evidence_id": "ev_bde8496a9307269fa406a21e34571a463a4b338f130d9b4d2657097cf33db235",
+      "entity": {
+        "kind": "query_row",
+        "query_hash": "56904effda82a5bdff61b861fbdd17f0a5a455cfed818504ce3cc21977f8c61b",
+        "row_index": 1
+      },
+      "field": "order_status",
+      "value": "已取消",
+      "unit": null,
+      "as_of": "2026-12-15T00:00:00Z",
+      "as_of_source": "query_time",
+      "database": "erp_db",
+      "step_index": 0,
+      "row_index": 1,
+      "query_hash": "56904effda82a5bdff61b861fbdd17f0a5a455cfed818504ce3cc21977f8c61b",
+      "source_records": [],
+      "issues": []
+    },
+    {
+      "evidence_id": "ev_79a2fccb22f0a8e0569b87f0a056df9dbbe8b23fc4401a11a9f4fbd582f94b94",
+      "entity": {
+        "kind": "query_row",
+        "query_hash": "56904effda82a5bdff61b861fbdd17f0a5a455cfed818504ce3cc21977f8c61b",
+        "row_index": 1
+      },
+      "field": "order_count",
+      "value": 7,
+      "unit": "count",
+      "as_of": "2026-12-15T00:00:00Z",
+      "as_of_source": "query_time",
+      "database": "erp_db",
+      "step_index": 0,
+      "row_index": 1,
+      "query_hash": "56904effda82a5bdff61b861fbdd17f0a5a455cfed818504ce3cc21977f8c61b",
+      "source_records": [],
+      "issues": []
+    }
+  ],
+  "observed_at": "2026-12-15T00:00:00Z"
+}

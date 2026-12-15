@@ -4,9 +4,9 @@
 
 **A versioned, machine-checked contract between a support agent and a data agent.**
 
-It defines how AI Helpdesk delegates a data question to AI SQL Agent over A2A, how each stage streams back over SSE, and when the result may back an answer: one protocol document, five JSON Schemas, 34 golden fixtures and a self-check, tested against both agents in the same CI.
+It defines how AI Helpdesk delegates a data question to AI SQL Agent over A2A, how each stage streams back over SSE, and when the result may back an answer: one protocol document, five JSON Schemas, 35 golden fixtures and a self-check, tested against both agents in the same CI.
 
-[![Contract](https://img.shields.io/badge/Contract-v1.15-6E56CF?style=flat-square)](a2a-streaming-contract.md)
+[![Contract](https://img.shields.io/badge/Contract-v1.16-6E56CF?style=flat-square)](a2a-streaming-contract.md)
 [![A2A](https://img.shields.io/badge/A2A_0.2-JSON--RPC_2.0_%2B_SSE-0D9488?style=flat-square)](docs/a2a-integration.md)
 [![JSON Schema](https://img.shields.io/badge/JSON_Schema-2020--12-0A7CFF?style=flat-square)](schema/)
 [![Python](https://img.shields.io/badge/Python-3.12-3776AB?style=flat-square&logo=python&logoColor=white)](tools/check_contract.py)
@@ -28,14 +28,14 @@ It defines how AI Helpdesk delegates a data question to AI SQL Agent over A2A, h
 
 - **One payload, three transports.** `message/stream` (JSON-RPC 2.0 over SSE), `message/send` and plain `POST /query` carry the same data part, with 9 required fields and one set of trust rules, so a fallback or a rollback never changes what counts as evidence.
 - **Delivered is not succeeded.** `completed` only says the payload arrived; `execution_status` (5 values) says whether the query ran, and risk, degradation or truncation can still rule a result out. A missing or mistyped field counts against it: `"false"` is not a boolean.
-- **Checked by machine.** 5 JSON Schemas (Draft 2020-12) and 34 golden fixtures in 6 groups, 7 trust-negative cases that are schema-valid but not plain evidence. `tools/check_contract.py` proves each negative fixture is rejected, each link and `§` reference resolves, and every statement of the version agrees; it is the required `A2A contract` check on every pull request.
+- **Checked by machine.** 5 JSON Schemas (Draft 2020-12) and 35 golden fixtures in 6 groups, 7 trust-negative cases that are schema-valid but not plain evidence. `tools/check_contract.py` proves each negative fixture is rejected, each link and `§` reference resolves, and every statement of the version agrees; it is the required `A2A contract` check on every pull request.
 - **Timeouts set from measurements.** In 82 audited model calls, database queries averaged 17.7 s and the slowest took 68.3 s, so the client gives up after 20 s of silence or 90 s in total, and progress events are the heartbeat. A cancelled run stops at its next checkpoint: 0.07–2.7 s in 6 measured cancels.
-- **Versioned like a public API.** Both agents declare the version they implement, `v1.15`, and CI fails when either disagrees with the contract; their contract tests fail rather than skip without it. A released tag's contract never changes: `a2a-contract/v1.11` exists only to fix the version string `v1.10` shipped with.
+- **Versioned like a public API.** Both agents declare the version they implement, `v1.16`, and CI fails when either disagrees with the contract; their contract tests fail rather than skip without it. A released tag's contract never changes: `a2a-contract/v1.11` exists only to fix the version string `v1.10` shipped with.
 
 ## Architecture
 
 <p align="center">
-  <img src="docs/architecture.svg" width="960" alt="A2A Contract architecture: ai-helpdesk, the support agent, reads ai-sql-agent's Agent Card and calls POST /a2a with message/stream. While the SQL agent's loop calls the model and runs read-only SQL on four databases, it streams back over JSON-RPC 2.0 and SSE a task, a status update for each stage, one artifact with the data part and exactly one final event. The helpdesk's A2A client gives up after 20 s of silence or 90 s in total, judges the data part with assess() and streams progress and the answer to the console. The a2a-contract directory, version 1.15, defines every frame with the contract, five JSON Schemas, 34 golden fixtures and a self-check, and both agents' tests read it from the same commit in one CI. Pulses travel each connection in that order" />
+  <img src="docs/architecture.svg" width="960" alt="A2A Contract architecture: ai-helpdesk, the support agent, reads ai-sql-agent's Agent Card and calls POST /a2a with message/stream. While the SQL agent's loop calls the model and runs read-only SQL on four databases, it streams back over JSON-RPC 2.0 and SSE a task, a status update for each stage, one artifact with the data part and exactly one final event. The helpdesk's A2A client gives up after 20 s of silence or 90 s in total, judges the data part with assess() and streams progress and the answer to the console. The a2a-contract directory, version 1.15, defines every frame with the contract, five JSON Schemas, 35 golden fixtures and a self-check, and both agents' tests read it from the same commit in one CI. Pulses travel each connection in that order" />
 </p>
 
 [AI Helpdesk](../README.md) runs the conversation, [AI SQL Agent](../ai-sql-agent/README.md) queries business data, and this directory defines the interface between them; all three live in one repository, and nothing here is deployed. For an order question, the helpdesk reads the Agent Card and opens `message/stream`. The SQL agent streams a status update per stage while its loop calls the model and runs read-only SQL, then one artifact and one final event, and the helpdesk judges the data part before a specialist may use it. Knowledge questions never leave the helpdesk. Blue marks requests and data, teal protocol events, orange model calls, violet the contract.
@@ -50,7 +50,7 @@ It defines how AI Helpdesk delegates a data question to AI SQL Agent over A2A, h
 | Protocol         | A2A 0.2 subset · JSON-RPC 2.0 · Server-Sent Events | `message/stream` and `message/send` on `POST /a2a`; `task`, `status-update`, `artifact-update` events |
 | Discovery        | Agent Card                                         | Served at `/.well-known/agent.json`; `capabilities.streaming` picks stream or send; cached 30 s      |
 | Contract surface | JSON Schema Draft 2020-12                          | Data part, progress event, terminal event, stage names, the `*_db` identifier pattern               |
-| Shared samples   | Golden fixtures · `fixtures/index.json`            | 34 payloads, each with its expected schema verdict, trust verdict and reason                        |
+| Shared samples   | Golden fixtures · `fixtures/index.json`            | 35 payloads, each with its expected schema verdict, trust verdict and reason                        |
 | Self-check       | Python 3.12 · jsonschema · referencing             | Schemas, fixtures, links and `§` references, version consistency                                    |
 | CI               | GitHub Actions                                     | One workflow for the repository runs the self-check and both agents' fixture tests on every PR     |
 | A2A client       | AI Helpdesk · FastAPI · httpx                      | Streams the call, enforces the 20 s and 90 s limits, one `assess()` for all three transports        |
@@ -133,6 +133,7 @@ A contract change lands in one pull request: the contract, `CONTRACT_VERSION` in
 
 | Version | Change                                                                                                                          |
 | ------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| `v1.16` | Count unit `count` for aliased direct COUNT result columns, so counts can be verified facts; not a goods quantity or currency |
 | `v1.15` | Optional source field descriptions bound to direct result columns, executed SQL and configuration revision |
 | `v1.14` | Row-bound evidence and independent observation time on all three carriers; strict trust consistency |
 | `v1.13` | A disconnect cancels the run at its next checkpoint; new `canceled` terminal state with a schema and 5 fixtures; 429 uses `-32029` |

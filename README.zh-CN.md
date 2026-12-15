@@ -8,7 +8,7 @@
 [![FastAPI](https://img.shields.io/badge/FastAPI-0.119_%C2%B7_0.141-009688?style=flat-square&logo=fastapi&logoColor=white)](backend/requirements.txt)
 [![React](https://img.shields.io/badge/React-18-149ECA?style=flat-square&logo=react&logoColor=white)](frontend/package.json)
 [![PostgreSQL](https://img.shields.io/badge/PostgreSQL-16_%2B_pgvector-4169E1?style=flat-square&logo=postgresql&logoColor=white)](docker-compose.yml)
-[![A2A](https://img.shields.io/badge/A2A_0.2-contract_v1.15-6E56CF?style=flat-square)](a2a-contract/README.zh-CN.md)
+[![A2A](https://img.shields.io/badge/A2A_0.2-contract_v1.16-6E56CF?style=flat-square)](a2a-contract/README.zh-CN.md)
 [![CI](https://img.shields.io/badge/CI-GitHub_Actions-2088FF?style=flat-square&logo=githubactions&logoColor=white)](https://github.com/heyemlee/ai-helpdesk/actions/workflows/ci.yml)
 
 [English](README.md) · **简体中文**
@@ -37,7 +37,7 @@
 ## 系统架构
 
 <p align="center">
-  <img src="docs/architecture.svg" width="844" alt="系统架构：一个仓库里有两个 Agent 服务和它们之间的契约。员工控制台（React 18、Vite）把问题发给 backend/ 里的客服 Agent（FastAPI、Python 3.12、asyncio），客户经 Nginx 进来；回答通过 SSE 流回。客服 Agent 分五个阶段：1 Understand，意图投票和工作记忆；2 Gather，混合检索并通过 A2A 委派；3 Route，路由给专家 Agent；4 Answer，在有边界的工具循环里作答；5 Verify，用已验证的证据渲染回复，或者作为 Case 或工单交给员工复核。Gather 把数据类问题通过 A2A（JSON-RPC）委派给 ai-sql-agent/ 里的 SQL Agent（FastAPI、Python 3.11）：它用 BM25 和向量检索表结构，按数据源逐步规划，由模型写 SQL，在 SQLGlot AST 闸门检查后只读执行并修复；证据通过 SSE 传回。契约 v1.15（JSON Schema 和 golden fixture）由两边共同测试。下方是 PostgreSQL 16（pgvector、tsvector）、Redis 7（记忆和 run 队列）、可选的 Kafka（对话事件日志）、Anthropic 和 OpenAI 的模型 API，以及 SQL Agent 读取的业务数据。平台：Docker Compose、Kubernetes、KEDA、Nginx、OpenTelemetry、Grafana 和 GitHub Actions。光点按这个顺序跟着一个数据类问题走完全程" />
+  <img src="docs/architecture.svg" width="844" alt="系统架构：一个仓库里有两个 Agent 服务和它们之间的契约。员工控制台（React 18、Vite）把问题发给 backend/ 里的客服 Agent（FastAPI、Python 3.12、asyncio），客户经 Nginx 进来；回答通过 SSE 流回。客服 Agent 分五个阶段：1 Understand，意图投票和工作记忆；2 Gather，混合检索并通过 A2A 委派；3 Route，路由给专家 Agent；4 Answer，在有边界的工具循环里作答；5 Verify，用已验证的证据渲染回复，或者作为 Case 或工单交给员工复核。Gather 把数据类问题通过 A2A（JSON-RPC）委派给 ai-sql-agent/ 里的 SQL Agent（FastAPI、Python 3.11）：它用 BM25 和向量检索表结构，按数据源逐步规划，由模型写 SQL，在 SQLGlot AST 闸门检查后只读执行并修复；证据通过 SSE 传回。契约 v1.16（JSON Schema 和 golden fixture）由两边共同测试。下方是 PostgreSQL 16（pgvector、tsvector）、Redis 7（记忆和 run 队列）、可选的 Kafka（对话事件日志）、Anthropic 和 OpenAI 的模型 API，以及 SQL Agent 读取的业务数据。平台：Docker Compose、Kubernetes、KEDA、Nginx、OpenTelemetry、Grafana 和 GitHub Actions。光点按这个顺序跟着一个数据类问题走完全程" />
 </p>
 
 一个问题从员工控制台进来，或者由客户经 Nginx 进来，在客服 Agent 里走五个阶段。**Understand** 读取记忆并对意图投票。**Gather** 同时在 PostgreSQL 里做混合检索，并在数据类问题上通过 A2A 委派给 SQL Agent。**Route** 选出专家 Agent，**Answer** 让它们在有边界的工具循环里作答，**Verify** 用通过校验的证据渲染回复，或者把这一轮交给人。SQL Agent 跑自己的循环（检索、规划、写 SQL、闸门、执行、修复），并把每个阶段实时传回。图里蓝色是请求和数据，青色是 A2A 交互，橙色是模型调用，紫色是契约。

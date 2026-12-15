@@ -437,9 +437,117 @@ class CurrencyAndSourceRecordsTest(unittest.TestCase):
             {"total": "USD"},
         )
 
-    def test_count_is_not_money(self):
-        """计数的单位是「条」不是美元。把 COUNT 也算成保留单位会报出假币种。"""
-        self.assertEqual(self._units("SELECT COUNT(*) AS n FROM job", ["n"]), {})
+    def test_count_carries_the_count_unit_not_the_counted_columns(self):
+        """计数的单位是「条」不是美元（契约 §4.6.5 v1.16 的 `count`）。
+        COUNT(contract_amount) 尤其不能继承 USD：数的是几条，不是多少钱。"""
+        for sql in (
+            "SELECT COUNT(*) AS n FROM job",
+            "SELECT COUNT(contract_amount) AS n FROM job",
+            "SELECT COUNT(DISTINCT job_status) AS n FROM job",
+        ):
+            with self.subTest(sql=sql):
+                self.assertEqual(self._units(sql, ["n"]), {"n": "count"})
+        self.assertEqual(
+            self._units(
+                "SELECT job_status, COUNT(job_no) AS order_count FROM job GROUP BY job_status",
+                ["job_status", "order_count"],
+            ),
+            {"order_count": "count"},
+        )
+
+    def test_derived_counts_stay_unknown(self):
+        """只认直接的 COUNT；算过一道、或从别处转出来的计数仍然不给单位。"""
+        for sql in (
+            "SELECT COUNT(*) * 100 / 7 AS n FROM job",
+            "SELECT COALESCE(COUNT(*), 0) AS n FROM job",
+            "SELECT COUNT(*) OVER () AS n FROM job",
+            "SELECT COUNT(*) FILTER (WHERE job_status = 'open') AS n FROM job",
+            "SELECT SUM(CASE WHEN job_status = 'open' THEN 1 ELSE 0 END) AS n FROM job",
+            "WITH t AS (SELECT COUNT(*) AS n FROM job) SELECT n FROM t",
+            "SELECT COUNT(*) AS n FROM job UNION ALL SELECT COUNT(*) AS n FROM job",
+        ):
+            with self.subTest(sql=sql):
+                self.assertEqual(self._units(sql, ["n"]), {})
+
+    def test_an_unaliased_count_is_not_named_after_the_counted_column(self):
+        """没写别名时 sqlglot 把 COUNT(job_no) 叫作 job_no；不能因此给 job_no 标计数。"""
+        self.assertEqual(self._units("SELECT COUNT(job_no) FROM job", ["job_no"]), {})
+        self.assertEqual(self._units("SELECT COUNT(*) FROM job", ["COUNT(*)"]), {})
+
+    def test_a_count_name_shared_with_another_column_is_ambiguous(self):
+        self.assertEqual(
+            self._units("SELECT COUNT(*) AS n, job_status AS n FROM job", ["n", "n"]), {}
+        )
+
+    def _pg_units(self, sql: str, columns):
+        from ai_sql_agent.pipeline.provenance import column_units
+
+        return column_units(
+            self.semantic, database="erp_db", sql=sql, dialect="postgres", columns=columns
+        )
+
+    def test_postgres_folds_unquoted_names_before_the_duplicate_check(self):
+        """PostgreSQL 把 `AS N` 返回成 `n`：两列同名，执行器按名字拼行，后一个值盖掉前一个。
+        剩下的值是哪一列的说不清，计数单位和数据字典单位都不能给——否则一笔美元合计会
+        以「核验过的计数」出现，或者一个计数以美元出现。"""
+        for sql in (
+            "SELECT COUNT(*) AS n, SUM(contract_amount) AS N FROM job",
+            "SELECT SUM(contract_amount) AS n, COUNT(*) AS N FROM job",
+        ):
+            with self.subTest(sql=sql):
+                self.assertEqual(self._pg_units(sql, ["n", "n"]), {})
+
+    def test_quoted_postgres_names_keep_their_case_and_stay_distinct(self):
+        self.assertEqual(
+            self._pg_units('SELECT COUNT(*) AS n, SUM(contract_amount) AS "N" FROM job', ["n", "N"]),
+            {"n": "count", "N": "USD"},
+        )
+
+    def test_count_names_follow_what_each_database_returns(self):
+        """PostgreSQL 返回 `ordercount`，SQLite 照写下的 `orderCount` 返回。"""
+        self.assertEqual(
+            self._pg_units("SELECT COUNT(*) AS orderCount FROM job", ["ordercount"]),
+            {"ordercount": "count"},
+        )
+        self.assertEqual(
+            self._units("SELECT COUNT(*) AS orderCount FROM job", ["orderCount"]),
+            {"orderCount": "count"},
+        )
+
+    def test_count_unit_does_not_need_a_semantic_layer(self):
+        """单位来自 SQL 本身，没配语义层（内置演示元数据）时计数照样有单位。"""
+        from ai_sql_agent.pipeline.provenance import column_units
+
+        self.assertEqual(
+            column_units(None, database="erp_db", sql="SELECT COUNT(*) AS n FROM job",
+                         dialect="sqlite", columns=["n"]),
+            {"n": "count"},
+        )
+
+    def test_the_self_check_sees_only_dictionary_units(self):
+        """语义自检的「已知事实」说的是数据字典里的单位；计数单位从 SQL 本身来，不进提示词。
+        只有计数时提示词和 v1.16 之前逐字相同。"""
+        from ai_sql_agent.pipeline.provenance import dictionary_units
+        from ai_sql_agent.validation import ResultValidator, SemanticSelfChecker
+        from test_result_validation import _StubClient
+
+        self.assertEqual(dictionary_units({"n": "count", "total": "USD"}), {"total": "USD"})
+        sql = "SELECT job_status, COUNT(*) AS n FROM job GROUP BY job_status"
+        prompts = []
+        for units in ({"n": "count"}, {}):
+            client = _StubClient("按状态统计条数", "结论：一致\n理由：ok")
+            ResultValidator(SemanticSelfChecker(client)).validate(
+                query="各状态各有多少个", sql=sql, row_count=3, column_units=dictionary_units(units))
+            prompts.append(client.prompts[1])
+        self.assertNotIn("已知事实", prompts[0])
+        self.assertEqual(prompts[0], prompts[1])
+
+        mixed = _StubClient("按状态汇总金额并计数", "结论：一致\n理由：ok")
+        ResultValidator(SemanticSelfChecker(mixed)).validate(
+            query="各状态金额和数量", sql="SELECT job_status, SUM(amt) AS total, COUNT(*) AS n FROM job",
+            row_count=3, column_units=dictionary_units({"total": "USD", "n": "count"}))
+        self.assertIn("total=USD", mixed.prompts[1])
+        self.assertNotIn("n=count", mixed.prompts[1])
 
     def test_ratio_has_no_inherited_unit(self):
         """除法改变单位，不能把分子的币种继承下来。"""

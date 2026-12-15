@@ -18,12 +18,28 @@ from __future__ import annotations
 
 import hashlib
 import json
+from collections import Counter
 from typing import Any, Dict, List, Optional, Sequence
 
 # 保留单位的包装：对一列金额求和、取均值、取极值，结果还是那个币种。
-# **COUNT 不在里面**——计数的单位是「条」，不是美元。除法、CAST、四则运算
-# 同理都会改变单位，所以一概不认。
+# **COUNT 不在里面**——计数的单位是「条」，不是美元，它另有单位 COUNT_UNIT。
+# 除法、CAST、四则运算同理都会改变单位，所以一概不认。
 _UNIT_PRESERVING = {"sum", "avg", "min", "max", "round", "coalesce", "abs"}
+
+# 计数的单位标识（契约 §4.6.5，v1.16）：数到的行数或不同取值的个数。
+# 它和被计数的那一列无关——COUNT(contract_amount) 是几条，不是多少美元。
+COUNT_UNIT = "count"
+
+
+def dictionary_units(units: Dict[str, str]) -> Dict[str, str]:
+    """只留来自语义层（数据字典）的单位，交给语义自检。
+
+    自检提示词把单位当作「来自数据字典、SQL 里看不到」的事实；计数单位是从 SQL
+    本身读出来的，审阅者看 SQL 复述就知道，混进去既说错了来源，也让 v1.16 之前
+    同一条计数查询的自检提示词变了样。
+    """
+    return {column: unit for column, unit in units.items() if unit != COUNT_UNIT}
+
 
 MAX_SOURCE_KEYS = 50
 """单张表最多回传多少条主键。溯源要的是「能查回去」，不是把结果集抄一遍。"""
@@ -69,6 +85,21 @@ def record_key_facts(semantic: Any, *, database: str, sql: str, dialect: str, co
                                          and (not columns or columns.count(output) == 1)}})
     return {"database": database, "query_hash": hashlib.sha256(sql.encode()).hexdigest(),
             "result_grain": grain, "tables": facts}
+
+
+def _reported_output_name(projection, dialect: str, exp) -> str:
+    """
+    输出列在执行结果里的名字。PostgreSQL 把没加引号的名字折成小写（`AS N` 返回 `n`），
+    加了引号的原样；SQLite 原样返回写下的名字。
+    """
+    name = projection.alias_or_name
+    if dialect in {"postgres", "postgresql"}:
+        output_id = projection.args.get("alias") if isinstance(projection, exp.Alias) else projection.args.get("this")
+        if isinstance(output_id, exp.Identifier):
+            from ai_sql_agent.auth.identifiers import referenced_name
+
+            name = referenced_name(output_id.name, quoted=bool(output_id.args.get("quoted")), dialect=dialect)
+    return name
 
 
 def _output_column_sources(sql: str, dialect: str, *, direct_only=False, strict=False) -> Dict[str, "tuple"]:
@@ -133,11 +164,7 @@ def _output_column_sources(sql: str, dialect: str, *, direct_only=False, strict=
     mapping: Dict[str, tuple] = {}
     seen = set()
     for projection in projections:
-        output_name = projection.alias_or_name
-        if strict and dialect in {"postgres", "postgresql"}:
-            output_id = projection.args.get("alias") if isinstance(projection, exp.Alias) else projection.args.get("this")
-            if isinstance(output_id, exp.Identifier):
-                output_name = canonical(output_id)
+        output_name = _reported_output_name(projection, dialect, exp) if strict else projection.alias_or_name
         if not output_name or output_name == "*":
             continue
         if strict and output_name in seen:
@@ -212,21 +239,74 @@ def _unwrap_single_column(node, exp):
         return None
 
 
+def _count_outputs(sql: str, dialect: str) -> set:
+    """
+    最外层直接就是计数的输出列名：`COUNT(*) AS n`、`COUNT(col) AS n`、
+    `COUNT(DISTINCT col) AS n`。
+
+    必须写了别名：没写别名时结果列叫什么随数据库而变（SQLite 是 `COUNT(*)`，
+    PostgreSQL 是 `count`），而 sqlglot 给它的名字是被计数那一列（`COUNT(order_no)`
+    叫 `order_no`），对不上的名字不能拿来标单位。
+
+    其余一概不认，和别的单位一样判不准就不给：窗口里的 `COUNT(*) OVER (...)`、
+    带 `FILTER` 的计数、对计数再运算（`COUNT(*) * 100 / n`、`COALESCE(COUNT(*), 0)`）、
+    `SUM(CASE WHEN ... THEN 1 ELSE 0 END)`、从 CTE 或子查询里转出来的计数列、
+    UNION，以及重名的输出列。
+
+    名字按执行结果里的写法给（见 `_reported_output_name`），重名也按它判：PostgreSQL 上
+    `COUNT(*) AS n, SUM(x) AS N` 返回两列 `n`，这一列就不知道是哪个了。
+    """
+    try:
+        import sqlglot
+        from sqlglot import exp
+    except ImportError:  # pragma: no cover
+        return set()
+
+    try:
+        tree = sqlglot.parse_one(sql, read=dialect or None)
+    except Exception:
+        return set()
+    if not isinstance(tree, exp.Select):
+        return set()
+
+    counts: set = set()
+    seen: set = set()
+    for projection in tree.selects:
+        name = _reported_output_name(projection, dialect, exp)
+        if not name or name in seen:
+            counts.discard(name)
+            continue
+        seen.add(name)
+        if isinstance(projection, exp.Alias) and isinstance(projection.this, exp.Count):
+            counts.add(name)
+    return counts
+
+
 def column_units(
     semantic: Any, *, database: str, sql: str, dialect: str, columns: Sequence[str]
 ) -> Dict[str, str]:
-    """结果列 → 单位标识。判不出来的列不出现在返回值里。"""
-    if semantic is None or not columns:
+    """
+    结果列 → 单位标识。判不出来的列不出现在返回值里。
+
+    计数列（见 `_count_outputs`）标 `COUNT_UNIT`，不看语义层：这个单位由 SQL 本身
+    决定。其余列只从语义层声明过单位的来源列继承。
+
+    执行结果里重名的列一个单位也不给：执行器按列名拼行，同名的值后一个盖掉前一个，
+    剩下的那个值是哪一列算出来的已经说不清（和 `column_metadata` 同一条规则）。
+    """
+    if not columns:
         return {}
-    lookup = getattr(semantic, "column_unit", None)
+    unique = {column for column, times in Counter(columns).items() if times == 1}
+    counts = _count_outputs(sql, dialect)
+    units: Dict[str, str] = {column: COUNT_UNIT for column in columns if column in counts and column in unique}
+    lookup = getattr(semantic, "column_unit", None) if semantic is not None else None
     if not callable(lookup):
-        return {}
+        return units
 
     mapping = _metadata_column_sources(sql, dialect, unit_wrappers=True)
-    units: Dict[str, str] = {}
     for column in columns:
         source = mapping.get(column)
-        if source is None:
+        if column in units or column not in unique or source is None:
             continue
         table, origin = source
         unit = lookup(database, table, origin)

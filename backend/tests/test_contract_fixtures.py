@@ -316,6 +316,22 @@ def test_partial_success_keeps_the_half_that_worked():
     assert verdict.caveats
 
 
+def test_count_unit_fixture_gives_verified_counts():
+    """dp-valid-05（v1.16）：计数列带 `count`，逐字段核验通过；员工草稿写成「129（计数）」，
+    给模型的回执保留单位。"""
+    from datetime import datetime
+
+    from app.core.business_facts import render_cells, render_draft, verified_cells
+
+    payload = _load("fixtures/data-part/valid/05-count-unit.json")
+    at = datetime.fromisoformat(payload["observed_at"].replace("Z", "+00:00"))
+    cells, issues = verified_cells(payload, at=at)
+    assert not issues
+    assert {c["value"] for c in cells if c["field"] == "order_count" and c["unit"] == "count"} == {129, 7}
+    assert "- order count: 129（计数）" in render_draft([], {"attempted": True, "evidence": cells}).splitlines()
+    assert "- order count: 129 count" in render_cells(cells, model_context=True).splitlines()
+
+
 def test_payload_without_execution_status_is_rejected_and_falls_back_safely():
     """
     dp-trust-01：**契约 v1.12 起这条用例的性质变了，xfail 摘掉了。**
