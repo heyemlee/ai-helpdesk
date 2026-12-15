@@ -6,7 +6,7 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
-from app.core.business_facts import render_draft, verified_cells
+from app.core.business_facts import render_cells, render_draft, verified_cells
 from app.core.evidence import assess, normalize_delegation_result
 
 
@@ -77,6 +77,38 @@ def test_unit_and_trace_gaps_are_not_filled_from_global_currency():
     assert "missing_unit" in issues and not any(c["field"] == "amount" for c in cells)
     payload.pop("trace_id")
     assert not verified_cells(payload)[0]
+
+
+COUNT_ROWS = [{"order_status": "已交付", "order_count": 129}, {"order_status": "已取消", "order_count": 7}]
+
+
+def test_a_count_with_the_count_unit_is_a_verified_fact_shown_as_its_number():
+    """Contract §4.6.5 v1.16: COUNT columns carry `count` and pass the unit rule.
+    The draft shows the number alone, never "129 count"."""
+    cells, issues = verified_cells(evidence_payload(COUNT_ROWS, units={"order_count": "count"}))
+    assert not issues
+    assert {c["value"]: c["unit"] for c in cells if c["field"] == "order_count"} == {129: "count", 7: "count"}
+    lines = render_cells(cells).splitlines()
+    assert "- order count: 129" in lines and "- order count: 7" in lines
+    assert not any("129 count" in line or line.endswith(" count") for line in lines)
+
+
+def test_a_count_without_its_unit_is_still_not_a_fact():
+    cells, issues = verified_cells(evidence_payload(COUNT_ROWS, units={}))
+    assert "missing_unit" in issues and not any(c["field"] == "order_count" for c in cells)
+
+
+def test_other_units_still_follow_the_value():
+    cells, _ = verified_cells(evidence_payload())
+    assert any(line.endswith(": 150 USD") for line in render_cells(cells).splitlines())
+
+
+def test_a_count_does_not_stand_in_for_a_goods_quantity():
+    from app.core.request_plan import _typed
+
+    quantity = {"type": "number", "unit": "pcs"}
+    assert not _typed("ordered_quantity", {"value": 129, "unit": "count"}, quantity)
+    assert _typed("ordered_quantity", {"value": 129, "unit": "pcs"}, quantity)
 
 
 def test_same_entity_conflicting_statuses_do_not_become_two_confirmations():
