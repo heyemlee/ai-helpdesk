@@ -14,7 +14,7 @@ from evidence_fixtures import policy_hits, with_evidence
 from prometheus_client import REGISTRY
 
 from app.agents.agent_orchestrator import AgentOrchestrator, AgentType, RoutingDecision
-from app.agents.tool_loop import LoopConfig, LoopSetup, TurnContext
+from app.agents.tool_loop import LoopBudget, LoopConfig, LoopSetup, TurnContext
 from app.agents.turn_prep import TurnDeps, prepare_turn
 from app.core.intent_recognizer import IntentCategory, UrgencyLevel
 from app.core.llm_guard import REASON_CREDENTIAL, LLMUnavailableError
@@ -242,7 +242,7 @@ async def test_the_trajectory_starts_with_what_the_rules_fetched():
     assert result.answer_usage == {"model_calls": 2, "input_tokens": 50, "output_tokens": 20}
 
 
-async def _prepared(tools, message="SO-1 补件到哪了", intent=_Intent):
+async def _prepared(tools, message="SO-1 补件到哪了", intent=_Intent, config=None):
     """走真的准备阶段：规则预取的两路结果记进这一轮的轨迹和去重表。"""
     prefetch = Prefetch(tool_manager=tools, sql_agent=SQLAgentClient(base_url="http://x:8000"))
 
@@ -253,7 +253,7 @@ async def _prepared(tools, message="SO-1 补件到哪了", intent=_Intent):
         return intent()
 
     deps = TurnDeps(load_memory=load_memory, recognize_intent=recognize, outage_reason=lambda: "",
-                    prefetch=prefetch, loop=LoopSetup(tools=loop_tools(prefetch), config=LoopConfig()))
+                    prefetch=prefetch, loop=LoopSetup(tools=loop_tools(prefetch), config=config or LoopConfig()))
     return await prepare_turn(message, user_id="u1", conv_id="c1", request_id="r", deps=deps)
 
 
@@ -362,6 +362,43 @@ async def test_a_later_delegation_that_did_not_query_keeps_the_data_this_turn_al
     assert "is_error" not in reply and "不是查询失败" in reply["content"]
     for seen in (result.response, reply["content"], json.dumps(business, ensure_ascii=False, default=str)):
         assert DATA_QA["answer"] not in seen
+
+
+# 查库路径、每一步都没成（契约 §4.6.1 的 failed）
+STEPS_FAILED = {"answer": "", "queried_database": True, "execution_status": "failed", "has_risk": False,
+                "degraded": False, "selected_databases": ["erp_db"], "trace_id": "t-fail", "evidence": [],
+                "steps": [{"database": "erp_db", "success": False, "truncated": False, "row_count": 0,
+                           "rows": [], "error": "statement timeout"}]}
+
+
+async def test_after_a_later_delegation_failed_a_declined_one_does_not_call_the_earlier_data_valid():
+    """
+    预取查到（evidence），模型再委派一次失败了（failed），又委派一次走了 data_qa（not_applicable）。
+    失败那次已经换掉了预取的数据，这一轮记下的是 failed：这时交给模型的不能说"之前查到的数据
+    仍然有效"，否则模型会照旧数字作答、不转人工，和记下的结果对不上。
+    """
+    tools = _Sequence(_status_counts(), dict(STEPS_FAILED), dict(DATA_QA))
+    prepared = await _prepared(tools, message="现在各个订单状态分别有多少单？", intent=_CountsIntent,
+                               config=LoopConfig(budget=LoopBudget(max_delegations=2)))
+    model = ScriptedModel(
+        tool_step(("call_1", "order_data_query", {"query": "按状态统计订单数量"})),
+        tool_step(("call_2", "order_data_query", {"query": "统计每种订单状态各有多少单"})),
+        text_step("这次没能查到系统记录。", "\n[[handoff:yes]]"),
+    )
+    result = await _orchestrator((AgentType.ORDER, model)).run(prepared.request)
+
+    assert len(tools.delegations()) == 3
+    assert [(r["actor"], r["tool"], r["outcome"]) for r in result.trajectory] == [
+        ("rule", "knowledge_search", "found"),
+        ("rule", "order_data_query", "evidence"),
+        ("model", "order_data_query", "failed"),
+        ("model", "order_data_query", "not_applicable"),
+    ]
+    business = prepared.request.fact_evidence["business_data"]
+    assert (business.get("outcome"), business.get("trace_id")) == ("failed", "t-fail")
+    [declined] = model.requests[2]["messages"][-1]["content"]
+    assert declined["content"] == "业务系统判断这个问题不需要查库，没有返回数据。"
+    assert "12 单" not in result.response
 
 
 async def test_a_model_outage_mid_loop_is_not_a_handoff():
