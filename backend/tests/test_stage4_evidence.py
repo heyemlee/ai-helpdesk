@@ -82,23 +82,50 @@ def test_unit_and_trace_gaps_are_not_filled_from_global_currency():
 COUNT_ROWS = [{"order_status": "已交付", "order_count": 129}, {"order_status": "已取消", "order_count": 7}]
 
 
-def test_a_count_with_the_count_unit_is_a_verified_fact_shown_as_its_number():
+def test_a_count_with_the_count_unit_is_a_verified_fact_marked_as_a_count():
     """Contract §4.6.5 v1.16: COUNT columns carry `count` and pass the unit rule.
-    The staff draft shows the number alone, never "129 count"."""
+    The staff draft marks them in words, "129（计数）", never "129 count" or a bare 129."""
     cells, issues = verified_cells(evidence_payload(COUNT_ROWS, units={"order_count": "count"}))
     assert not issues
     assert {c["value"]: c["unit"] for c in cells if c["field"] == "order_count"} == {129: "count", 7: "count"}
-    lines = render_draft([], {"attempted": True, "evidence": cells}).splitlines()
-    assert "- order count: 129" in lines and "- order count: 7" in lines
-    assert not any(line.endswith(" count") for line in lines)
-    assert COUNT_LEGEND not in lines
+    zh = render_draft([], {"attempted": True, "evidence": cells}).splitlines()
+    assert "- order count: 129（计数）" in zh and "- order count: 7（计数）" in zh
+    assert COUNT_LEGEND not in zh and not any(line.endswith(" count") for line in zh)
+    en = render_draft([], {"attempted": True, "evidence": cells}, language="en").splitlines()
+    assert "- order count: 129 (count)" in en
+
+
+# The field name is the SQL alias: a count under a quantity-like name must not read as pieces.
+ALIASED_COUNT = [{"order_no": "SO-1", "total_quantity": 3}]
+
+
+def test_a_count_named_like_a_quantity_is_still_marked_as_a_count_in_the_draft():
+    cells, issues = verified_cells(evidence_payload(ALIASED_COUNT, units={"total_quantity": "count"}))
+    assert not issues
+    assert "- total quantity: 3（计数）" in render_draft([], {"attempted": True, "evidence": cells}).splitlines()
+
+
+@pytest.mark.parametrize("alias,business_label", [
+    ("delivered_qty", "送达数量"), ("total_amount", "总金额"), ("quantity", "数量"),
+])
+def test_a_count_never_borrows_a_business_label_from_its_alias(alias, business_label):
+    """`COUNT(*) AS delivered_qty` is the number of matching rows, not goods delivered. Before v1.16
+    the cell was rejected as missing_unit; now it is verified, so it must not be shown as
+    "送达数量: 3" in the reply or in what the model reads."""
+    cells, issues = verified_cells(evidence_payload([{"order_no": "SO-1", alias: 3}], units={alias: "count"}))
+    assert not issues
+    shown = alias.replace("_", " ")
+    for language, mark in (("zh", "（计数）"), ("en", " (count)")):
+        draft = render_draft([], {"attempted": True, "evidence": cells}, language=language).splitlines()
+        assert f"- {shown}: 3{mark}" in draft
+    model = render_cells(cells, model_context=True).splitlines()
+    assert f"- {shown}: 3 count" in model and model[-1] == COUNT_LEGEND
+    for text in (render_draft([], {"attempted": True, "evidence": cells}), "\n".join(model)):
+        assert f"{business_label}: 3" not in text
 
 
 def test_what_the_model_reads_keeps_the_count_unit_and_says_what_it_means():
-    """The field name is the SQL alias. Under a quantity-like alias a bare number would read
-    as a verified goods quantity, so the model's receipt keeps `count` and explains it."""
-    rows = [{"order_no": "SO-1", "total_quantity": 3}]
-    cells, issues = verified_cells(evidence_payload(rows, units={"total_quantity": "count"}))
+    cells, issues = verified_cells(evidence_payload(ALIASED_COUNT, units={"total_quantity": "count"}))
     assert not issues
     lines = render_cells(cells, model_context=True).splitlines()
     assert "- total quantity: 3 count" in lines
