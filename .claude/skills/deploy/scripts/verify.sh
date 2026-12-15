@@ -150,6 +150,26 @@ print(json.dumps({"read": who(os.environ.get("SQL_AGENT_API_KEY", "").strip()), 
 ' 2>/dev/null
 }
 
+# 把 stdin 送进员工实例的容器，和网关自己读到的两把 Key 比对（读法和 staff_sql.py 的 service_key 一样）。
+# Key 不出容器，这边只拿到每把在不在，和容器读到了多少字节
+staff_keys_in() {
+    docker exec -i ai-helpdesk-app python -I -c '
+import json, os, sys
+data = sys.stdin.buffer.read()
+def state(key):
+    if not key:
+        return "not configured"
+    return "present" if key.encode() in data else "absent"
+path = os.environ.get("SQL_AGENT_ADMIN_API_KEY_FILE", "")
+try:
+    admin = open(path).read().strip() if path else ""
+except OSError:
+    admin = ""
+print(json.dumps({"read": state(os.environ.get("SQL_AGENT_API_KEY", "").strip()), "admin": state(admin),
+                  "scanned": len(data)}))
+' 2>/dev/null
+}
+
 check_identity() {
     local desc="$1" got="$2" want="$3"
     if printf '%s' "$got" | jq -e "$want" >/dev/null 2>&1; then
@@ -359,22 +379,29 @@ if [ -s "$CONSOLE_KEY_FILE" ]; then
     else
         bad "管理用的 SQL Agent Key 出现在了页面或 JS 包里"
     fi
-    # /sql-api 的响应要带会话才是网关真去问过 SQL Agent 之后的样子：不带会话只有登录那一层回的 401，
-    # 查了等于没查。也要先拿到 200，没拿到响应不能算没泄露
-    if need_session "/sql-api 的响应里没有管理用的 SQL Agent Key"; then
-        code="$(curl -s -m 10 -D "$WORK/whoami.headers" -o "$WORK/whoami.body" -w '%{http_code}' \
-            -K "$SESSION_RC" -H "$CONSOLE_HEADER" "$CONSOLE/sql-api/whoami")"
-        if [ "$code" != 200 ]; then
-            bad "/sql-api/whoami → ${code}，没拿到响应，Key 泄露没验到"
-        elif grep -qF -f <(key_pattern) "$WORK/whoami.headers" "$WORK/whoami.body" 2>/dev/null; then
-            bad "管理用的 SQL Agent Key 出现在了 /sql-api 的响应里"
-        else
-            ok "/sql-api 的响应里没有管理用的 SQL Agent Key"
-        fi
-        rm -f "$WORK/whoami.headers" "$WORK/whoami.body"
-    fi
 else
     bad "缺 $CONSOLE_KEY_FILE（员工实例做管理操作用的 SQL Agent Key）"
+fi
+# 网关替员工去问 SQL Agent 时带着自己的 Key，要看这把 Key 没跟着响应回来。whoami 是读数据的路由，
+# 网关带的是读数据用的那把（SQL_AGENT_API_KEY）；管理用的只有 admin 路由才读，员工账号也调不了，
+# 所以两把都比对。要带会话：不带会话只有登录那一层回的 401，查了等于没查。也要先拿到 200
+if need_session "/sql-api 的响应里没有员工实例的 SQL Agent Key"; then
+    code="$(curl -s -m 10 -D "$WORK/whoami.headers" -o "$WORK/whoami.body" -w '%{http_code}' \
+        -K "$SESSION_RC" -H "$CONSOLE_HEADER" "$CONSOLE/sql-api/whoami")"
+    if [ "$code" != 200 ] || [ ! -s "$WORK/whoami.body" ]; then
+        bad "/sql-api/whoami → ${code}，没拿到响应，Key 泄露没验到"
+    else
+        found="$(cat "$WORK/whoami.headers" "$WORK/whoami.body" | staff_keys_in)"
+        if printf '%s' "$found" | jq -e '.read == "present" or .admin == "present"' >/dev/null 2>&1; then
+            leaked_keys="$(printf '%s' "$found" | jq -r '[(select(.read == "present") | "读数据用的"), (select(.admin == "present") | "管理用的")] | join("、")')"
+            bad "员工实例的 SQL Agent Key 出现在了 /sql-api 的响应里（${leaked_keys}）"
+        elif printf '%s' "$found" | jq -e '.read == "absent" and .admin == "absent" and .scanned > 0' >/dev/null 2>&1; then
+            ok "/sql-api 的响应里没有员工实例的 SQL Agent Key（读数据用的、管理用的都比对过）"
+        else
+            bad "/sql-api 响应的 Key 比对没跑成：${found:-员工实例的容器里没跑起来}"
+        fi
+    fi
+    rm -f "$WORK/whoami.headers" "$WORK/whoami.body"
 fi
 session_logout
 
