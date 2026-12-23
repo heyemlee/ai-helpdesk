@@ -155,6 +155,15 @@ class Starting(unittest.TestCase):
         self.assertIn("no such task", self.refused("--offline", "--task", "Z99"))
         self.assertEqual(run.arguments(["--real", "k", "--budget", "pilot", "--requests", "700"]).requests, 700)
 
+    def test_the_holdout_tasks_run_only_when_asked_for(self):
+        def splits(*argv):
+            return {task.split for task in run.chosen(run.arguments(["--offline", *argv]))}
+        self.assertEqual(splits(), {"dev"})
+        self.assertEqual(splits("--split", "holdout"), {"holdout"})
+        self.assertEqual(len(run.chosen(run.arguments(["--offline", "--split", "all"]))), len(TASKS))
+        held_out = next(task.id for task in TASKS.values() if task.split == "holdout")
+        self.assertEqual([task.id for task in run.chosen(run.arguments(["--offline", "--task", held_out]))], [held_out])
+
     def test_nothing_starts_when_the_result_could_not_be_used(self):
         good = {"uncommitted_changes": False, "production": {"checked": True, "differences": []}}
         self.assertEqual(run.not_ready(good, Path(__file__)), [])
