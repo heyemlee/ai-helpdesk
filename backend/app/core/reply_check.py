@@ -25,6 +25,7 @@ from __future__ import annotations
 import re
 from collections.abc import Container, Iterable
 from dataclasses import dataclass, field
+from decimal import Decimal
 
 from app.core.answer_policy import split_sentences
 
@@ -108,7 +109,7 @@ def values_in(text: str) -> Values:
         unit = _UNIT.match(text, match.end())
         kind = "usd" if match["usd"] else "cny" if match["cny"] else unit.lastgroup if unit else ""
         number = match["n"].replace(",", "")
-        found.numbers.add((number if ":" in number else f"{float(number):g}", kind))
+        found.numbers.add((number if ":" in number else format(Decimal(number).normalize(), "f"), kind))
         found.rest += text[end:match.start()] + " "
         end = unit.end() if unit else match.end()
     found.rest += text[end:]
@@ -256,7 +257,8 @@ class _Records:
             row |= values_in(" ".join(map(str, [cell.get("value"), *(cell.get("entity_keys") or {}).values()]))).codes
             self.read_at |= values_in(str(cell.get("as_of") or "")).dates
             self.values.codes |= row
-            if cell.get("unit") == "count":     # 计数要带「计数」字样，只由程序排版
+            # 计数要带「计数」字样；负数的正负号从句子里读不准。这两样只由程序排版
+            if cell.get("unit") == "count" or str(cell.get("value")).lstrip().startswith(("-", "−")):
                 continue
             meaning = cell.get("column_metadata") or {}
             name = "|".join(str(v) for v in (cell.get("field", "").replace("_", " "), meaning.get("label"),

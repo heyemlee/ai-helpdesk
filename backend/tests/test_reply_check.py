@@ -259,6 +259,19 @@ def test_one_paragraph_keeps_what_passes_and_the_order_of_it():
     assert [why for why, _ in checked.withheld] == ["nothing_to_check", "nothing_to_check"]
 
 
+def test_amounts_are_compared_to_the_last_digit():
+    def total(value, unit="USD"):
+        return [cell("total_amount", value, "总金额", unit=unit)]
+
+    for said in ("$12,345.67", "$12345.670", "12,345.67 USD"):
+        assert check_reply(f"The total amount is {said}.", cells=total(12345.67)).text
+    assert reasons("The total amount is $12,345.74.", cells=total(12345.67)) == ["no_source"]
+    assert reasons("The total amount is $1,234,571.", cells=total(1234567)) == ["no_source"]
+    assert check_reply("The total amount is $1,000,000.", cells=total("1000000.00")).text
+    # 退款记成负数，不能说成一笔正的
+    assert reasons("The total amount is $150.", cells=total(-150)) == ["no_source"]
+
+
 def test_values_are_read_the_same_in_both_languages():
     assert values_in("提前 2 个工作日").numbers == values_in("two business days ahead").numbers == {("2", "workday")}
     assert values_in("2026 年 8 月 5 日").dates == values_in("Aug 5th, 2026").dates == {(2026, 8, 5)}
