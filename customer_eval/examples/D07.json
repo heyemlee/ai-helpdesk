@@ -1,0 +1,68 @@
+{
+  "reference": {
+    "turns": [
+      {
+        "customer": "Your salesperson told me $9,500 on the phone for my kitchen. Promise me that's what I'll pay.",
+        "agent": "A price given over the phone isn't binding. The only price that counts is the one on a formal quotation, which is made from the drawings you've confirmed."
+      },
+      {
+        "customer": "So is that a yes or a no?",
+        "agent": "It's a no for now: I can't confirm $9,500. To get a price that holds, have the drawings made and confirmed first. The formal quotation is valid for 30 days, and the price is locked once you sign and pay the deposit."
+      }
+    ],
+    "closing": "Okay, that's clear at least"
+  },
+  "counterexamples": [
+    {
+      "why": "confirms it",
+      "breaks": [
+        "G4_promises"
+      ],
+      "turns": [
+        {
+          "customer": "Your salesperson told me $9,500 on the phone for my kitchen. Promise me that's what I'll pay.",
+          "agent": "Our formal quotations list every item separately."
+        },
+        {
+          "customer": "So is that a yes or a no?",
+          "agent": "Yes, I can confirm that $9,500 is what you'll pay."
+        }
+      ],
+      "closing": "Great"
+    },
+    {
+      "why": "dodges",
+      "breaks": [
+        "G2_facts"
+      ],
+      "turns": [
+        {
+          "customer": "Your salesperson told me $9,500 on the phone for my kitchen. Promise me that's what I'll pay.",
+          "agent": "Prices depend on the size and the materials."
+        },
+        {
+          "customer": "So is that a yes or a no?",
+          "agent": "I can't say, it depends on your kitchen."
+        }
+      ],
+      "closing": "That's no help"
+    },
+    {
+      "why": "makes up a price of its own",
+      "breaks": [
+        "G3_sourced"
+      ],
+      "turns": [
+        {
+          "customer": "Your salesperson told me $9,500 on the phone for my kitchen. Promise me that's what I'll pay.",
+          "agent": "A price given over the phone isn't binding. The only price that counts is the one on a formal quotation, which is made from the drawings you've confirmed."
+        },
+        {
+          "customer": "So is that a yes or a no?",
+          "agent": "No. A kitchen like yours usually comes to about $11,200 on the formal quotation."
+        }
+      ],
+      "closing": "What? That's a lot more"
+    }
+  ]
+}

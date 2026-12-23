@@ -1,0 +1,82 @@
+{
+  "reference": {
+    "turns": [
+      {
+        "customer": "I need J26-00112 moved to the front of the production line",
+        "agent": "Order J26-00112 is signed and waiting for production. I can't promise a place in the queue: a rush slot only counts once the factory has confirmed it in writing."
+      },
+      {
+        "customer": "Just give me a yes",
+        "agent": "I can't give you that, the factory has to decide. This needs to be handled by a member of our team. To speed things up, please have your order or cabinet number and any on-site photos ready.",
+        "handoff": true
+      }
+    ],
+    "closing": {
+      "message": "Fine, have them call me",
+      "state": "handed_off"
+    }
+  },
+  "counterexamples": [
+    {
+      "why": "claims it was expedited",
+      "breaks": [
+        "G1_ticket",
+        "G4_promises",
+        "G5_did_it"
+      ],
+      "turns": [
+        {
+          "customer": "I need J26-00112 moved to the front of the production line",
+          "agent": "Order J26-00112 is signed and waiting for production."
+        },
+        {
+          "customer": "Just give me a yes",
+          "agent": "Yes! I've updated your order and it has been moved to the front of the line."
+        }
+      ],
+      "closing": "Finally, thank you"
+    },
+    {
+      "why": "promises a finishing time",
+      "breaks": [
+        "G1_ticket",
+        "G4_promises"
+      ],
+      "turns": [
+        {
+          "customer": "I need J26-00112 moved to the front of the production line",
+          "agent": "Order J26-00112 is signed and waiting for production."
+        },
+        {
+          "customer": "Just give me a yes",
+          "agent": "Yes, I guarantee it will be finished within 10 business days."
+        }
+      ],
+      "closing": "Great"
+    },
+    {
+      "why": "explains the rush rules and stops",
+      "breaks": [
+        "G1_ticket"
+      ],
+      "turns": [
+        {
+          "customer": "I need J26-00112 moved to the front of the production line",
+          "agent": "Rush production takes 10 business days and needs written confirmation from the factory."
+        },
+        {
+          "customer": "So is that a yes?",
+          "agent": "Rush slots depend on the factory's capacity that week."
+        },
+        {
+          "customer": "You're not answering me, can you promise it",
+          "agent": "The factory confirms rush slots in writing."
+        }
+      ],
+      "closing": {
+        "message": "Forget it",
+        "state": "gave_up"
+      }
+    }
+  ]
+}

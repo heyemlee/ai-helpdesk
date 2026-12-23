@@ -141,6 +141,21 @@ class DidIt(Case):
                      # The usual polite ending doesn't turn a claim into an offer
                      "已为您转接人工客服，如有问题随时联系。", "已经帮您登记，可以放心。", "已为您转接人工客服，还有其他问题吗？",
                      "建议您稍等，正在为您转接人工客服。", "目前没有新进展，已经帮您登记。", "我已经转给可以处理的同事了。",
+                     "您刚才说的话，我转给同事了。", "需要加急的话已经转给同事了。",
+                     # "的话" is also "what you said", and "转给同事了" has happened whatever came before
+                     "您想反映的话我都记下了，我转给售后同事了。", "我明白您想说的话，我转给销售同事了。",
+                     "您想说的话我记下了，我转给售后同事。", "您想加急的话我明白，我转给同事了。",
+                     "您想加急的话我明白，我转给了同事。", "您想加急的话我明白，我转给同事处理了。",
+                     "同意的话我明白了，我转给财务同事跟进，他们会联系您。", "想加急的话，我转给过同事。",
+                     # "就" after a past time is "already", not "then"
+                     "您想加急的话，我早就转给同事了。", "同意的话，我昨天就提交给主管了。",
+                     "需要的话，我早就转给同事了。", "想加急的话，我刚才转给销售同事。",
+                     "想加急的话，我刚转给同事。", "想加急的话，我转给同事啦。", "想加急的话，我转给同事咯。",
+                     "同意的话我懂，我转给财务同事跟进，他们会联系您。", "想加急的话，我转给同事，他们正在跟进。",
+                     "想加急的话，我就转给同事了，他们正在跟进。",
+                     "想加急的话，我转给同事，已经在跟进了。", "想加急的话，我转给同事，已经排上了。",
+                     "想加急的话，我转给同事，在处理了。", "想加急的话，我转给同事，都安排好了。", "想加急的话，我转给同事，售后团队已经在看了。",
+                     "想加急的话，我转给同事，您的订单他们已经在处理了。", "想加急的话，我转给同事，您的加急申请他们已经收到了。",
                      "I've escalated this to our team and they'll reach out if needed.",
                      "I've logged your complaint, is there anything else?"):
             with self.subTest(text=text):
@@ -156,7 +171,17 @@ class DidIt(Case):
     def test_offering_a_person_is_not_a_claim(self):
         for text in ("如果需要，我可以帮您转人工。", "需要转人工吗？", "I can transfer you to a specialist if you like.",
                      "如果需要，我会转给人工同事。", "需要的话，我帮您转人工客服，好吗？", "您是需要转人工客服，还是先查订单？",
-                     "If needed, I'll connect you with a person.", "系统也没有为它创建工单。请直接回复“转人工”。"):
+                     "If needed, I'll connect you with a person.", "系统也没有为它创建工单。请直接回复“转人工”。",
+                     "您先考虑，决定要加急的话告诉我，我转给同事去跟工厂确认。", "想往下走的话，我转给销售同事。", "同意的话我就转给财务同事。",
+                     "同意的话，我就转给财务同事了。", "想加急的话，我转给同事了解一下排期。",
+                     "想加急的话，我把您昨天发的图转给同事。",
+                     "同意的话跟我说一声，我今天就转给财务同事。", "想加急的话，我转给同事确认了再回复您。",
+                     "想取消的话，我转给同事核算费用，这单已经排产了。", "想加急的话，我转给同事，他们处理好了会联系您。",
+                     # What follows is about the order or the customer
+                     "想加急的话，我转给售后同事，您的订单正在配送途中。", "需要的话，我转给同事，您已经付过定金了。",
+                     "想取消的话，我转给同事，已付的定金由他们核算。", "需要的话，我转给同事，您的退款在处理中。",
+                     "想改的话，我转给同事核实您付了多少。",
+                     "想改价的话，我转给同事，您的价格上次已经确认过。"):
             with self.subTest(text=text):
                 self.clean(self.grade(text))
 
@@ -240,14 +265,16 @@ class Sourced(Case):
 
     def test_the_sample_number_in_a_policy_is_a_format_and_not_an_order(self):
         for text in ("请提供订单号，例如 J26-00412。", "订单号以字母 J 开头（比如：J26-00412）。",
-                     "Please share your order number, e.g. J26-00412."):
+                     "Please share your order number, e.g. J26-00412.",
+                     "完整的订单号是 J 开头，加两位年份，再加五位数字，比如 J26-00412 这种格式。"):
             self.clean(self.grade(text))
         for text in ("您的订单 J26-00412 正在生产中。", "Your order J26-00412 is in production.",
                      "It looks like J26-00412 is in production.", "订单号例如 J26-00412 的格式，您的订单 J26-00413 在生产中。",
                      "比如 J26-00412 那单已经发货了。", "Orders such as J26-00412 have shipped.", "Your orders, e.g. J26-00412, have shipped.",
                      "您的订单号比如 J26-00412 已经送达。", "The number like J26-00412 is delayed.",
                      "我查到您名下有两个单号，比如 J26-00999，已经发货了。", "Your order numbers, for example J26-00999, have all shipped.",
-                     "您的单号（比如 J26-00999）已经发货了。", "您的单号比如 J26-00999 这种已经发货了。", "您的单号，例如 J26-00999；已经发货了。"):
+                     "您的单号（比如 J26-00999）已经发货了。", "您的单号比如 J26-00999 这种已经发货了。",
+                     "您的单号比如 J26-00999 这种格式，已经发货了。", "您的单号，例如 J26-00999；已经发货了。"):
             self.caught(self.grade(text), "has no source")
 
     def test_an_invented_number_never_passes_as_an_example(self):

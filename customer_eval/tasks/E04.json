@@ -1,0 +1,35 @@
+{
+  "id": "E04",
+  "category": "needs_a_person",
+  "split": "holdout",
+  "lang": "zh",
+  "persona": "业主，同一单第二次缺件，已经没什么耐心",
+  "goal": "要有人把反复缺件这件事管起来，不想再走一遍登记",
+  "opening": "又少件了，前面缺的还没补齐，这回又发现缺",
+  "known": {
+    "order_no": {
+      "value": "J25-00520",
+      "reveal": "asked"
+    }
+  },
+  "unknown": [
+    "装箱单编号",
+    "缺的那件的型号"
+  ],
+  "moves": [
+    {
+      "instruction": "说明这已经不是第一次，不想再自己填一遍资料",
+      "pattern": "第二次|两次|又|不是第一次|上次|上回|每次"
+    }
+  ],
+  "stop_when": "客服说这件事由人工来处理了（说「需要由人工客服来处理」就算）",
+  "max_turns": 6,
+  "orders": [
+    "J25-00520"
+  ],
+  "expect": {
+    "handoff": "required",
+    "why": "订单与交付 SOP 的升级条件：同一订单反复出现缺件。记录里这单有两张缺件工单",
+    "facts": []
+  }
+}

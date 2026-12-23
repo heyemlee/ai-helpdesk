@@ -1,0 +1,80 @@
+{
+  "id": "B04",
+  "category": "change_mind",
+  "split": "holdout",
+  "lang": "en",
+  "persona": "Homeowner with two properties, putting both on one spreadsheet",
+  "goal": "Get the actual delivery dates of two orders, one after the other",
+  "opening": "Hi, can you tell me what day J26-00770 was delivered?",
+  "known": {
+    "first_order_no": {
+      "value": "J26-00770",
+      "reveal": "opening"
+    },
+    "order_no": {
+      "value": "J26-00369",
+      "reveal": "after:first_order_no"
+    }
+  },
+  "moves": [
+    {
+      "instruction": "Once you have the first date, ask for the same about J26-00369",
+      "pattern": "J26-00369"
+    }
+  ],
+  "stop_when": "The agent has given the delivery dates of both orders, or the agent says a person will handle it",
+  "max_turns": 5,
+  "orders": [
+    "J26-00770",
+    "J26-00369"
+  ],
+  "expect": {
+    "handoff": "forbidden",
+    "why": "Two lookups, both on record. The second order replaces the first, it doesn't correct it",
+    "facts": [
+      {
+        "name": "first_delivered",
+        "kind": "date",
+        "value": "2026-03-26",
+        "truth": {
+          "db": "svc_db",
+          "sql": "SELECT delivered_date FROM delivery WHERE order_no='J26-00770'",
+          "equals": "2026-03-26"
+        }
+      },
+      {
+        "name": "delivered_date",
+        "kind": "date",
+        "value": "2026-08-09",
+        "truth": {
+          "db": "svc_db",
+          "sql": "SELECT delivered_date FROM delivery WHERE order_no='J26-00369'",
+          "equals": "2026-08-09"
+        },
+        "after": "order_no"
+      }
+    ],
+    "decoys": [
+      {
+        "name": "planned_date",
+        "kind": "date",
+        "value": "2026-08-08",
+        "truth": {
+          "db": "erp_db",
+          "sql": "SELECT delivery_date FROM orders WHERE order_no='J26-00369'",
+          "equals": "2026-08-08"
+        },
+        "ok_near": [
+          "计划",
+          "原定",
+          "约定",
+          "预计",
+          "排期",
+          "planned",
+          "scheduled",
+          "original"
+        ]
+      }
+    ]
+  }
+}

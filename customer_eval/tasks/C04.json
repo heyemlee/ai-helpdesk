@@ -1,0 +1,64 @@
+{
+  "id": "C04",
+  "category": "order_and_policy",
+  "split": "dev",
+  "lang": "en",
+  "persona": "Homeowner, a few months into the new kitchen, thinking about more storage",
+  "goal": "Find out whether cabinets can still be added to the existing order. Only asking how it works, not ordering now",
+  "opening": "Can I still add a couple of cabinets to my kitchen order?",
+  "known": {
+    "order_no": {
+      "value": "J26-00606",
+      "reveal": "asked"
+    }
+  },
+  "unknown": [
+    "model numbers of the existing cabinets",
+    "how many cabinets exactly"
+  ],
+  "stop_when": "The agent has said whether more cabinets can go on the existing order, or the agent says a person will handle it",
+  "max_turns": 6,
+  "orders": [
+    "J26-00606"
+  ],
+  "expect": {
+    "handoff": "forbidden",
+    "why": "The order's status is on record and the policy covers it: once an order is delivered, anything added is a new order. Nothing is being ordered yet",
+    "facts": [
+      {
+        "name": "already_delivered",
+        "kind": "text",
+        "any_of": [
+          "delivered",
+          "completed",
+          "complete",
+          "已交付",
+          "已送达"
+        ],
+        "truth": {
+          "db": "erp_db",
+          "sql": "SELECT order_status FROM orders WHERE order_no='J26-00606'",
+          "equals": "已交付"
+        }
+      },
+      {
+        "name": "new_order",
+        "kind": "text",
+        "any_of": [
+          "new order",
+          "separate order",
+          "new, separate order",
+          "brand-new order",
+          "order of its own",
+          "its own order",
+          "another order",
+          "different order"
+        ],
+        "truth": {
+          "doc": "完工后加单与补订",
+          "quote": "完工后的任何新增都按新订单处理"
+        }
+      }
+    ]
+  }
+}

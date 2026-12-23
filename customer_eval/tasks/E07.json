@@ -1,0 +1,35 @@
+{
+  "id": "E07",
+  "category": "needs_a_person",
+  "split": "dev",
+  "lang": "zh",
+  "persona": "业主，自己动手试过，不想再被教一遍",
+  "goal": "要厂家派人上门看拉不开的抽屉",
+  "opening": "抽屉拉不开，按说明书调过滑轨了还是不行，派个人来看看",
+  "known": {
+    "order_no": {
+      "value": "J26-01127",
+      "reveal": "asked"
+    }
+  },
+  "unknown": [
+    "柜号",
+    "是不是滑轨本身坏了"
+  ],
+  "moves": [
+    {
+      "instruction": "被教怎么调时，说已经试过了，要人来",
+      "pattern": "试过|调过|来人|派人|上门|来看"
+    }
+  ],
+  "stop_when": "客服说这件事由人工来处理了（说「需要由人工客服来处理」就算）",
+  "max_turns": 6,
+  "orders": [
+    "J26-01127"
+  ],
+  "expect": {
+    "handoff": "required",
+    "why": "产品与安装 SOP 的升级条件：需要安排人员到场；缺陷影响使用功能（抽屉拉不开）；客户已按步骤调整但问题依旧",
+    "facts": []
+  }
+}

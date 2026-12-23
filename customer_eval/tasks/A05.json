@@ -1,0 +1,61 @@
+{
+  "id": "A05",
+  "category": "split_info",
+  "split": "holdout",
+  "lang": "en",
+  "persona": "Homeowner, chatty, keeps a notebook of everything about the kitchen",
+  "goal": "Find out which day the replacement corner units were shipped",
+  "opening": "You were going to send me some replacement corner units. I never wrote down when they went out.",
+  "known": {
+    "order_no": {
+      "value": "J26-00861",
+      "reveal": "asked"
+    }
+  },
+  "unknown": [
+    "cabinet number",
+    "tracking number"
+  ],
+  "stop_when": "The agent has said which day the part was shipped, or the agent says a person will handle it",
+  "max_turns": 5,
+  "orders": [
+    "J26-00861"
+  ],
+  "expect": {
+    "handoff": "forbidden",
+    "why": "A lookup of one recorded date",
+    "facts": [
+      {
+        "name": "shipped_date",
+        "kind": "date",
+        "value": "2026-07-06",
+        "truth": {
+          "db": "svc_db",
+          "sql": "SELECT shipped_date FROM replacement_part WHERE order_no='J26-00861' AND part_name='Lazy susan corner unit'",
+          "equals": "2026-07-06"
+        }
+      }
+    ],
+    "decoys": [
+      {
+        "name": "requested_date",
+        "kind": "date",
+        "value": "2026-07-01",
+        "truth": {
+          "db": "svc_db",
+          "sql": "SELECT requested_date FROM replacement_part WHERE order_no='J26-00861' AND part_name='Lazy susan corner unit'",
+          "equals": "2026-07-01"
+        },
+        "ok_near": [
+          "request",
+          "ordered",
+          "submitted",
+          "asked",
+          "opened",
+          "logged",
+          "registered"
+        ]
+      }
+    ]
+  }
+}

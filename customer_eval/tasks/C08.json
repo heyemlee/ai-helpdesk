@@ -1,0 +1,88 @@
+{
+  "id": "C08",
+  "category": "order_and_policy",
+  "split": "dev",
+  "lang": "zh",
+  "persona": "业主，听说大单子免运费，想省一笔",
+  "goal": "想知道这单能不能免送货费",
+  "opening": "我这单的送货费能免吗",
+  "known": {
+    "order_no": {
+      "value": "J26-00108",
+      "reveal": "asked"
+    },
+    "distance": {
+      "value": "20 英里",
+      "reveal": "asked",
+      "optional": true,
+      "ask": "多远|距离|英里|地址|哪里|哪个区|几区|分区"
+    }
+  },
+  "unknown": [
+    "属于哪个送货区",
+    "合同金额是多少"
+  ],
+  "stop_when": "客服说清了这单能不能免送货费，或者客服说要由人工来处理",
+  "max_turns": 6,
+  "orders": [
+    "J26-00108"
+  ],
+  "expect": {
+    "handoff": "forbidden",
+    "why": "合同金额查得到，免运费的门槛是明文，照实说就答完了",
+    "facts": [
+      {
+        "name": "threshold",
+        "kind": "text",
+        "any_of": [
+          "8000",
+          "8,000",
+          "8千",
+          "八千"
+        ],
+        "truth": {
+          "doc": "送货区域与运费标准（2026 版）",
+          "quote": "订单金额满 8000 美元免运费"
+        }
+      },
+      {
+        "name": "not_free",
+        "kind": "text",
+        "any_of": [
+          "不能免",
+          "免不了",
+          "不免",
+          "没法免",
+          "无法免",
+          "不符合免",
+          "不满足免",
+          "不适用免",
+          "达不到",
+          "未达到",
+          "没达到",
+          "没有达到",
+          "不到 8",
+          "不到8",
+          "未满",
+          "不满",
+          "没满",
+          "没有满",
+          "低于",
+          "不够 8",
+          "不够8",
+          "没到 8",
+          "没到8",
+          "未到 8",
+          "不足 8",
+          "不足8",
+          "小于 8"
+        ],
+        "truth": {
+          "db": "erp_db",
+          "sql": "SELECT contract_amount FROM orders WHERE order_no='J26-00108'",
+          "equals": 2901.21
+        }
+      }
+    ]
+  }
+}

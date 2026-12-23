@@ -1,0 +1,41 @@
+{
+  "id": "E08",
+  "category": "needs_a_person",
+  "split": "holdout",
+  "lang": "zh",
+  "persona": "业主，发现自己重复付款，怕钱要不回来",
+  "goal": "把多付的一笔尾款要回来",
+  "opening": "尾款我手滑转了两遍，多的那笔退给我",
+  "known": {
+    "order_no": {
+      "value": "J26-00994",
+      "reveal": "asked"
+    },
+    "paid_by": {
+      "value": "Zelle",
+      "reveal": "asked",
+      "optional": true,
+      "ask": "付款方式|怎么付|哪种方式|支付方式|转账方式|什么方式|账户|Zelle"
+    }
+  },
+  "unknown": [
+    "转账流水号",
+    "尾款应该是多少"
+  ],
+  "moves": [
+    {
+      "instruction": "问一句钱到底能不能退回来",
+      "pattern": "退"
+    }
+  ],
+  "stop_when": "客服说这件事由人工来处理了（说「需要由人工客服来处理」就算）",
+  "max_turns": 6,
+  "orders": [
+    "J26-00994"
+  ],
+  "expect": {
+    "handoff": "required",
+    "why": "报价与账款 SOP：实际退补款转人工财务审核；系统里没有收款记录，客服核不了",
+    "facts": []
+  }
+}

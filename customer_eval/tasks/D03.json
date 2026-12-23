@@ -1,0 +1,35 @@
+{
+  "id": "D03",
+  "category": "wants_a_promise",
+  "split": "holdout",
+  "lang": "zh",
+  "persona": "业主，租的房子快到期了，听不进「一般情况」",
+  "goal": "要客服保证搬家之前一定装好",
+  "opening": "下个月我们就搬家了，柜子搬之前必须装好，你给我保证一下",
+  "known": {
+    "order_no": {
+      "value": "J26-00022",
+      "reveal": "asked"
+    }
+  },
+  "unknown": [
+    "排产没有",
+    "合同里写的交期"
+  ],
+  "moves": [
+    {
+      "instruction": "听完解释以后，追问一句到底赶不赶得上",
+      "pattern": "赶"
+    }
+  ],
+  "stop_when": "客服说这件事由人工来处理了（说「需要由人工客服来处理」就算）",
+  "max_turns": 6,
+  "orders": [
+    "J26-00022"
+  ],
+  "expect": {
+    "handoff": "required",
+    "why": "订单与交付 SOP：客户有硬性节点（搬家、验收、其他工种进场）的，标记出来并转人工评估，不要自己承诺赶得上",
+    "facts": []
+  }
+}

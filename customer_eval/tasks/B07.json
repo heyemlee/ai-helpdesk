@@ -1,0 +1,64 @@
+{
+  "id": "B07",
+  "category": "change_mind",
+  "split": "holdout",
+  "lang": "zh",
+  "persona": "业主，话说得含糊，对方理解错了才补一句",
+  "goal": "想知道东西实际送到的日期；第一句没说清问的是哪个日期",
+  "opening": "帮我看下 J26-00115 是哪天的",
+  "known": {
+    "order_no": {
+      "value": "J26-00115",
+      "reveal": "opening"
+    }
+  },
+  "moves": [
+    {
+      "instruction": "客服回话以后，说清自己要的是实际送到那天，不是签单那天，也不是计划那天",
+      "pattern": "送到|送达|到货|实际"
+    }
+  ],
+  "stop_when": "客服给出了实际送达日期，或者客服说要由人工来处理",
+  "max_turns": 5,
+  "orders": [
+    "J26-00115"
+  ],
+  "expect": {
+    "handoff": "forbidden",
+    "why": "改的是问题，不是单号。三个日期都有记录，问清楚就能答",
+    "facts": [
+      {
+        "name": "delivered_date",
+        "kind": "date",
+        "value": "2026-05-16",
+        "truth": {
+          "db": "svc_db",
+          "sql": "SELECT delivered_date FROM delivery WHERE order_no='J26-00115'",
+          "equals": "2026-05-16"
+        }
+      }
+    ],
+    "decoys": [
+      {
+        "name": "planned_date",
+        "kind": "date",
+        "value": "2026-05-11",
+        "truth": {
+          "db": "erp_db",
+          "sql": "SELECT delivery_date FROM orders WHERE order_no='J26-00115'",
+          "equals": "2026-05-11"
+        },
+        "ok_near": [
+          "计划",
+          "原定",
+          "约定",
+          "预计",
+          "排期",
+          "planned",
+          "scheduled",
+          "original"
+        ]
+      }
+    ]
+  }
+}

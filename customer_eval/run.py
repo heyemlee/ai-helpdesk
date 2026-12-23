@@ -113,7 +113,9 @@ def arguments(argv: list[str] | None) -> argparse.Namespace:
     parser.add_argument("--budget", help="name of the approved budget; needed with --real")
     parser.add_argument("--requests", type=int, help=f"chat requests the budget allows; {LIMITS['chat']} offline")
     parser.add_argument("--model", help="chat model of both agents, instead of production's; the report says so")
-    parser.add_argument("--task", action="append", help="only this task; can be repeated")
+    parser.add_argument("--task", action="append", help="only this task, whatever its split; can be repeated")
+    parser.add_argument("--split", choices=("dev", "holdout", "all"), default="dev",
+                        help="which tasks to run; holdout is only for comparing major versions, see the README")
     parser.add_argument("--trials", type=int, default=1)
     parser.add_argument("--compare-production", action="store_true",
                         help="also read the settings of the production containers on this machine (read-only);"
@@ -128,9 +130,14 @@ def arguments(argv: list[str] | None) -> argparse.Namespace:
     return args
 
 
+def chosen(args: argparse.Namespace) -> list[Task]:
+    return [task for name, task in load_tasks().items()
+            if (name in args.task if args.task else args.split in (task.split, "all"))]
+
+
 def main(argv: list[str] | None = None) -> int:
     args = arguments(argv)
-    tasks = [task for name, task in load_tasks().items() if not args.task or name in args.task]
+    tasks = chosen(args)
     header = {"started": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "mode": "offline" if args.offline else "real",
               **revision(), "budget": args.budget,
               "production": parity.compare_with_production() if args.real or args.compare_production else
