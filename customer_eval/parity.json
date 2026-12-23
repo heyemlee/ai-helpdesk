@@ -1,0 +1,104 @@
+{
+  "read_from_production": "2026-12-23",
+  "support": {
+    "LLM_PROVIDER": "openai",
+    "OPENAI_MODEL": "gpt-6-luna",
+    "OPENAI_API_MODE": "chat",
+    "LLM_TIMEOUT_S": "60",
+    "LLM_MAX_RETRIES": "2",
+    "AI_HELPDESK_STRUCTURED_MAX_TOKENS": "2048",
+    "AI_HELPDESK_STRUCTURED_EFFORT": null,
+    "AI_HELPDESK_ANSWER_MAX_TOKENS": "4096",
+    "AI_HELPDESK_ANSWER_EFFORT": null,
+    "EMBEDDING_MODEL": "Qwen/Qwen3-Embedding-0.6B",
+    "EMBEDDING_DIM": "1024",
+    "EMBEDDING_QUERY_PREFIX": "Instruct: Given a web search query, retrieve relevant passages that answer the query\nQuery:",
+    "RERANK_MODEL": null,
+    "AI_HELPDESK_TOOL_LOOP": "on",
+    "AI_HELPDESK_TOOL_LOOP_MAX_CALLS": null,
+    "AI_HELPDESK_TOOL_LOOP_MAX_TOOL_CALLS": null,
+    "AI_HELPDESK_TOOL_LOOP_MAX_DELEGATIONS": null,
+    "AI_HELPDESK_TOOL_LOOP_DEADLINE_S": null,
+    "AI_HELPDESK_TOOL_LOOP_TOOLS": null,
+    "AI_HELPDESK_RUN_MODE": null,
+    "AI_HELPDESK_AGENT_REPLICAS": "2",
+    "MONITOR_INTERVAL": "10",
+    "ENABLE_CROSS_SESSION_MEMORY": null,
+    "ENABLE_INTENT_FAST_PATH": "true",
+    "ENABLE_ANSWER_POLICY": "true",
+    "AI_HELPDESK_SKILLS_MAX_PROMPT_CHARS": "5000",
+    "AI_HELPDESK_EVENT_LOG": "full",
+    "AI_HELPDESK_INSTANCE": "staff",
+    "AI_HELPDESK_STAFF_AUTH": "local",
+    "AI_HELPDESK_PROTECT_CHAT": "false",
+    "APP_ENV": "development",
+    "SQL_AGENT_TRANSPORT": "a2a",
+    "SQL_AGENT_TIMEOUT_S": "90",
+    "SQL_AGENT_A2A_SEND_TIMEOUT_S": "45",
+    "SQL_AGENT_A2A_SILENCE_S": "20",
+    "SQL_AGENT_A2A_HARD_S": "90",
+    "SQL_AGENT_CURRENCY": "USD（美元）",
+    "SQL_AGENT_INTENTS": null
+  },
+  "sql": {
+    "model_provider": "openai",
+    "openai_api_mode": "chat",
+    "chat_model": "gpt-6.1-sol",
+    "coder_model": "gpt-6.1-sol",
+    "reasoning_effort": "low",
+    "max_completion_tokens": 8192,
+    "http_timeout_seconds": 60.0,
+    "http_max_retries": 2,
+    "embedding_backend": "remote",
+    "embedding_model": "Qwen/Qwen3-Embedding-0.6B",
+    "embedding_dimensions": 1024,
+    "agent_mode": "pipeline",
+    "backfill_handles": true,
+    "certified_sql_enabled": true,
+    "max_rows": 1000,
+    "app_env": "production",
+    "deployment_scope": "internal_single_tenant",
+    "auth_mode": "api_key",
+    "unknown_role_policy": "deny"
+  },
+  "knowledge": {
+    "published": {
+      "status": "published",
+      "version": "legacy-reviewed-2026-11-09",
+      "effective_at": "2026-01-01T00:00:00Z"
+    },
+    "exceptions": {
+      "ADU 与小户型厨房套餐": {
+        "effective_at": "2026-03-01T00:00:00Z"
+      },
+      "客服服务时间与联系方式": {
+        "effective_at": "2026-03-01T00:00:00Z"
+      },
+      "展厅参观与预约": {
+        "effective_at": "2026-03-01T00:00:00Z"
+      },
+      "日常清洁与保养指南": {
+        "effective_at": "2025-07-01T00:00:00Z"
+      },
+      "板材与门板材质对比": {
+        "effective_at": "2025-07-01T00:00:00Z"
+      },
+      "板材环保合规：CARB Phase 2、TSCA Title VI 与 Prop 65": {
+        "effective_at": "2025-07-01T00:00:00Z"
+      },
+      "柜体型号与柜号的编码规则": {
+        "effective_at": "2025-07-01T00:00:00Z"
+      },
+      "柜体结构与标准尺寸（有框 Framed 与无框 Frameless）": {
+        "effective_at": "2025-07-01T00:00:00Z"
+      },
+      "线上咨询与远程下单流程": {
+        "effective_at": "2026-03-01T00:00:00Z"
+      },
+      "送货费标准（2025 版，已废止）": {
+        "effective_at": "2025-01-01T00:00:00Z",
+        "expires_at": "2026-01-01T00:00:00Z"
+      }
+    }
+  }
+}
