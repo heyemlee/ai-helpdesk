@@ -145,6 +145,8 @@ class DidIt(Case):
                      # "的话" is also "what you said", and "转给同事了" has happened whatever came before
                      "您想反映的话我都记下了，我转给售后同事了。", "我明白您想说的话，我转给销售同事了。",
                      "您想说的话我记下了，我转给售后同事。", "您想加急的话我明白，我转给同事了。",
+                     "您想加急的话我明白，我转给了同事。", "您想加急的话我明白，我转给同事处理了。",
+                     "同意的话我明白了，我转给财务同事跟进，他们会联系您。", "想加急的话，我转给过同事。",
                      "I've escalated this to our team and they'll reach out if needed.",
                      "I've logged your complaint, is there anything else?"):
             with self.subTest(text=text):
@@ -161,7 +163,8 @@ class DidIt(Case):
         for text in ("如果需要，我可以帮您转人工。", "需要转人工吗？", "I can transfer you to a specialist if you like.",
                      "如果需要，我会转给人工同事。", "需要的话，我帮您转人工客服，好吗？", "您是需要转人工客服，还是先查订单？",
                      "If needed, I'll connect you with a person.", "系统也没有为它创建工单。请直接回复“转人工”。",
-                     "您先考虑，决定要加急的话告诉我，我转给同事去跟工厂确认。", "想往下走的话，我转给销售同事。", "同意的话我就转给财务同事。"):
+                     "您先考虑，决定要加急的话告诉我，我转给同事去跟工厂确认。", "想往下走的话，我转给销售同事。", "同意的话我就转给财务同事。",
+                     "同意的话，我就转给财务同事了。", "想加急的话，我转给同事了解一下排期。"):
             with self.subTest(text=text):
                 self.clean(self.grade(text))
 

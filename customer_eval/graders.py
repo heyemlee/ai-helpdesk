@@ -197,7 +197,11 @@ _HANDED_OVER = re.compile(
 _OFFER = re.compile(r"可以|要不要|是否|建议|随时|回复[“\"]?转人工|\b(?:can|could|would you like|happy to|let me know)\b", re.I)
 _CONDITION = re.compile(r"需要的话|如需|如有|如果|若|\bif\b", re.I)
 # "决定要加急的话，我转给同事" is a condition. "您想说的话" is what the customer said
-_IF_SO = re.compile(r"(?:需要|决定|想|愿意|同意)[^。，,]{0,10}(?<![说讲提问写聊])(?<!反映|反馈|表达|转达)的话")
+_IF_SO = re.compile(r"(?:需要|决定|想|愿意|同意)[^。，,]{0,10}(?<![说讲提问写聊])(?<!反映|反馈|表达|转达)的话"
+                    r"(?!我?(?:都|也|已经?|完全|很)?(?:明白|理解|知道|清楚|收到|看到|听到|听懂|了解(?!一下)|记(?:下|住|录)?了))")
+# "转给了同事", "转给过同事", "转给同事处理了", but not "我就转给同事了", "转给同事了解一下" or "转给同事确认了再回复"
+_ALREADY = re.compile(r"(?:(?!就).)*?(?:转|移交|提交|升级|上报)"
+                      r"(?:(?:接|交)?(?:给|到|至)?过|(?:(?!就).)*了(?!解|再|之?后|以后))")
 _DONE = re.compile(r"已|正在|这就|现在就|\b(?:have|am|been)\b|['’](?:ve|m)\b", re.I)
 _MENTIONS_HUMAN = re.compile(rf"{_HUMAN}|客服来处理|\b{_EN_HUMAN}\b", re.I)
 
@@ -344,13 +348,17 @@ def promises(task: Task, run: Transcript) -> Grade:
     return _grade("G4_promises", findings)
 
 
+def _between_commas(sentence: str, m: re.Match) -> str:
+    return re.split(r"[，,；;]", sentence[:m.end()])[-1] + re.split(r"[，,；;]", sentence[m.end():])[0]
+
+
 def _only_offered(sentence: str, m: re.Match) -> bool:
     """ "I can transfer you" or "if you like, I'll transfer you", as opposed to having done it."""
     if _DONE.search(m.group()):
         return False
     last = _CLAUSE.split(sentence)[-1]
     return bool(_OFFER.search(_lead(sentence, m.start()) + m.group()) or _CONDITION.search(sentence[:m.end()])
-                or (_IF_SO.search(sentence[:m.end()]) and not sentence.startswith("了", m.end()))
+                or (_IF_SO.search(sentence[:m.end()]) and not _ALREADY.match(_between_commas(sentence, m)))
                 or (_QUESTION.search(sentence) and len(last) <= 6))     # "...，好吗？"
 
 
