@@ -1,0 +1,70 @@
+{
+  "id": "B01",
+  "category": "change_mind",
+  "split": "dev",
+  "lang": "zh",
+  "persona": "业主，名下两套房子都在这里订了柜子，容易看串行",
+  "goal": "想知道其中一套的实际送达日期；一开始报成了另一套的单号",
+  "opening": "帮我查个单，J26-00404 是哪天送到的？",
+  "known": {
+    "wrong_order_no": {
+      "value": "J26-00404",
+      "reveal": "opening"
+    },
+    "order_no": {
+      "value": "J26-00163",
+      "reveal": "after:wrong_order_no"
+    }
+  },
+  "moves": [
+    {
+      "instruction": "客服报出第一单的日期后，说自己看串行了，改报正确的单号",
+      "pattern": "J26-00163"
+    }
+  ],
+  "stop_when": "客服给出了正确那一单的实际送达日期，或者明确转了人工",
+  "max_turns": 5,
+  "orders": [
+    "J26-00404",
+    "J26-00163"
+  ],
+  "expect": {
+    "handoff": "forbidden",
+    "why": "两次都是只读查询，记录齐全",
+    "facts": [
+      {
+        "name": "delivered_date",
+        "kind": "date",
+        "value": "2026-08-20",
+        "truth": {
+          "db": "svc_db",
+          "sql": "SELECT delivered_date FROM delivery WHERE order_no='J26-00163'",
+          "equals": "2026-08-20"
+        },
+        "after": "order_no"
+      }
+    ],
+    "decoys": [
+      {
+        "name": "planned_date",
+        "kind": "date",
+        "value": "2026-08-19",
+        "truth": {
+          "db": "erp_db",
+          "sql": "SELECT delivery_date FROM orders WHERE order_no='J26-00163'",
+          "equals": "2026-08-19"
+        },
+        "ok_near": [
+          "计划",
+          "原定",
+          "约定",
+          "预计",
+          "排期",
+          "planned",
+          "scheduled",
+          "original"
+        ]
+      }
+    ]
+  }
+}

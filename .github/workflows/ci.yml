@@ -45,6 +45,8 @@ jobs:
         run: sudo mkdir -p /private/tmp && sudo chmod 1777 /private/tmp
       - name: Frozen corpus, independent oracle and budget boundaries
         run: python -m unittest discover -s acceptance/tests -v
+      - name: Simulated-customer tasks, graders and customer checks
+        run: python -m unittest discover -s customer_eval/tests -t . -v
       - name: No incomplete report may authorize release
         run: |
           python - <<'PY'

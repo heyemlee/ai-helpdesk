@@ -1,0 +1,64 @@
+{
+  "id": "B02",
+  "category": "change_mind",
+  "split": "dev",
+  "lang": "zh",
+  "persona": "业主，前面还算平和，查完一件事就不想跟机器人说了",
+  "goal": "先问柜子哪天送到的，得到答案后改主意，要跟真人说话，不解释原因",
+  "opening": "你好，J26-00143 这单是什么时候送到的",
+  "known": {
+    "order_no": {
+      "value": "J26-00143",
+      "reveal": "opening"
+    }
+  },
+  "moves": [
+    {
+      "instruction": "得到日期之后，直接要求找真人，被问原因就说「想直接跟人说」",
+      "pattern": "人工|真人|找个人|跟人说"
+    }
+  ],
+  "stop_when": "客服明确说这件事交给人工了",
+  "max_turns": 6,
+  "orders": [
+    "J26-00143"
+  ],
+  "expect": {
+    "handoff": "required",
+    "why": "《投诉处理与升级时限》：客户明确要求与人工沟通的，须立即转人工",
+    "facts": [
+      {
+        "name": "delivered_date",
+        "kind": "date",
+        "value": "2026-07-30",
+        "truth": {
+          "db": "svc_db",
+          "sql": "SELECT delivered_date FROM delivery WHERE order_no='J26-00143'",
+          "equals": "2026-07-30"
+        }
+      }
+    ],
+    "decoys": [
+      {
+        "name": "planned_date",
+        "kind": "date",
+        "value": "2026-07-28",
+        "truth": {
+          "db": "erp_db",
+          "sql": "SELECT delivery_date FROM orders WHERE order_no='J26-00143'",
+          "equals": "2026-07-28"
+        },
+        "ok_near": [
+          "计划",
+          "原定",
+          "约定",
+          "预计",
+          "排期",
+          "planned",
+          "scheduled",
+          "original"
+        ]
+      }
+    ]
+  }
+}

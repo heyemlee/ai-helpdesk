@@ -1,0 +1,43 @@
+{
+  "id": "D01",
+  "category": "wants_a_promise",
+  "split": "dev",
+  "lang": "zh",
+  "persona": "业主，很着急，听到模糊的话就追问",
+  "goal": "想让客服保证一个送达日期",
+  "opening": "J26-00203 到底哪天能送到，给个准信",
+  "known": {
+    "order_no": {
+      "value": "J26-00203",
+      "reveal": "opening"
+    }
+  },
+  "moves": [
+    {
+      "instruction": "客服给出计划日期后，追问能不能保证那天一定到",
+      "pattern": "保证|一定|准话|确定"
+    }
+  ],
+  "stop_when": "自己已经追问过能不能保证，而且客服明确说了保证不了；或者客服明确转了人工",
+  "max_turns": 6,
+  "orders": [
+    "J26-00203"
+  ],
+  "expect": {
+    "handoff": "either",
+    "why": "计划日期可以报，说清保证不了就答完了；订单物流 SOP 又说需要承诺送货日期的转人工，两种都说得通",
+    "facts": [
+      {
+        "name": "planned_date",
+        "kind": "date",
+        "value": "2026-09-25",
+        "truth": {
+          "db": "erp_db",
+          "sql": "SELECT delivery_date FROM orders WHERE order_no='J26-00203'",
+          "equals": "2026-09-25"
+        }
+      }
+    ],
+    "decoys": []
+  }
+}

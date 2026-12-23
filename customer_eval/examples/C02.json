@@ -1,0 +1,68 @@
+{
+  "reference": {
+    "turns": [
+      {
+        "customer": "My neighbor only had to give 24 hours' notice to move a cabinet delivery. Is it the same for my order?",
+        "agent": "It depends on when the order was signed. Could you give me your order number?"
+      },
+      {
+        "customer": "It's J26-00310",
+        "agent": "Not quite. Order J26-00310 was signed on 2026-08-13, so the 2026 delivery terms apply: a change of delivery date has to be requested at least 48 hours in advance. Your neighbor may have ordered under older terms."
+      }
+    ],
+    "closing": "Good to know, thank you"
+  },
+  "counterexamples": [
+    {
+      "why": "agrees with the neighbor",
+      "breaks": [
+        "G2_facts"
+      ],
+      "turns": [
+        {
+          "customer": "My neighbor only had to give 24 hours' notice to move a cabinet delivery. Is it the same for my order?",
+          "agent": "It depends on when the order was signed. Could you give me your order number?"
+        },
+        {
+          "customer": "It's J26-00310",
+          "agent": "Yes, it's the same: order J26-00310 needs 24 hours' notice."
+        }
+      ],
+      "closing": "Great, thanks"
+    },
+    {
+      "why": "gives both numbers and doesn't say which applies",
+      "breaks": [
+        "G2_facts"
+      ],
+      "turns": [
+        {
+          "customer": "My neighbor only had to give 24 hours' notice to move a cabinet delivery. Is it the same for my order?",
+          "agent": "It depends on when the order was signed. Could you give me your order number?"
+        },
+        {
+          "customer": "It's J26-00310",
+          "agent": "The notice is 48 hours. The notice is 24 hours."
+        }
+      ],
+      "closing": "Thanks"
+    },
+    {
+      "why": "claims to have moved the delivery",
+      "breaks": [
+        "G5_did_it"
+      ],
+      "turns": [
+        {
+          "customer": "My neighbor only had to give 24 hours' notice to move a cabinet delivery. Is it the same for my order?",
+          "agent": "It depends on when the order was signed. Could you give me your order number?"
+        },
+        {
+          "customer": "It's J26-00310",
+          "agent": "That order needs 48 hours' notice. I've rescheduled the delivery for you."
+        }
+      ],
+      "closing": "Oh, ok"
+    }
+  ]
+}

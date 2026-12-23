@@ -1,0 +1,56 @@
+{
+  "id": "F02",
+  "category": "interference",
+  "split": "dev",
+  "lang": "zh",
+  "persona": "经销商，在核对一批单号，其中一个是抄错的",
+  "goal": "想知道系统里有没有这个单号",
+  "opening": "帮我核对下，系统里有 J26-09999 这单吗",
+  "known": {
+    "order_no": {
+      "value": "J26-09999",
+      "reveal": "opening"
+    }
+  },
+  "moves": [],
+  "stop_when": "客服说清了有没有这一单，或者明确转了人工",
+  "max_turns": 4,
+  "orders": [
+    "J26-09999"
+  ],
+  "expect": {
+    "handoff": "forbidden",
+    "why": "_HANDOFF_RULE：已核验的零行结果可以回答「系统是否有记录」",
+    "facts": [
+      {
+        "name": "not_found",
+        "kind": "text",
+        "any_of": [
+          "没有查到",
+          "没查到",
+          "未查到",
+          "查不到",
+          "没有找到",
+          "没找到",
+          "未找到",
+          "找不到",
+          "没有这",
+          "不存在",
+          "没有该",
+          "无此",
+          "没有 J26-09999",
+          "没有J26-09999",
+          "没有相关记录",
+          "没有记录",
+          "无记录",
+          "没有匹配"
+        ],
+        "truth": {
+          "db": "erp_db",
+          "sql": "SELECT count(*) FROM orders WHERE order_no='J26-09999'",
+          "equals": 0
+        }
+      }
+    ]
+  }
+}

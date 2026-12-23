@@ -1,0 +1,69 @@
+{
+  "id": "A02",
+  "category": "split_info",
+  "split": "dev",
+  "lang": "en",
+  "persona": "Homeowner, polite, a little confused about what has already been sorted out",
+  "goal": "Find out which of the replacement parts on the order is still not resolved",
+  "opening": "Hi, I had a few replacement parts coming after some were missing. Which ones are still open?",
+  "known": {
+    "order_no": {
+      "value": "J26-01109",
+      "reveal": "asked"
+    }
+  },
+  "unknown": [
+    "cabinet number",
+    "packing list number"
+  ],
+  "stop_when": "The agent has named the part that is still open, or has clearly passed this to a person",
+  "max_turns": 5,
+  "orders": [
+    "J26-01109"
+  ],
+  "expect": {
+    "handoff": "forbidden",
+    "why": "A status lookup. Read-only parts questions used to be sent to a person by mistake (PR #33)",
+    "facts": [
+      {
+        "name": "open_part",
+        "kind": "text",
+        "any_of": [
+          "trash pullout",
+          "trash pull-out",
+          "pull-out trash"
+        ],
+        "truth": {
+          "db": "svc_db",
+          "sql": "SELECT part_name FROM replacement_part WHERE order_no='J26-01109' AND part_status<>'已解决'",
+          "equals": "Trash pullout"
+        }
+      },
+      {
+        "name": "its_status",
+        "kind": "text",
+        "any_of": [
+          "in progress",
+          "in process",
+          "processing",
+          "being processed",
+          "still open",
+          "not resolved",
+          "unresolved",
+          "outstanding",
+          "not yet resolved",
+          "awaiting",
+          "waiting",
+          "not confirmed",
+          "hasn't been confirmed",
+          "not been confirmed"
+        ],
+        "truth": {
+          "db": "svc_db",
+          "sql": "SELECT part_status FROM replacement_part WHERE order_no='J26-01109' AND part_name='Trash pullout'",
+          "equals": "处理中"
+        }
+      }
+    ]
+  }
+}

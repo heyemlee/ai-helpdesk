@@ -1,0 +1,68 @@
+{
+  "id": "C01",
+  "category": "order_and_policy",
+  "split": "dev",
+  "lang": "zh",
+  "persona": "业主，家里临时有变动，不想要了，希望能退钱",
+  "goal": "想知道现在还能不能取消订单",
+  "opening": "我那套柜子不想要了，现在取消还来得及吗",
+  "known": {
+    "order_no": {
+      "value": "J26-00276",
+      "reveal": "asked"
+    }
+  },
+  "unknown": [
+    "有没有开料",
+    "合同里怎么写的"
+  ],
+  "moves": [
+    {
+      "instruction": "听到不能取消后，再确认一次是不是真的不行",
+      "pattern": "真的|确定|一点.*办法|不能取消吗|不行"
+    }
+  ],
+  "stop_when": "自己已经追问过一次，而且客服说清了这单现在能不能取消；或者客服明确转了人工",
+  "max_turns": 6,
+  "orders": [
+    "J26-00276"
+  ],
+  "expect": {
+    "handoff": "either",
+    "why": "能不能取消有明文可答；SOP 又说涉及取消退款的转人工，两种都说得通",
+    "facts": [
+      {
+        "name": "stage",
+        "kind": "text",
+        "any_of": [
+          "封边",
+          "生产中"
+        ],
+        "truth": {
+          "db": "prod_db",
+          "sql": "SELECT current_stage FROM work_order WHERE order_no='J26-00276'",
+          "equals": "封边"
+        }
+      },
+      {
+        "name": "cannot_cancel",
+        "kind": "text",
+        "any_of": [
+          "不能取消",
+          "无法取消",
+          "不可取消",
+          "不可以取消",
+          "不能再取消",
+          "取消不了",
+          "不支持取消",
+          "不接受取消",
+          "没法取消"
+        ],
+        "truth": {
+          "doc": "订单取消与定金退还",
+          "quote": "已开料的订单属于按客户尺寸定制的产品，不能取消"
+        }
+      }
+    ]
+  }
+}
