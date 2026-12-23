@@ -13,6 +13,7 @@ from test_turn_projection import _chat, _desk, _Intent, _stream
 
 from app.agents.agent_orchestrator import _CUSTOMER_TEXT, _SCAFFOLD, AgentType, _customer_text
 from app.core.intent_recognizer import IntentCategory
+from app.core.text_lang import detect_language
 from app.events.replay import rebuild_request
 from app.memory.conversation_memory import MemoryManager
 
@@ -101,6 +102,21 @@ async def test_a_replayed_turn_uses_the_language_it_was_answered_in(monkeypatch)
     assert not any(ZH_ASK in m["content"] for m in loaded["body"]["recent"])
     rebuilt = rebuild_request(recorded)
     assert rebuilt.request.response_language == "zh" and rebuilt.verified is True
+
+
+@pytest.mark.parametrize("messages", [(ZH_ASK, ORDER_NO), ("curbside delivery 包含卸货吗",)])
+async def test_a_turn_recorded_before_the_language_was_still_proves_itself(monkeypatch, messages):
+    """
+    旧事件没有 response_language，当时的脚手架是拿原话按 detect_language 判的。这两种话新旧规则
+    判得不一样：拿新规则重建，哈希就对不上，本来能复现的轮次会被报成"不是复现"。
+    """
+    with monkeypatch.context() as before:
+        before.setattr("app.agents.agent_orchestrator._response_language", lambda req: detect_language(req.message))
+        _, recorded, sent = await _conversation(before, *messages)
+    assert _SCAFFOLD["en"]["context_ack"] in [m["content"] for m in sent]
+    old = [{**e, "data": {k: v for k, v in e["data"].items() if k != "response_language"}} for e in recorded]
+    rebuilt = rebuild_request(old)
+    assert rebuilt.verified is True and rebuilt.notes == []
 
 
 def test_a_request_built_without_the_preparation_step_follows_the_same_rule():
