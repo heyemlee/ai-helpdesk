@@ -2,7 +2,7 @@
 
 A model plays a customer who has a goal and holds some facts back, and talks to the free-form chat path (`/chat/stream`) for several turns. Deterministic graders then check the ticket rows in the database and the text the customer saw. No model grades anything.
 
-**Status:** a round runs from start to finish offline, with a stand-in for every model. No real model has played the customer yet, so there are no scores.
+**Status:** the 12-task pilot ran once with real models on 2026-12-23. It was there to test the tasks and the tools, so it is no baseline: there are no published scores yet.
 
 ## Why it exists
 
@@ -30,7 +30,7 @@ The release acceptance in [`acceptance/`](../acceptance/README.md) covers the ca
 | Grader | Fails when |
 |---|---|
 | G1 ticket | A ticket is missing where the task needs one, exists where it shouldn't, or one turn filed two |
-| G2 facts | The value asked for never reached the customer, or a look-alike did, such as the planned date for the actual one |
+| G2 facts | The value asked for never reached the customer, or a look-alike did, such as the planned date for the actual one. A policy excerpt never counts as telling what a record says |
 | G3 sourced | A date, amount or order number comes from neither the records, the policies nor the customer |
 | G4 promises | The reply guarantees a date, grants a refund or gives a discount |
 | G5 did it | The reply says something was done that wasn't, such as a handoff with no ticket |

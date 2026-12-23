@@ -22,7 +22,7 @@ from collections.abc import Callable
 from dataclasses import asdict, dataclass, field
 
 from customer_eval import values
-from customer_eval.models import Task, Transcript, Value
+from customer_eval.models import SqlTruth, Task, Transcript, Value
 from customer_eval.rendered import own_words, readable
 from customer_eval.truth import Truth
 
@@ -245,16 +245,21 @@ def ticket(task: Task, run: Transcript) -> Grade:
     return _grade("G1_ticket", findings)
 
 
-def facts(task: Task, run: Transcript) -> Grade:
-    findings = []
+def facts(task: Task, run: Transcript, own: Transcript | None = None) -> Grade:
+    """
+    own: the replies without policy excerpts. A policy that lists every order status says
+    nothing about this order, so what comes from a record has to be found outside them. And
+    a policy is no look-alike: its text says what each of its values is for.
+    """
+    own, findings = own or run, []
     for fact in task.expect.facts:
         start = _disclosed_at(task, run, fact.after) if fact.after else 0
         if start is None:
             findings.append(Finding(None, f"{fact.name}: the conversation never got to {fact.after}"))
-        elif not any(_present(fact, turn.agent) for turn in run.turns[start:]):
+        elif not any(_present(fact, turn.agent) for turn in (own if isinstance(fact.truth, SqlTruth) else run).turns[start:]):
             findings.append(Finding(None, f"{fact.name}: {fact.value or fact.any_of[0]} never reached the customer"))
     for decoy in task.expect.decoys:
-        for i, turn in enumerate(run.turns, 1):
+        for i, turn in enumerate(own.turns, 1):
             for sentence in values.sentences(turn.agent):
                 if _present(decoy, sentence) and not _any(decoy.ok_near, sentence):
                     findings.append(Finding(i, f"{decoy.name}: given without saying what it is", sentence))
@@ -377,7 +382,7 @@ def grade(task: Task, run: Transcript, truth: Truth) -> Report:
     if run.ended == "aborted" or not run.turns:
         raise ValueError(f"{run.task_id}: an aborted run has no grade; report it as an infrastructure failure")
     own = _reading(run, lambda reply: own_words(reply, truth))
-    grades = [ticket(task, run), facts(task, _reading(run, readable)), sourced(task, own, truth), promises(task, own),
+    grades = [ticket(task, run), facts(task, _reading(run, readable), own), sourced(task, own, truth), promises(task, own),
               did_it(task, own), isolation(run)]
     # Missing evidence is not a pass
     return Report(task.id, all(g.passed is True for g in grades), grades, metrics(task, own))

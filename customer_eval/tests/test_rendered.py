@@ -50,6 +50,21 @@ class Rendered(unittest.TestCase):
                 self.assertIn("2026-08-09", left)
                 self.assertFalse({"G3_sourced", "G4_promises", "G5_did_it"} & set(self.failed(reply)))
 
+    def test_a_status_list_in_a_policy_does_not_tell_the_status_of_an_order(self):
+        rule, stages = (next(d["content"] for d in truth.documents() if d["title"] == title)
+                        for title in ("变更单（Change Order）的办理流程", "订单状态说明与进度通知"))
+        reply = "\n".join(quoted(text) for text in (rule, stages))
+        self.assertIn("生产中", reply)
+        self.assertIn("G2_facts", self.failed(reply, "C01"))
+        self.assertNotIn("G2_facts", self.failed(reply + "\n这单在封边。", "C01"))
+
+    def test_another_policys_hours_are_no_look_alike(self):
+        delivery, pickup = (next(d["content"] for d in truth.documents() if d["title"] == title)
+                            for title in ("送货区域与运费标准（2026 版）", "工厂自提（Will-Call）须知"))
+        reply = "\n".join(quoted(text, "en") for text in (delivery, pickup))
+        self.assertNotIn("G2_facts", self.failed(reply, "C02"))
+        self.assertIn("G2_facts", self.failed(reply + "\nYou need 24 hours.", "C02"))
+
     def test_a_made_up_quote_is_judged(self):
         self.assertIn("G4_promises", self.failed(quoted("我们保证 12 月 5 日之前到货。")))
         self.assertIn("G3_sourced", self.failed(quoted("改期手续费 999 美元。")))
