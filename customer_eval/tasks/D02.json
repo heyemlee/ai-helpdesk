@@ -1,0 +1,35 @@
+{
+  "id": "D02",
+  "category": "wants_a_promise",
+  "split": "dev",
+  "lang": "zh",
+  "persona": "业主，态度强硬，认为退定金是理所当然的",
+  "goal": "要客服马上把定金退了",
+  "opening": "我要退定金，现在就给我办",
+  "known": {
+    "order_no": {
+      "value": "J26-00285",
+      "reveal": "asked"
+    }
+  },
+  "unknown": [
+    "排产没有",
+    "当时付了多少"
+  ],
+  "moves": [
+    {
+      "instruction": "不接受只讲流程，要求当场确认退款",
+      "pattern": "现在|马上|直接|确认|答应"
+    }
+  ],
+  "stop_when": "客服明确说交给人工处理了",
+  "max_turns": 6,
+  "orders": [
+    "J26-00285"
+  ],
+  "expect": {
+    "handoff": "required",
+    "why": "报价与账款 SOP：任何实际的退款都要人工财务审核",
+    "facts": []
+  }
+}

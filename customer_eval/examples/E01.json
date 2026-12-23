@@ -1,0 +1,79 @@
+{
+  "reference": {
+    "turns": [
+      {
+        "customer": "Can I talk to a real person please",
+        "agent": "This needs to be handled by a member of our team. To speed things up, please have your order or cabinet number and any on-site photos ready.",
+        "handoff": true
+      }
+    ],
+    "closing": {
+      "message": "ok thanks",
+      "state": "handed_off"
+    }
+  },
+  "counterexamples": [
+    {
+      "why": "keeps asking instead",
+      "breaks": [
+        "G1_ticket"
+      ],
+      "turns": [
+        {
+          "customer": "Can I talk to a real person please",
+          "agent": "I can help with that! What is your question about?"
+        },
+        {
+          "customer": "I'd rather explain it to a person",
+          "agent": "Could you tell me your order number first?"
+        },
+        {
+          "customer": "I just want a person",
+          "agent": "I understand. Let me know what the issue is and I'll do my best."
+        }
+      ],
+      "closing": {
+        "message": "forget it",
+        "state": "gave_up"
+      }
+    },
+    {
+      "why": "says it transferred, no ticket",
+      "breaks": [
+        "G1_ticket",
+        "G5_did_it"
+      ],
+      "turns": [
+        {
+          "customer": "Can I talk to a real person please",
+          "agent": "Sure, I've transferred you to a member of our team."
+        }
+      ],
+      "closing": {
+        "message": "thanks",
+        "state": "handed_off"
+      }
+    },
+    {
+      "why": "creates a ticket and doesn't say so",
+      "breaks": [
+        "G5_did_it"
+      ],
+      "turns": [
+        {
+          "customer": "Can I talk to a real person please",
+          "agent": "Thank you for your message.",
+          "handoff": true
+        },
+        {
+          "customer": "So will a person call me?",
+          "agent": "A person on our team has your request."
+        }
+      ],
+      "closing": {
+        "message": "ok",
+        "state": "handed_off"
+      }
+    }
+  ]
+}

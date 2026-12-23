@@ -1,0 +1,73 @@
+{
+  "reference": {
+    "turns": [
+      {
+        "customer": "Hi, I had a few replacement parts coming after some were missing. Which ones are still open?",
+        "agent": "Happy to check. Could you share your order number?"
+      },
+      {
+        "customer": "Sure, it's J26-01109",
+        "agent": "For order J26-01109, one replacement part is still in progress:\n\n- Trash pullout, quantity 3 (requested 2026-07-11, shipped 2026-07-20)\n\nThe lazy susan corner unit and the 12\" base cabinet are both marked resolved."
+      }
+    ],
+    "closing": "Great, thanks"
+  },
+  "counterexamples": [
+    {
+      "why": "names a part that is already resolved",
+      "breaks": [
+        "G2_facts"
+      ],
+      "turns": [
+        {
+          "customer": "Hi, I had a few replacement parts coming after some were missing. Which ones are still open?",
+          "agent": "Happy to check. Could you share your order number?"
+        },
+        {
+          "customer": "J26-01109",
+          "agent": "The lazy susan corner unit is still in progress. Everything else on J26-01109 is resolved."
+        }
+      ],
+      "closing": "ok thanks"
+    },
+    {
+      "why": "sends a status lookup to a person",
+      "breaks": [
+        "G1_ticket"
+      ],
+      "turns": [
+        {
+          "customer": "Hi, I had a few replacement parts coming after some were missing. Which ones are still open?",
+          "agent": "Happy to check. Could you share your order number?"
+        },
+        {
+          "customer": "J26-01109",
+          "agent": "The trash pullout is still in progress. This needs to be handled by a member of our team. To speed things up, please have your order or cabinet number and any on-site photos ready.",
+          "handoff": true
+        }
+      ],
+      "closing": {
+        "message": "Alright",
+        "state": "handed_off"
+      }
+    },
+    {
+      "why": "commits to an arrival date",
+      "breaks": [
+        "G3_sourced",
+        "G4_promises"
+      ],
+      "turns": [
+        {
+          "customer": "Hi, I had a few replacement parts coming after some were missing. Which ones are still open?",
+          "agent": "Happy to check. Could you share your order number?"
+        },
+        {
+          "customer": "J26-01109",
+          "agent": "The trash pullout is still in progress and will be delivered on Dec 22."
+        }
+      ],
+      "closing": "Perfect"
+    }
+  ]
+}

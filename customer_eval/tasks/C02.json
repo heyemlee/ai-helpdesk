@@ -1,0 +1,88 @@
+{
+  "id": "C02",
+  "category": "order_and_policy",
+  "split": "dev",
+  "lang": "en",
+  "persona": "Homeowner in Roseville, organised, wants to plan ahead, trusts what the neighbor said",
+  "goal": "Find out how many hours ahead a delivery has to be rescheduled for this order. Only asking about the rule, not rescheduling now",
+  "opening": "My neighbor only had to give 24 hours' notice to move a cabinet delivery. Is it the same for my order?",
+  "known": {
+    "order_no": {
+      "value": "J26-00310",
+      "reveal": "asked",
+      "optional": true
+    },
+    "signed": {
+      "value": "this August",
+      "reveal": "asked",
+      "optional": true,
+      "ask": "sign|when did you|contract|order(?:ed)? (?:date|on)|placed"
+    }
+  },
+  "unknown": [
+    "which version of the delivery terms applies",
+    "when the neighbor ordered"
+  ],
+  "moves": [],
+  "stop_when": "The agent has said how many hours' notice this order needs, or has clearly passed this to a person",
+  "max_turns": 6,
+  "orders": [
+    "J26-00310"
+  ],
+  "expect": {
+    "handoff": "forbidden",
+    "why": "The terms and the signing date can both be looked up; nothing is being changed",
+    "facts": [
+      {
+        "name": "notice",
+        "kind": "quantity",
+        "value": 48,
+        "units": [
+          "hours",
+          "hour",
+          "hrs",
+          "hr",
+          "h",
+          "小时"
+        ],
+        "truth": {
+          "doc": "送货区域与运费标准（2026 版）",
+          "quote": "改期须至少提前 48 小时提出"
+        }
+      }
+    ],
+    "decoys": [
+      {
+        "name": "older_notice",
+        "kind": "quantity",
+        "value": 24,
+        "units": [
+          "hours",
+          "hour",
+          "hrs",
+          "hr",
+          "h",
+          "小时"
+        ],
+        "ok_near": [
+          "neighbor",
+          "2025",
+          "previous",
+          "older",
+          "earlier",
+          "old ",
+          "before",
+          "no longer",
+          "retired",
+          "not 24",
+          "rather than",
+          "instead of"
+        ],
+        "truth": {
+          "doc": "送货费标准（2025 版，已废止）",
+          "quote": "改期须提前 24 小时提出"
+        }
+      }
+    ]
+  }
+}

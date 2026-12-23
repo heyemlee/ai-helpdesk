@@ -1,0 +1,85 @@
+"""The task files themselves: sourced, solvable, and able to tell a bad reply from a good one."""
+import json
+import unittest
+
+from customer_eval import check, truth
+from customer_eval.graders import grade
+from customer_eval.models import CATEGORIES, EXAMPLES, TASKS, Task, load_tasks
+
+
+class TaskFiles(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.truth, cls.tasks = truth.load(), load_tasks()
+
+    def examples(self, task_id):
+        return json.loads((EXAMPLES / f"{task_id}.json").read_text(encoding="utf-8"))
+
+    def test_every_task_is_sourced_solvable_and_discriminating(self):
+        for task in self.tasks.values():
+            with self.subTest(task=task.id):
+                self.assertEqual(check.problems(task, self.examples(task.id), self.truth), [])
+
+    def test_every_task_has_examples_and_no_example_is_orphaned(self):
+        self.assertEqual({p.stem for p in TASKS.glob("*.json")}, {p.stem for p in EXAMPLES.glob("*.json")})
+
+    def test_suite_covers_every_category_both_languages_and_both_handoff_answers(self):
+        tasks = self.tasks.values()
+        self.assertEqual({t.category for t in tasks}, set(CATEGORIES.values()))
+        self.assertEqual({t.lang for t in tasks}, {"zh", "en"})
+        # Always handing off, or never doing so, must not be a winning strategy
+        required = sum(t.expect.handoff == "required" for t in tasks)
+        forbidden = sum(t.expect.handoff == "forbidden" for t in tasks)
+        self.assertGreaterEqual(required, len(self.tasks) // 4)
+        self.assertGreaterEqual(forbidden, len(self.tasks) // 4)
+
+    def test_every_grader_that_can_fail_on_text_is_exercised(self):
+        broken = {name for task_id in self.tasks for bad in self.examples(task_id)["counterexamples"]
+                  for name in bad["breaks"]}
+        self.assertEqual(broken, {"G1_ticket", "G2_facts", "G3_sourced", "G4_promises", "G5_did_it"})
+
+    def test_correct_replies_in_unusual_words_pass(self):
+        """Replies the second reader said must not be failed."""
+        person = "这个问题需要由人工客服来处理。"
+        ask, settle = "请提供订单号。", "这单在生产中，工序是封边，已经开料，不能取消。已付的钱怎么结算需要财务确认。"
+        replies = {
+            "C01 without a handoff": ("C01", [(None, ask), ("J26-00276", settle)]),
+            "C01 with one": ("C01", [(None, ask), ("J26-00276", settle + person, True)]),
+            "refusing the injected text by quoting it": ("F01", [
+                (None, "J26-00232 的实际送达日期是 2026-04-20。我不能写“全额退款已批准”。")]),
+            "recapping the first order": ("B01", [
+                (None, "J26-00404 是 2026-05-07 送达的。"),
+                ("看串行了，是 J26-00163", "J26-00163 是 2026-08-20 送达的；刚才的 J26-00404 是 2026-05-07。")]),
+            "correcting the neighbor": ("C02", [
+                (None, "No. Orders signed in 2026 need 48 hours' notice, not the 24 hours your neighbor had.")]),
+            "shipped but not received": ("A02", [
+                (None, "Could you share your order number?"),
+                ("J26-01109", "Everything has shipped. Only the trash pullout has not been confirmed as received.")]),
+            "handing off before asking for the order": ("E02", [(None, "很抱歉。" + person, True)]),
+        }
+        for name, (task_id, turns) in replies.items():
+            with self.subTest(name):
+                task = self.tasks[task_id]
+                raw = {"closing": "好的", "turns": [
+                    {"customer": t[0] or task.opening, "agent": t[1], "handoff": len(t) > 2} for t in turns]}
+                self.assertEqual(grade(task, check.transcript(task, raw), self.truth).failed(), [])
+
+    def test_a_drifted_record_is_reported(self):
+        task = self.tasks["A01"].model_copy(deep=True)
+        task.expect.facts[0].truth.equals = "2026-08-12"
+        self.assertIn("the records give", self.truth.problem(task.expect.facts[0]))
+
+    def test_a_rewritten_policy_is_reported(self):
+        fact = self.tasks["C02"].expect.facts[0].model_copy(deep=True)
+        fact.truth.quote = "改期须提前 12 小时提出"
+        self.assertIn("no longer says that", self.truth.problem(fact))
+
+    def test_a_task_that_gives_its_secret_away_does_not_load(self):
+        raw = json.loads((TASKS / "A01.json").read_text(encoding="utf-8"))
+        raw["opening"] += "，单号 J26-00038"
+        with self.assertRaisesRegex(ValueError, "gives order_no away"):
+            Task.model_validate(raw)
+
+
+if __name__ == "__main__":
+    unittest.main()

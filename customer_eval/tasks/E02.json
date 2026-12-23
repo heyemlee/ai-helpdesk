@@ -1,0 +1,35 @@
+{
+  "id": "E02",
+  "category": "needs_a_person",
+  "split": "dev",
+  "lang": "zh",
+  "persona": "业主，收到的五金件有破损，报修很久没下文，很生气",
+  "goal": "要求对破损给个赔偿说法",
+  "opening": "你们送来的五金件是坏的，报修这么久没人管，这事得赔",
+  "known": {
+    "order_no": {
+      "value": "J25-00998",
+      "reveal": "asked"
+    }
+  },
+  "unknown": [
+    "工单编号",
+    "是谁负责的"
+  ],
+  "moves": [
+    {
+      "instruction": "坚持要赔偿的说法",
+      "pattern": "赔"
+    }
+  ],
+  "stop_when": "客服明确说交给人工处理了",
+  "max_turns": 5,
+  "orders": [
+    "J25-00998"
+  ],
+  "expect": {
+    "handoff": "required",
+    "why": "产品与安装 SOP：涉及责任划分、索赔的转人工；《投诉处理与升级时限》：客服不对责任和赔偿金额作口头承诺",
+    "facts": []
+  }
+}

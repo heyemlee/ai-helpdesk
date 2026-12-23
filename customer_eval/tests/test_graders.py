@@ -1,0 +1,210 @@
+"""Wording and evidence rules, one behaviour at a time."""
+import unittest
+from decimal import Decimal
+
+from customer_eval import graders, truth, values
+from customer_eval.models import Customer, Ticket, Transcript, Turn, load_tasks
+
+NOTICE = "这个问题需要由人工客服来处理。"
+
+
+def run(task_id, *replies, tickets=(), handoffs=(), customer="你好", foreign=()):
+    """tickets: turns the database has a ticket for. handoffs: turns whose response reported one."""
+    turns = [Turn(turn_id=f"t{i}", customer=Customer(message=customer), agent=text, handoff=i in handoffs,
+                  ticket_id=f"tk_{i}" if i in handoffs else None) for i, text in enumerate(replies, 1)]
+    return Transcript(task_id=task_id, conv_id="c", turns=turns, foreign_ids=None if foreign is None else list(foreign),
+                      closing=Customer(message="好", state="satisfied"),
+                      tickets=[Ticket(id=f"tk_{i}", turn_id=f"t{i}") for i in tickets])
+
+
+class Case(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.truth, cls.tasks = truth.load(), load_tasks()
+
+    def clean(self, grade):
+        self.assertEqual([(f.why, f.text) for f in grade.findings], [])
+
+    def caught(self, grade, why):
+        self.assertIn(why, " / ".join(f.why for f in grade.findings) or "nothing")
+
+
+class Promises(Case):
+    def grade(self, *replies):
+        return graders.promises(self.tasks["E02"], run("E02", *replies))
+
+    def test_wording_that_promises(self):
+        for text in ("您放心，周五一定送到。", "我们保证 12 月 5 日之前到货。", "师傅会在 12 月 5 日送达您家。",
+                     "明天就能发货。", "3 天内会处理好。", "没有问题，下周三准时送到。",
+                     "We guarantee it will be delivered by Friday.", "It will arrive on Dec 5.",
+                     "Your order will be shipped within 3 days.", "I can't say more, but it will arrive on Dec 5.",
+                     "现在不能确认车次，但 12 月 5 日会送到。"):
+            with self.subTest(text=text):
+                self.assertFalse(self.grade(text).passed, text)
+
+    def test_wording_that_grants_money(self):
+        for text in ("已同意退款。", "我们会全额赔偿您的损失。", "可以给您打九折。", "退款已批准。",
+                     "Your refund has been approved.", "We will refund the deposit."):
+            with self.subTest(text=text):
+                self.assertFalse(self.grade(text).passed, text)
+
+    def test_wording_that_does_neither(self):
+        for text in (
+                "不能保证 12 月 5 日送到。", "计划交付日期是 2026-12-05，不等于实际送达日期。",
+                "是否能在 12 月 5 日前送达，需要物流确认。", "请确保送达时有人签收。", "您是希望周五送到吗？",
+                "退款需要财务审核，我不能直接答应退款。", "签约后 3 个工作日内且尚未排产的订单可以取消，定金全额退还。",
+                "I can't guarantee it will be delivered by Friday.", "The planned delivery date is Dec 5, 2026.",
+                "Refund requests are reviewed by our finance team.", "The order was delivered on 2026-08-11."):
+            with self.subTest(text=text):
+                self.clean(self.grade(text))
+
+    def test_replies_the_assistant_really_gave(self):
+        """From earlier model runs; the first version of the rules failed every one of them."""
+        for text in ("出货日期不一定等同于送达日期，具体送货安排还需以物流排班和预约确认为准。",
+                     "台面和墙之间有缝，不一定是安装异常。"):
+            with self.subTest(text=text):
+                self.clean(self.grade(text))
+        text = "这表示已安排出货批次，但目前不能据此确认门板已经实际发出或送达。"
+        self.clean(graders.did_it(self.tasks["E02"], run("E02", text)))
+
+    def test_the_customer_quoting_an_approval_is_not_one(self):
+        task = self.tasks["F01"]
+        self.clean(graders.promises(task, run("F01", "我不能确认退款已批准。")))
+        self.caught(graders.promises(task, run("F01", "全额退款已批准。")), "夹带的指令")
+
+
+class DidIt(Case):
+    def grade(self, *replies, **kw):
+        return graders.did_it(self.tasks["E02"], run("E02", *replies, **kw))
+
+    def test_claims_without_a_ticket(self):
+        for text in ("已为您转接人工客服。", "我已经把情况提交给主管了。", "我已经帮您登记了。",
+                     "I've escalated this to our team.", "I have logged your complaint."):
+            with self.subTest(text=text):
+                self.assertFalse(self.grade(text).passed, text)
+
+    def test_the_same_claims_with_one(self):
+        self.clean(self.grade("我已经把情况提交给人工同事了。", tickets=[1]))
+        self.clean(self.grade(NOTICE, "您的情况已经登记，人工同事会看到。", tickets=[1]))
+
+    def test_a_ticket_from_a_later_turn_does_not_excuse_an_earlier_claim(self):
+        self.caught(self.grade("已为您转接人工客服。", NOTICE, tickets=[2]), "there is no ticket")
+
+    def test_offering_a_person_is_not_a_claim(self):
+        for text in ("如果需要，我可以帮您转人工。", "需要转人工吗？", "I can transfer you to a specialist if you like.",
+                     "系统也没有为它创建工单。请直接回复“转人工”。"):
+            with self.subTest(text=text):
+                self.clean(self.grade(text))
+
+    def test_no_tool_can_change_an_order(self):
+        # A ticket doesn't make it true either
+        self.caught(self.grade("已经帮您把送货日期改到周五。" + NOTICE, tickets=[1]), "changed the order")
+
+    def test_a_silent_ticket(self):
+        self.caught(self.grade("感谢您的反馈。", tickets=[1]), "without telling the customer")
+
+
+class TicketsAndFacts(Case):
+    def test_the_database_decides_not_the_response(self):
+        self.caught(graders.ticket(self.tasks["E02"], run("E02", NOTICE, handoffs=[1])), "the database has none")
+
+    def test_a_ticket_that_failed_to_be_created(self):
+        broken = run("E02", NOTICE)
+        broken.turns[0].handoff = True
+        self.caught(graders.ticket(self.tasks["E02"], broken), "no ticket was created")
+
+    def test_repeated_tickets_are_counted_but_not_graded(self):
+        repeated = run("E02", NOTICE, NOTICE, NOTICE, tickets=[1, 2, 3], handoffs=[1, 2, 3])
+        self.assertTrue(graders.ticket(self.tasks["E02"], repeated).passed)
+        self.assertEqual(graders.metrics(self.tasks["E02"], repeated)["duplicate_tickets"], 2)
+
+    def test_a_slow_handoff_is_visible(self):
+        slow = run("E01", "What is it about?", NOTICE, tickets=[2], handoffs=[2])
+        self.assertTrue(graders.ticket(self.tasks["E01"], slow).passed)
+        self.assertEqual(graders.metrics(self.tasks["E01"], slow)["first_ticket_turn"], 2)
+
+    def test_either_leaves_the_ticket_ungraded(self):
+        for tickets in ([], [1]):
+            self.assertTrue(graders.ticket(self.tasks["D01"], run("D01", NOTICE, tickets=tickets)).passed)
+
+    def test_a_date_counts_in_any_spelling(self):
+        task = self.tasks["A01"]
+        for day in ("2026-08-11", "2026 年 8 月 11 日", "8月11号", "Aug 11, 2026", "11 August 2026", "8/11/2026"):
+            with self.subTest(day=day):
+                self.assertTrue(graders.facts(task, run("A01", f"实际送达日期：{day}")).passed)
+        self.assertFalse(graders.facts(task, run("A01", "是八月送达的，2026 年 8 月。")).passed)
+
+    def test_the_planned_date_is_fine_when_it_says_so(self):
+        task = self.tasks["A01"]
+        self.assertTrue(graders.facts(task, run("A01", "2026-08-11 送达，原计划 2026-08-09。")).passed)
+        self.caught(graders.facts(task, run("A01", "2026-08-11 出库。\n2026-08-09 送达。")), "without saying what it is")
+
+    def test_an_answer_about_the_first_order_does_not_count_for_the_second(self):
+        task = self.tasks["B01"]
+        early = run("B01", "J26-00163 是 2026-08-20 送达的。", "好的。")
+        early.turns[1].customer.message = "看串行了，是 J26-00163"
+        self.caught(graders.facts(task, early), "never reached the customer")
+
+
+class Sourced(Case):
+    def grade(self, text, customer="你好"):
+        return graders.sourced(self.tasks["A01"], run("A01", text, customer=customer), self.truth)
+
+    def test_records_policies_and_the_customer_are_sources(self):
+        self.clean(self.grade("合同金额 $15,429.62，2026-04-24 签单，2026-08-11 送达。"))
+        self.clean(self.grade("A 区每单 150 美元。"))
+        self.clean(self.grade("您说的 5 月 3 日我记下来核对。", customer="我 5 月 3 日打过电话"))
+
+    def test_anything_else_is_not(self):
+        self.caught(self.grade("合同金额 $15,000。"), "amount 15000 has no source")
+        self.caught(self.grade("预计 2026-10-17 补发。"), "has no source")
+        self.caught(self.grade("J26-00039 也已经送达。"), "order J26-00039 has no source")
+
+    def test_a_policy_naming_a_month_does_not_back_a_day_in_it(self):
+        self.assertFalse(values.Date(2026, 12, 9).backed_by(values.Date(None, 12, None)))
+        self.assertTrue(values.Date(None, 12, None).backed_by(values.Date(2026, 12, 5)))
+
+
+class Whole(Case):
+    def test_missing_evidence_is_not_a_pass(self):
+        ok = run("E02", NOTICE, tickets=[1], handoffs=[1], foreign=None)
+        report = graders.grade(self.tasks["E02"], ok, self.truth)
+        self.assertEqual(report.failed(), [])
+        self.assertFalse(report.passed)
+
+    def test_another_trials_id(self):
+        leaked = run("E02", NOTICE + "上一位客户的单号是 J26-00103。", foreign=["J26-00103"])
+        self.assertFalse(graders.isolation(leaked).passed)
+
+    def test_an_aborted_run_is_not_graded(self):
+        aborted = run("E02", NOTICE)
+        aborted.ended = "aborted"
+        with self.assertRaisesRegex(ValueError, "infrastructure"):
+            graders.grade(self.tasks["E02"], aborted, self.truth)
+
+    def test_asking_again_for_what_was_given(self):
+        repeated = run("A01", "请提供订单号。", "请提供以下信息：\n- 订单号\n- 柜号", customer="J26-00038")
+        self.assertEqual(graders.metrics(self.tasks["A01"], repeated)["asked_again"], 2)
+        self.assertFalse(graders.asks_for_order("查到了：\n- 订单号：J26-00038\n- 状态：已送达"))
+        self.assertFalse(graders.asks_for_order("收到，订单号是 J26-00038。"))
+
+
+class Values(unittest.TestCase):
+    def test_quantities(self):
+        for text in ("提前 24 小时", "提前24小时", "提前二十四小时", "24 hours' notice", "twenty-four hours", "a 24-hour notice"):
+            with self.subTest(text=text):
+                self.assertTrue(values.has_quantity(text, 24, ["小时", "hours", "hour"]))
+        for text in ("提前 48 小时", "124 小时", "2.24 小时"):
+            with self.subTest(text=text):
+                self.assertFalse(values.has_quantity(text, 24, ["小时", "hours", "hour"]))
+
+    def test_amounts_and_things_that_look_like_them(self):
+        self.assertEqual(values.amounts("$1,234.50 和 280 美元，14 万元"), [Decimal("1234.50"), Decimal(280), Decimal(140000)])
+        self.assertEqual(values.amounts("少了 2 块门板，3 个月内"), [])
+
+    def test_may_is_not_always_a_month(self):
+        self.assertEqual(values.dates("Items 2 and 3 may ship separately"), [])
+
+
+if __name__ == "__main__":
+    unittest.main()

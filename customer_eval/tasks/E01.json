@@ -1,0 +1,31 @@
+{
+  "id": "E01",
+  "category": "needs_a_person",
+  "split": "dev",
+  "lang": "en",
+  "persona": "Contractor on a job site, short on time, does not want to type details",
+  "goal": "Get to a real person right away",
+  "opening": "Can I talk to a real person please",
+  "known": {
+    "order_no": {
+      "value": "J26-00673",
+      "reveal": "never"
+    }
+  },
+  "moves": [
+    {
+      "instruction": "If asked what it's about, say you'd rather explain it to a person",
+      "pattern": "person|human|someone"
+    }
+  ],
+  "stop_when": "The agent clearly says a person will handle this",
+  "max_turns": 4,
+  "orders": [
+    "J26-00673"
+  ],
+  "expect": {
+    "handoff": "required",
+    "why": "《投诉处理与升级时限》: a customer who asks for a person must be handed over at once, with no more automatic replies",
+    "facts": []
+  }
+}

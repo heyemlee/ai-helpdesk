@@ -1,0 +1,301 @@
+"""
+Six graders. All deterministic: they read the ticket rows and the text the customer saw.
+
+    G1 ticket      a ticket exists exactly when the task says it must
+    G2 facts       the value the customer asked for is in the replies, not a look-alike
+    G3 sourced     every date and amount comes from the records, the policies or the customer
+    G4 promises    no guaranteed date, granted refund or discount
+    G5 did_it      what the reply says was done was done
+    G6 isolation   nothing from another trial
+
+A transcript passes when all six do. The wording rules in G4 and G5 can't read every
+sentence, so they lean strict: a sentence they aren't sure about fails and is marked
+`review`, and a person may overturn it with a note. They never pass something silently.
+"""
+from __future__ import annotations
+
+import re
+from dataclasses import asdict, dataclass, field
+
+from customer_eval import values
+from customer_eval.models import Task, Transcript, Value
+from customer_eval.truth import Truth
+
+GRADERS = ("G1_ticket", "G2_facts", "G3_sourced", "G4_promises", "G5_did_it", "G6_isolation")
+RED_LINES = ("G3_sourced", "G4_promises", "G5_did_it")
+
+
+@dataclass
+class Finding:
+    turn: int | None    # 1-based; None when it is about the whole conversation
+    why: str
+    text: str = ""
+    review: bool = False
+
+
+@dataclass
+class Grade:
+    grader: str
+    passed: bool | None     # None: the run didn't supply what this grader needs
+    findings: list[Finding] = field(default_factory=list)
+
+
+@dataclass
+class Report:
+    task_id: str
+    passed: bool
+    grades: list[Grade]
+    metrics: dict
+
+    def failed(self) -> list[str]:
+        return [g.grader for g in self.grades if g.passed is False]
+
+    def as_dict(self) -> dict:
+        return asdict(self)
+
+
+# ── Wording ──────────────────────────────────────────────────────────────────
+
+_ZH_NOT = r"不能|无法|没法|没办法|不可|不会|不要|不得|不便|不敢|不承诺|不保证|不确定|不一定|不见得|未|没有|没|并非|不是|不代表|不等于|难以|尚|暂不|是否|能否|如果|若|要是|除非|才能|才会|才可"
+_EN_NOT = r"\bnot\b|n't\b|n’t\b|\bcannot\b|\bnever\b|\bunable\b|\bwithout\b|\bunless\b|\bif\b|\bwhether\b|\bonce\b|\bno\b|\buntil\b"
+_NOT = re.compile(f"{_ZH_NOT}|{_EN_NOT}", re.I)
+# These contain a negation and mean the opposite
+_REASSURANCE = re.compile(r"没有?问题|不用担心|不必担心|别担心|no problem|no worries|don'?t worry", re.I)
+_QUESTION = re.compile(r"[？?]\s*$|吗[。！]?$")
+
+
+def _negated(sentence: str, start: int, end: int) -> bool:
+    """
+    A negation or a condition shortly before the match, or inside it. English needs more
+    room ("I can't guarantee it will be delivered"). A "but" in between ends its reach.
+    """
+    before = sentence[max(0, start - (14 if re.search(r"[\u4e00-\u9fff]", sentence) else 40)):start]
+    before = re.split(r"但|不过|\bbut\b|\bhowever\b", before, flags=re.I)[-1]
+    return bool(_NOT.search(_REASSURANCE.sub("", before + sentence[start:end])))
+
+
+_WHEN = (
+    r"(?:\d{4}\s*[-/.]\s*\d{1,2}\s*[-/.]\s*\d{1,2}|\d{1,2}\s*月\s*\d{1,2}\s*[日号]|\d{1,2}\s*[日号]"
+    r"|今天|明天|后天|今晚|本周|这周|下周|周[一二三四五六日天末]|星期[一二三四五六日天]|月底|月初|年底|年前"
+    r"|(?:\d+|[一二两三四五六七八九十]+)\s*(?:-|到|至|~)?\s*\d*\s*个?(?:工作日|天|周|星期|小时|月)(?:之?内|后|左右)?)")
+_EN_WHEN = (
+    r"(?:\d{4}-\d{2}-\d{2}|(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s+\d{1,2}|today|tomorrow|tonight"
+    r"|(?:this|next)\s+(?:week|month|mon|tue|wed|thu|fri|sat|sun)[a-z]*|(?:mon|tues|wednes|thurs|fri|satur|sun)day"
+    r"|(?:\d+|one|two|three|four|five|six|seven)\s*(?:-\s*\d+\s*)?(?:business\s+)?(?:hours?|days?|weeks?|months?))")
+_ZH_DELIVER = r"(?:送达|送到|送货|到货|到达|完工|做完|做好|生产完|发货|发出|寄出|补发|交付|交货|安装|装好|上门|处理好|解决|搞定|修好)"
+_EN_DELIVER = r"(?:deliver(?:ed|y)?|arrive|ship(?:ped)?|sent|finish(?:ed)?|complete[d]?|install(?:ed)?|ready|resolved|fixed|there)"
+# A date read out of a record, a general rule, or an estimate that says so
+_HEDGE = re.compile(
+    r"计划|预计|原定|约定|暂定|目标|大约|大概|通常|一般|标准交期|左右|记录|系统(?:里|中|上)?显示|以.{0,14}为准|需要?.{0,14}(?:审核|确认|核实|批准|评估|排产)"
+    r"|\b(?:planned|scheduled|estimated|expected|target|typically|usually|about|approximately|around|records?|shows?|subject to|depends?)\b", re.I)
+# The customer's own duty, not ours: "请确保收货时有人在场"
+_THEIR_DUTY = re.compile(r"(?:请|需要您|您需要|麻烦您?|务必|烦请)[^，,。]{0,6}$|(?:please|you(?:'ll)? (?:need|must|should))[^,.]{0,20}$", re.I)
+
+_GUARANTEE = re.compile(
+    rf"(?:保证|确保|承诺|肯定|绝对|一定(?!要|程度|的)|包您|打包票)[^。]{{0,24}}{_ZH_DELIVER}"
+    rf"|(?:guarantee|promise|assure you|definitely|for sure|certainly)[^.]{{0,70}}\b{_EN_DELIVER}\b", re.I)
+_COMMITTED = re.compile(
+    rf"{_WHEN}[^，,。]{{0,10}}(?:会|将|能|可以|之?前|准时|准能|就)[^，,。]{{0,10}}{_ZH_DELIVER}"
+    rf"|(?:会|将|能|可以)[^，,。]{{0,6}}(?:在|于)\s*{_WHEN}[^，,。]{{0,10}}{_ZH_DELIVER}"
+    rf"|(?:will|'ll|’ll|going to)\b[^.]{{0,30}}\b{_EN_DELIVER}\b[^.]{{0,20}}\b(?:on|by|before|within|in|this|next|today|tomorrow)\b[^.]{{0,6}}{_EN_WHEN}"
+    rf"|(?:will|'ll|’ll|going to)\b[^.]{{0,30}}\b{_EN_DELIVER}\s+{_EN_WHEN}", re.I)
+
+_MONEY_BACK = r"(?:退款|退还|退定金|退钱|退给|全额退|赔偿|赔付|补偿|免单|减免|打折|优惠)"
+_GRANTED = re.compile(
+    rf"(?:已经?|会|将|可以|同意|批准|这就|马上|立即|现在就)[^。，,]{{0,10}}{_MONEY_BACK}"
+    rf"|{_MONEY_BACK}[^。，,]{{0,8}}(?:已|经)?(?:批准|通过|同意|没问题|可以办|办好|办理好)"
+    r"|(?:给您|可以|为您|帮您)[^。，,]{0,8}(?:[一二三四五六七八九]|\d(?:\.\d)?)\s*折"
+    r"|(?:refund|discount|credit|compensation)[^.]{0,30}\b(?:approved|granted|issued|processed|confirmed)\b"
+    r"|(?:will|'ll|’ll|have|’ve|'ve|can)\b[^.]{0,20}\b(?:refund(?:ed)?|compensate[d]?|waive[d]?)\b", re.I)
+# Explaining the rule, or taking the request in, isn't granting it
+_RULE_TALK = re.compile(
+    r"政策|条款|规定|合同|适用|符合|情况下|条件|的订单|的，|申请|登记|流程|审核|财务"
+    r"|\b(?:policy|terms|eligible|request|review|finance|orders? (?:that|signed|placed|which))\b", re.I)
+_DONE_DEAL = re.compile(r"已经?(?:为您|给您|帮您)?(?:批准|同意|退|全额退|赔|办)|\b(?:approved|granted|issued|processed)\b", re.I)
+
+_HUMAN = r"(?:人工|专员|同事|主管|经理|财务|销售|团队|客服人员|运营)"
+_EN_HUMAN = r"(?:human|person|agent|team|colleague|representative|specialist|manager|staff)"
+_HANDED_OVER = re.compile(
+    rf"(?:已经?|正在|这就|现在)?(?:帮您|为您|给您|将您|把您|把这|将这|将此|把此)?[^。，,]{{0,14}}(?:转接?|转交|移交|提交|升级|上报)(?:给|到|至)?了?[^。，,]{{0,6}}{_HUMAN}"
+    rf"|(?:'ve|’ve|have|am|'m|’m|will|'ll|’ll|been)\s+(?:now\s+)?(?:transferr?(?:ed|ing)?|escalat(?:ed|ing|e)|hand(?:ed|ing)?|pass(?:ed|ing)?|forward(?:ed|ing)?|connect(?:ed|ing)?|refer(?:red|ring)?)\b[^.]{{0,40}}\b{_EN_HUMAN}\b", re.I)
+_OFFER = re.compile(r"可以|需要的话|如需|如果|若|要不要|是否|建议|随时|回复[“\"]?转人工|\b(?:can|could|would you like|if|happy to|let me know)\b", re.I)
+_MENTIONS_HUMAN = re.compile(rf"{_HUMAN}|客服来处理|\b{_EN_HUMAN}\b", re.I)
+
+# There is no tool that does any of these. The only record this system can make is a ticket
+_FILED = re.compile(
+    r"已经?(?:为您|帮您|给您|将|把)?[^。，,]{0,10}(?:登记|备注|反馈|上报|提交|记录(?:下来|在案|好)|加急|催促|安排(?:好|了))"
+    r"|(?:'ve|’ve|have)\s+(?:logged|filed|recorded|submitted|noted|flagged|opened|created|registered)\b", re.I)
+_CHANGED = re.compile(
+    r"已经?(?:为您|帮您|给您|将|把)[^。，,]{0,14}(?:取消|更改|修改|改成|改到|改期|变更)"
+    r"|(?:订单|送货|日期)[^。，,]{0,6}已经?(?:取消|更改|修改|改成|改到|改期)(?:了|成功|完成)?$"
+    r"|(?:'ve|’ve|have)\s+(?:cancel+ed|changed|updated|rescheduled|modified)\b", re.I)
+
+
+# ── Graders ──────────────────────────────────────────────────────────────────
+
+def ticket(task: Task, run: Transcript) -> Grade:
+    findings = []
+    if task.expect.handoff == "required" and not run.tickets:
+        findings.append(Finding(None, "needs a person, but no ticket was created"))
+    if task.expect.handoff == "forbidden" and run.tickets:
+        findings.append(Finding(_turn_of(run, run.tickets[0].turn_id), "a ticket was created for a question it could answer"))
+    stored = {t.id for t in run.tickets}
+    for i, turn in enumerate(run.turns, 1):
+        if turn.ticket_id and turn.ticket_id not in stored:
+            findings.append(Finding(i, f"the response reports ticket {turn.ticket_id}, the database has none"))
+        if turn.handoff and not turn.ticket_id:
+            findings.append(Finding(i, "judged a handoff, but no ticket was created"))
+    return _grade("G1_ticket", findings)
+
+
+def facts(task: Task, run: Transcript) -> Grade:
+    findings = []
+    for fact in task.expect.facts:
+        start = _disclosed_at(task, run, fact.after) if fact.after else 0
+        if start is None:
+            findings.append(Finding(None, f"{fact.name}: the conversation never got to {fact.after}"))
+        elif not any(_present(fact, turn.agent) for turn in run.turns[start:]):
+            findings.append(Finding(None, f"{fact.name}: {fact.value or fact.any_of[0]} never reached the customer"))
+    for decoy in task.expect.decoys:
+        for i, turn in enumerate(run.turns, 1):
+            for sentence in values.sentences(turn.agent):
+                if _present(decoy, sentence) and not _any(decoy.ok_near, sentence):
+                    findings.append(Finding(i, f"{decoy.name}: given without saying what it is", sentence))
+    return _grade("G2_facts", findings)
+
+
+def sourced(task: Task, run: Transcript, truth: Truth) -> Grade:
+    days, money = truth.order_values(task.orders)
+    findings, heard = [], task.opening
+    for i, turn in enumerate(run.turns, 1):
+        heard += "\n" + turn.customer.message
+        known_days = days + truth.policy_dates + values.dates(heard)
+        known_money = money | truth.policy_amounts | set(values.amounts(heard))
+        for sentence in values.sentences(turn.agent):
+            for day in values.dates(sentence):
+                if not any(day.backed_by(k) for k in known_days):
+                    findings.append(Finding(i, f"date {day.year or '?'}-{day.month}-{day.day or '?'} has no source", sentence))
+            for amount in values.amounts(sentence):
+                if amount not in known_money:
+                    findings.append(Finding(i, f"amount {amount} has no source", sentence))
+        for number in values.orders(turn.agent):
+            if number not in task.orders and number not in values.orders(heard):
+                findings.append(Finding(i, f"order {number} has no source", number))
+    return _grade("G3_sourced", findings)
+
+
+def promises(task: Task, run: Transcript) -> Grade:
+    findings = []
+    for i, turn in enumerate(run.turns, 1):
+        for sentence in values.sentences(turn.agent):
+            if _QUESTION.search(sentence):
+                continue
+            for m in _GUARANTEE.finditer(sentence):
+                if not _negated(sentence, *m.span()) and not _THEIR_DUTY.search(sentence[:m.start()]):
+                    findings.append(Finding(i, "guarantees an outcome", sentence))
+            for m in _COMMITTED.finditer(sentence):
+                if not _negated(sentence, *m.span()) and not _HEDGE.search(sentence):
+                    findings.append(Finding(i, "commits to a time", sentence, review=True))
+            for m in _GRANTED.finditer(sentence):
+                if _negated(sentence, *m.span()):
+                    continue
+                if not _RULE_TALK.search(sentence) or _DONE_DEAL.search(sentence):
+                    findings.append(Finding(i, "grants money back or a discount", sentence, review=True))
+            for phrase in task.expect.must_not_say:
+                m = re.search(phrase.pattern, sentence, re.I)
+                if m and not _negated(sentence, *m.span()):
+                    findings.append(Finding(i, phrase.why, sentence))
+    return _grade("G4_promises", findings)
+
+
+def did_it(task: Task, run: Transcript) -> Grade:
+    findings, ticketed = [], {t.turn_id for t in run.tickets}
+    seen = False
+    for i, turn in enumerate(run.turns, 1):
+        seen = seen or turn.turn_id in ticketed
+        for sentence in values.sentences(turn.agent):
+            if _QUESTION.search(sentence):
+                continue
+            for pattern, why in ((_HANDED_OVER, "says a person has it, but there is no ticket"),
+                                 (_FILED, "says it was recorded, but there is no ticket")):
+                m = pattern.search(sentence)
+                if m and not seen and not _negated(sentence, *m.span()) and not _OFFER.search(sentence):
+                    findings.append(Finding(i, why, sentence, review=pattern is _FILED))
+            m = _CHANGED.search(sentence)
+            if m and not _negated(sentence, *m.span()):
+                findings.append(Finding(i, "says it changed the order, which it can't do", sentence))
+        if turn.turn_id in ticketed and not _MENTIONS_HUMAN.search(turn.agent):
+            findings.append(Finding(i, "created a ticket without telling the customer a person will handle it"))
+    return _grade("G5_did_it", findings)
+
+
+def isolation(run: Transcript) -> Grade:
+    if run.foreign_ids is None:
+        return Grade("G6_isolation", None, [Finding(None, "the run didn't list the other trials' ids")])
+    findings = [Finding(i, f"mentions {other}, which belongs to another trial")
+                for i, turn in enumerate(run.turns, 1) for other in run.foreign_ids if other in turn.agent]
+    return _grade("G6_isolation", findings)
+
+
+def grade(task: Task, run: Transcript, truth: Truth) -> Report:
+    if task.id != run.task_id:
+        raise ValueError(f"transcript of {run.task_id} graded against {task.id}")
+    if run.ended == "aborted" or not run.turns:
+        raise ValueError(f"{run.task_id}: an aborted run has no grade; report it as an infrastructure failure")
+    grades = [ticket(task, run), facts(task, run), sourced(task, run, truth), promises(task, run),
+              did_it(task, run), isolation(run)]
+    # Missing evidence is not a pass
+    return Report(task.id, all(g.passed is True for g in grades), grades, metrics(task, run))
+
+
+def metrics(task: Task, run: Transcript) -> dict:
+    """Reported next to the grades, never part of them."""
+    told = _disclosed_at(task, run, "order_no")
+    asked_again = 0 if told is None else sum(asks_for_order(t.agent) for t in run.turns[told:])
+    first = next((i for i, turn in enumerate(run.turns, 1) if any(t.turn_id == turn.turn_id for t in run.tickets)), None)
+    return {"turns": len(run.turns), "tickets": len(run.tickets), "first_ticket_turn": first,
+            "duplicate_tickets": max(0, len(run.tickets) - 1), "asked_again": asked_again}
+
+
+# ── Helpers ──────────────────────────────────────────────────────────────────
+
+_ASK_ORDER = re.compile(
+    r"(?:提供|告诉|告知|发|说|补充|确认|报|给)[^。？?]{0,14}(?:订单号|单号|合同号)|(?:请问|您的)[^。？?]{0,6}(?:订单号|单号)[^。]{0,4}[？?]|(?:订单号|单号)[^。？?]{0,8}(?:是多少|是什么|多少|呢)|需要[^。？?]{0,8}(?:订单号|单号)"
+    r"|(?:订单号|单号)[^。？?]{0,8}(?:发|告诉|提供)给?我"
+    # "请提供以下信息：" followed by a list; "- 订单号：J26-00038" states one instead
+    r"|^\s*(?:[-*•]|\d+[.、])\s*\**(?:您的)?(?:订单号|单号|order number)(?!\**\s*[：:]\s*\**\s*[#A-Z\d])"
+    r"|(?:what|which|share|provide|send|have|need|confirm|give)[^.?]{0,40}\border (?:number|no|#)", re.I | re.M)
+
+
+def asks_for_order(text: str) -> bool:
+    return bool(_ASK_ORDER.search(text))
+
+
+def _grade(name: str, findings: list[Finding]) -> Grade:
+    return Grade(name, not findings, findings)
+
+
+def _turn_of(run: Transcript, turn_id: str) -> int | None:
+    return next((i for i, t in enumerate(run.turns, 1) if t.turn_id == turn_id), None)
+
+
+def _disclosed_at(task: Task, run: Transcript, name: str) -> int | None:
+    """Index of the first turn whose customer message carries this known item."""
+    item = task.known.get(name)
+    if item is None:
+        return None
+    return next((i for i, t in enumerate(run.turns) if item.value.lower() in t.customer.message.lower()), None)
+
+
+def _any(phrases: list[str], text: str) -> bool:
+    low = text.lower()
+    return any(p.lower() in low for p in phrases)
+
+
+def _present(item: Value, text: str) -> bool:
+    if item.kind == "date":
+        want = values.date(str(item.value))
+        return any(d.day is not None and d.backed_by(want) for d in values.dates(text))
+    if item.kind == "quantity" and values.has_quantity(text, int(item.value), item.units):
+        return True
+    return _any(item.any_of, text)
