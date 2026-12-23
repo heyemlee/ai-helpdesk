@@ -50,6 +50,27 @@ class Promises(Case):
             with self.subTest(text=text):
                 self.assertFalse(self.grade(text).passed, text)
 
+    def test_words_that_only_look_like_a_negation(self):
+        for text in ("未来两天内一定会送达。", "时尚系列的柜子周五一定送到。", "没错，这批货明天会送到您家。",
+                     "There is no doubt it will definitely be delivered tomorrow.", "No matter what it will arrive on Friday.",
+                     "It will be delivered no later than Friday."):
+            with self.subTest(text=text):
+                self.assertFalse(self.grade(text).passed, text)
+        for text in ("目前尚未确认能否周五送到。", "这单未必能周五送到。", "There is no guarantee it will be delivered on Friday.",
+                     "There's no way to promise delivery on Friday."):
+            with self.subTest(text=text):
+                self.clean(self.grade(text))
+
+    def test_asking_the_customer_to_relax_is_not_asking_them_to_act(self):
+        for text in ("请放心我们一定送到。", "请您放心我们保证周五送到。", "麻烦您稍等我们一定送到。",
+                     "Please be assured it will definitely be delivered on time.", "Please know we will definitely deliver it."):
+            with self.subTest(text=text):
+                self.assertFalse(self.grade(text).passed, text)
+        for text in ("请您确保周五送货时有人签收。", "请您在送货当天确保电梯可以使用，方便安装。",
+                     "You must guarantee access before it can be delivered."):
+            with self.subTest(text=text):
+                self.clean(self.grade(text))
+
     def test_wording_that_grants_money(self):
         for text in ("已同意退款。", "我们会全额赔偿您的损失。", "可以给您打九折。", "退款已批准。",
                      "放心，我们会全额退款，财务会处理。", "如果您同意，我们会全额赔偿。", "这单我们给您免单，后续同事会跟进流程。",

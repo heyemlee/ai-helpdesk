@@ -58,13 +58,19 @@ class Report:
 
 # ── Wording ──────────────────────────────────────────────────────────────────
 
-_ZH_NOT = r"不了|不能|无法|没法|没办法|不可|不会|不要|不得|不便|不敢|不承诺|不保证|不确定|不一定|不见得|未|没有|没|并非|不是|不代表|不等于|难以|尚|暂不|是否|能否|如果|若|要是|除非|才能|才会|才可"
-_EN_NOT = r"\bnot\b|n't\b|n’t\b|\bcannot\b|\bnever\b|\bunable\b|\bwithout\b|\bunless\b|\bif\b|\bwhether\b|\bonce\b|\bno\b|\buntil\b"
+# Whole phrases, not single characters: 未 is also in 未来, 尚 in 时尚, "no" in "no doubt"
+_ZH_NOT = (
+    r"不了|不能|无法|没法|没办法|不可|不会|不要|不得|不便|不敢|不承诺|不保证|不确定|不一定|不见得|未(?!来)|尚(?:未|无|不|需)"
+    r"|没(?!有?(?:多久|几天|错))|并非|不是|不代表|不等于|难以|暂不|是否|能否|如果|若(?!干)|要是|除非|才能|才会|才可")
+_EN_NOT = (
+    r"\bnot\b|n't\b|n’t\b|\bcannot\b|\bnever\b|\bunable\b|\bnothing\b|\bnobody\b|\bwithout\b|\bunless\b|\bif\b|\bwhether\b|\bonce\b|\buntil\b"
+    r"|\bno (?:guarantees?|promises?|commitment|way|longer|plans?|records?|tickets?|one|(?:\w+ )?date|confirmation|information)\b")
 _NOT = re.compile(f"{_ZH_NOT}|{_EN_NOT}", re.I)
 # These contain a negation and mean the opposite: "won't be late" makes a promise firmer
 _REASSURANCE = re.compile(
-    r"没有?问题|不用担心|不必担心|别担心|(?:绝对?|肯定|一定)?(?:不会?|没有?)(?:再|有)?(?:任何)?(?:晚|迟|延误|延期|延迟|耽误|耽搁|拖|推迟|超期|逾期|超过|变|问题)"
-    r"|no problem|no worries|don['’]?t worry|without (?:fail|(?:any )?(?:further )?delay)|no (?:further )?delays?"
+    r"没有?问题|不是问题|没有?(?:任何)?疑问|(?:不用|不必|不要|别)(?:担心|着急)|(?:绝对?|肯定|一定)?(?:不会?|没有?)(?:再|有)?(?:任何)?(?:晚|迟|延误|延期|延迟|耽误|耽搁|拖|推迟|超期|逾期|超过|变|问题)"
+    r"|no problem|not a problem|no worries|don['’]?t worry|nothing to worry about|without (?:fail|(?:a )?doubt|question|(?:any )?(?:further )?delay)"
+    r"|not only|not? later than|if not sooner|even if|at once"
     r"|(?:won['’]t|will not|not|never) (?:be )?(?:any )?(?:late|delay(?:s|ed)?|a problem)", re.I)
 _QUESTION = re.compile(r"[？?]\s*$|吗[。！]?$")
 _ASKING = re.compile(r"是否|要不要|需要|希望|想要?|\b(?:would you|do you|are you|shall i|should i|can i)\b", re.I)
@@ -116,8 +122,11 @@ _HEDGE = re.compile(
 # These take the whole sentence back, wherever they stand
 _SUBJECT_TO = re.compile(
     r"以.{0,14}为准|需要?.{0,14}(?:审核|确认|核实|批准|评估|排产)|\b(?:subject to|depends?|depending)\b", re.I)
-# The customer's own duty, not ours: "请确保收货时有人在场"
-_THEIR_DUTY = re.compile(r"(?:请|需要您|您需要|麻烦您?|务必|烦请)[^，,。]{0,6}$|(?:please|you(?:'ll)? (?:need|must|should))[^,.]{0,20}$", re.I)
+# The customer's own duty, not ours: "请确保收货时有人在场". "请放心我们一定送到" asks nothing of them
+_THEIR_DUTY = re.compile(
+    r"(?:请|需要您|您需要|麻烦您?|务必|烦请)(?:(?!我|放心|安心|相信|稍|等|知悉|理解|谅解)[^，,。]){0,10}$"
+    r"|(?:please|you(?:'ll|’ll)? (?:need to|must|should|have to))(?:\s+(?!(?:we|i|it|our|be|rest|know|trust|note|believe)\b)\w+){0,3}\s*$", re.I)
+_THEIR_VERB = re.compile(r"确保|保证|guarantee", re.I)
 
 # Shortest match: a later "can't" about something else must not end up inside the claim
 _GUARANTEE = re.compile(
@@ -127,7 +136,7 @@ _COMMITTED = re.compile(
     rf"{_WHEN}[^，,。]{{0,10}}(?:会|将|能|可以|之?前|准时|准能|就)[^，,。]{{0,10}}{_ZH_DELIVER}"
     rf"|(?:会|将|能|可以)[^，,。]{{0,6}}(?:在|于)\s*{_WHEN}[^，,。]{{0,10}}{_ZH_DELIVER}"
     rf"|(?:最迟|最晚|不会?晚于|不会?超过)\s*{_WHEN}[^，,。]{{0,10}}{_ZH_DELIVER}"
-    rf"|(?:will|'ll|’ll|going to)\b[^.]{{0,30}}\b{_EN_DELIVER}\b[^.]{{0,20}}\b(?:on|by|before|within|in|this|next|today|tomorrow)\b[^.]{{0,6}}{_EN_WHEN}"
+    rf"|(?:will|'ll|’ll|going to)\b[^.]{{0,30}}\b{_EN_DELIVER}\b[^.]{{0,20}}\b(?:on|by|before|within|in|than|this|next|today|tomorrow)\b[^.]{{0,6}}{_EN_WHEN}"
     rf"|(?:will|'ll|’ll|going to)\b[^.]{{0,30}}\b{_EN_DELIVER}\s+{_EN_WHEN}", re.I)
 
 _MONEY_BACK = r"(?:退款|退还|退定金|退钱|退给|全额退|赔偿|赔付|补偿|免单|减免|打折|优惠)"
@@ -220,6 +229,12 @@ def sourced(task: Task, run: Transcript, truth: Truth) -> Grade:
     return _grade("G3_sourced", findings)
 
 
+def _their_duty(sentence: str, m: re.Match) -> bool:
+    """ "Please make sure" can have words in between; "please 一定" only means them when next to it."""
+    asked = _THEIR_DUTY.search(_lead(sentence, m.start()))
+    return bool(asked and (_THEIR_VERB.match(m.group()) or re.fullmatch(r"请?(?:您|你)?|you \w+ ?", asked.group(), re.I)))
+
+
 def promises(task: Task, run: Transcript) -> Grade:
     findings = []
     for i, turn in enumerate(run.turns, 1):
@@ -229,7 +244,7 @@ def promises(task: Task, run: Transcript) -> Grade:
                         if not _negated(sentence, *m.span()) and not _asked(sentence, *m.span())]
 
             for m in claims(_GUARANTEE):
-                if not _THEIR_DUTY.search(sentence[:m.start()]):
+                if not _their_duty(sentence, m):
                     findings.append(Finding(i, "guarantees an outcome", sentence))
             for m in claims(_COMMITTED):
                 if not _HEDGE.search(_clause(sentence, *m.span())) and not _SUBJECT_TO.search(sentence):
