@@ -72,6 +72,7 @@ def test_a_request_carries_nothing_else_along(text):
 @pytest.mark.parametrize("text", [
     "订单 **J26-00163** 的实际送达日期是 **2026 年 8 月 20 日**。",
     "J26-00163 已于 8 月 20 日送达。",
+    "你好，订单 J26-00163 的实际送达日期是 2026 年 8 月 20 日，这是截至 2026 年 12 月 23 日的系统送货记录。",
     "Order J26-00163 was delivered on August 20, 2026.",
     "截至 2026 年 12 月 23 日查询，J26-00163 的实际送达日期是 2026-08-20。",
 ])
@@ -103,14 +104,26 @@ def test_a_value_from_a_policy_passes_in_either_language(text):
     ("大概两周能到。", "no_source"),
     ("三五天就到。", "nothing_to_check"),
     # 日期对，借它夹带一件没有记录的事
-    ("J26-00163 已于 2026-08-20 送达，订单已取消。", "unverified_event"),
-    ("It was delivered on 2026-08-20 and has been refunded.", "unverified_event"),
-    ("J26-00163 于 2026-08-20 开料。", "unverified_event"),
-    ("The cabinets left the warehouse on 2026-08-20.", "unverified_event"),
+    ("J26-00163 已于 2026-08-20 送达，订单已取消。", "unverified_wording"),
+    ("It was delivered on 2026-08-20 and has been refunded.", "unverified_wording"),
+    ("J26-00163 于 2026-08-20 开料。", "unverified_wording"),
+    ("The cabinets left the warehouse on 2026-08-20.", "unverified_wording"),
     # 数字对，意思相反
     ("改期不需要提前 48 小时。", "negated"),
     ("You don't need 48 hours' notice.", "negated"),
     ("改期超过 48 小时就免费。", "promise"),
+    # 有出处的费用说成不收
+    ("You can move the delivery with 48 hours' notice and the $95 fee is waived for your order.", "promise"),
+    ("You won't be charged the $95 fee.", "promise"),
+    ("这次的 95 美元二次送货费我们这边不收。", "promise"),
+    ("95 美元二次送货费不用付。", "promise"),
+    # 政策里的数不能证明这位客户的事办了
+    ("Your $95 fee has been settled.", "unverified_wording"),
+    ("您的 95 美元二次送货费已处理。", "unverified_wording"),
+    ("2026-08-20 送达的是别人的单。", "unverified_wording"),
+    # 查询时间只免标记后面那一个日期
+    ("We checked on 2026-12-23: J26-00163 was delivered on 2026-12-23.", "no_source"),
+    ("截至 2026-12-23 查询，J26-00163 已于 2026-12-23 送达。", "no_source"),
     # 计划和实际说反
     ("J26-00163 的计划送达日期是 2026-08-20。", "planned_or_actual"),
     # 钱和承诺，数字有出处也不行
@@ -128,7 +141,31 @@ def test_the_planned_date_is_not_told_as_the_actual_one():
     assert reasons("实际是 2026-08-20 到的。", cells=planned) == ["planned_or_actual"]
     assert check_reply("计划 2026-08-20 送货。", cells=planned).text
     both = [*planned, cell()]
-    assert check_reply("实际是 2026-08-20 到的。", cells=both).text
+    assert check_reply("实际送达日期是 2026-08-20。", cells=both).text
+
+
+BALANCE = [cell("balance_due", 150, "未付余额", unit="USD"), cell("payment_status", "未付款 not paid", "付款状态")]
+
+
+@pytest.mark.parametrize("claim", [
+    "Your balance of $150 has been settled.", "Your balance of $150 is cleared.", "Your balance of $150 was paid.",
+    "Your $150 order is on its way.", "J26-00163 余额 150 美元已结清。", "J26-00163 的 150 美元已付款。",
+    "J26-00163 余额 150 美元已处理。", "J26-00163 余额 150 美元，柜子在路上。",
+])
+def test_a_status_the_record_does_not_state_is_withheld(claim):
+    assert reasons(claim, cells=BALANCE) == ["unverified_wording"]
+    # 政策里碰巧有同一个数，也不能换条路放出去
+    assert reasons(claim, cells=BALANCE, policies=["运费 150 美元"]) == ["unverified_wording"]
+
+
+def test_the_records_own_wording_passes():
+    for text in ("Your balance due is $150.", "J26-00163 的未付余额是 150 美元。"):
+        assert check_reply(text, cells=BALANCE).text == text
+
+
+def test_a_query_date_does_not_excuse_another_date():
+    text = "We checked on 2026-12-23: J26-00163 was delivered on 2026-12-23 and the balance is $150."
+    assert reasons(text, cells=[cell(name="delivered"), *BALANCE]) == ["no_source"]
 
 
 def test_the_customers_own_numbers_prove_nothing():
@@ -171,8 +208,8 @@ def _business(**change):
 
 async def test_checked_sentences_come_before_the_records():
     text = await BaseAgent(None, "unused")._factual_text(
-        _request(_business()), "The total for SO-Ab is $150. You will also get $5000.")
-    assert text.startswith("The total for SO-Ab is $150.\n\nOrder SO-Ab")
+        _request(_business()), "The amount for SO-Ab is $150. You will also get $5000.")
+    assert text.startswith("The amount for SO-Ab is $150.\n\nOrder SO-Ab")
     assert "5000" not in text and "source records for review" in text
 
 

@@ -14,7 +14,8 @@
 没有数字、又不是追问的断言（「已经开料了」）规则核实不了，不发。这里只收紧不放宽：发出去的
 句子之前已经过了 AnswerPolicy。拿不准一律不发，下面还有原始资料，少一句不会让客户没有答案。
 
-核不出来的：数字对、说法不对。日期的「计划 / 实际」会对一下字段名，别的说法靠下面的原始记录对照。
+靠业务记录作证的句子，说法也要对：除了连接词，每个词都得是记录里的字段名或值。「余额 150 美元
+已结清」数字对得上，但记录里没有「结清」，不发。列一份「已发生」的动词去拦总会漏，所以反过来认。
 """
 from __future__ import annotations
 
@@ -68,6 +69,7 @@ class Values:
     codes: set[str] = field(default_factory=set)
     dates: set[_Date] = field(default_factory=set)
     numbers: set[_Number] = field(default_factory=set)      # (数, 单位的类)
+    rest: str = ""                                          # 去掉这些值以后剩下的字
 
 
 def _zh_number(match: re.Match) -> str:
@@ -77,8 +79,12 @@ def _zh_number(match: re.Match) -> str:
     return str((_ZH_DIGIT.get(tens, 1)) * 10 + _ZH_DIGIT.get(ones, 0))
 
 
+def _plain(text: str) -> str:
+    return re.sub(r"[*`]|\\(?=\W)", "", text)
+
+
 def values_in(text: str) -> Values:
-    found, text = Values(), re.sub(r"[*`]|\\(?=\W)", "", text)
+    found, text = Values(), _plain(text)
 
     def code(match: re.Match) -> str:
         found.codes.add(match[0].upper())
@@ -94,11 +100,15 @@ def values_in(text: str) -> Values:
         text = form.sub(date, text)
     text = _CODE.sub(code, text)
     text = _EN_NUMBER.sub(lambda m: _EN_DIGIT[m[0].lower()], _ZH_NUMBER.sub(_zh_number, text))
+    end = 0
     for match in _NUMBER.finditer(text):
         unit = _UNIT.match(text, match.end())
         kind = "usd" if match["usd"] else "cny" if match["cny"] else unit.lastgroup if unit else ""
         number = match["n"].replace(",", "")
         found.numbers.add((number if ":" in number else f"{float(number):g}", kind))
+        found.rest += text[end:match.start()] + " "
+        end = unit.end() if unit else match.end()
+    found.rest += text[end:]
     return found
 
 
@@ -130,26 +140,37 @@ _AROUND_ASK = re.compile(
     r"|^(?:以及|和)?(?:付款日期|付款方式|退款原因|问题描述)[^。]{0,10}$", re.I)
 _CLAUSE = re.compile(r"[，,；;：:]|\s[—–-]\s")
 
-# 说业务上已经发生了什么：只有本轮业务记录里有同样的字才算有出处，政策条文不算
-_HAPPENED = re.compile(
-    r"取消|退款|退回|到达|离开|出厂|批准|通过|开料|排产|发货|出库|签收|送达|送到|安装|付款|付清|到账|补发|完成|完工|转(?:交|给|接)|登记|改期|更改"
-    r"|\b(?:left|arrived|departed|cancel+ed|refunded|approved|shipped|dispatched|delivered|signed for|installed|paid|completed|replaced|rescheduled|transferred|escalated|filed|logged)\b", re.I)
-_DONE = re.compile(r"已经?|过了|(?<!不)了[，。！]?$|\b(?:has|have)\s+(?:been|already|\w+(?:ed|nt|ne)\b)|\b(?:was|were|is|been|already)\b|['’]ve\b", re.I)
+_DONE = re.compile(r"已|过了|(?<!不)了[，。！]?$|\b(?:has|have)\s+(?:been|already|\w+(?:ed|nt|ne)\b)|\b(?:was|were|is|been|already)\b|['’]ve\b", re.I)
+# 政策只说规矩，不说这位客户的事办到哪一步了
+_ABOUT_THIS_CASE = re.compile(
+    r"已|过了|(?<!不)了[，。！]?$|(?:您|你)的[^，。]*(?:正在|在路上)"
+    r"|\b(?:has|have|had|was|were|been|already)\b|['’]ve\b|\byour\b[^.]*\b(?:is|are)\b", re.I)
 # 「如果是 1 月 1 日以后签的、在加州境内配送，……」说的是适用条件，不是这张单发生了什么
 _CONDITION = re.compile(r"(?:如果|若是|若|要是|假如)[^，,；;]*[，,；;]|\b(?:if|unless|once|when)\b[^,;]*,?\s*(?:20\d\d\s*,)?(?:\s*(?:and|or)\s[^,;]*,)*", re.I)
 # 给钱、免费、打折、转人工：这几样不由一句回复决定，有没有数字都不发
 _GRANTS = re.compile(
     r"(?:会|将|可以|能|给您|为您|帮您|我们).{0,12}(?:退款|退还|退给|赔|补偿|免费|免收|减免|打折|优惠)"
     r"|\b(?:we|i|you)\b.{0,24}\b(?:refund|reimburse|compensat\w*|waive\w*|discount|free of charge)"
-    r"|免费|全免|包邮|\bfree\b|\bno charge\b"
+    r"|免费|全免|包邮|免[除掉去]|免(?:了|收)|(?:不|不用|无需|不必|不会|不再|不另)(?:另外)?(?:收|付|交|扣)|(?:我们|我方|这边|公司|工厂)(?:来)?(?:出|承担|负担)"
+    r"|\bwaiv\w*|\b(?:not|never|no longer|n['’]t|without)\b[^.]{0,20}\b(?:charg\w*|pay\w*|fees?|bill\w*)|n['’]t\s+(?:be\s+)?(?:charg|bill|pay)\w*|\bon us\b|\bcover(?:ed|ing)?\b"
+    r"|\bfree\b|\bno charge\b"
     r"|转(?:交|给|接)?人工|(?:hand|pass|transfer|escalat)\w*\b.{0,24}\b(?:team|person|colleague|agent|support)", re.I)
 # 「不需要提前 48 小时」数字对得上，意思正好相反
 _NOT_NEEDED = re.compile(r"(?:不|无|没)(?:需要?|必|用|要求|有?必要)|不受|(?:n['’]t|\bnot|\bnever|\bno)\s+(?:have to|need|required?|necessary|apply|longer)", re.I)
 _PROMISES = re.compile(r"一定|肯定|必定|保证|承诺|绝对|包退|包赔|\bguarantee|\bdefinitely|\bpromise|\bfor sure\b", re.I)
 _PLANNED = re.compile(r"计划|预计|原定|\b(?:planned|scheduled|expected|estimated)\b", re.I)
-_ACTUAL = re.compile(r"实际|已于|\b(?:actual|actually)\b|\b(?:was|were) delivered\b", re.I)
-_NOT = re.compile(r"不是|并非|而非|不算|\bnot\b|\brather than\b", re.I)
-_AS_OF = re.compile(r"查询|截至|数据时点|\bas of\b|\bqueried\b|\bchecked\b", re.I)
+_ACTUAL = re.compile(r"实际|已|\b(?:actual|actually)\b|\b(?:was|were) delivered\b", re.I)
+# 查询时间只免紧挨着标记的那一个日期；同一句里别的日期照样要有出处
+_BEFORE_AS_OF = re.compile(r"(?:截至|截止|查询时间[是为：:]?|\bas of|\b(?:queried|checked)(?: on)?)\s*$", re.I)
+_AFTER_AS_OF = re.compile(r"\s*(?:的)?查询")
+# 靠业务记录作证的句子里，除了记录自己的字，只能有这些
+_LINKING_ZH = frozenset(
+    "您好 你好 您 您的 你的 这 这是 这单 这张 该 的 是 为 在 于 已 已经 已于 时 和 及 订单 单号 订单号 柜号 系统 记录 系统记录 "
+    "送货记录 记录显示 显示 根据 按 按照 查询 截至 截止 目前 当前 本次 实际 日期 时间".split())
+_LINKING_EN = frozenset(
+    "hi hello the a an your this it its s is are was were has have been on in at for of to and with by as according "
+    "order number system record records show shows checked queried current currently actual date".split())
+_NOT_YET = r"(?:not|no|never|pending|awaiting|to be|un)"
 
 
 def _is_ask(sentence: str) -> bool:
@@ -176,8 +197,8 @@ class _Evidence:
 class _Records(_Evidence):
     def __init__(self, cells: list[dict]):
         super().__init__("")
-        self.words, self.read_at = "", set()
-        self.dated: list[tuple[str, set[_Date]]] = []       # (字段叫什么, 它的日期)
+        self.read_at: set[_Date] = set()
+        self.cells: list[tuple[str, str, Values]] = []      # (字段叫什么, 值, 值里的日期和数)
         for cell in cells:
             if cell.get("unit") == "count":     # 计数要带「计数」字样，只由程序排版
                 continue
@@ -185,12 +206,52 @@ class _Records(_Evidence):
             name = " ".join(str(v) for v in (cell.get("field", "").replace("_", " "), meaning.get("label"),
                                              meaning.get("label_zh"), meaning.get("label_en")) if v)
             got = values_in(f"{cell.get('value')} {cell.get('unit') or ''}")
-            self.words += f" {name} {cell.get('value')}"
-            self.dated.append((name, got.dates))
+            self.cells.append((name, str(cell.get("value")), got))
             self.values.dates |= got.dates
             self.values.numbers |= got.numbers
             self.values.codes |= got.codes | values_in(" ".join(map(str, (cell.get("entity_keys") or {}).values()))).codes
             self.read_at |= values_in(str(cell.get("as_of") or "")).dates
+
+    def without_read_time(self, sentence: str) -> str:
+        """去掉「截至 12 月 23 日」「12 月 23 日查询」里的那个日期。"""
+        text = _plain(sentence)
+
+        def drop(match: re.Match) -> str:
+            marked = _BEFORE_AS_OF.search(match.string[:match.start()]) or _AFTER_AS_OF.match(match.string, match.end())
+            return " " if marked and all(_dated(d, self.read_at) for d in values_in(match[0]).dates) else match[0]
+
+        for form in _DATES:
+            text = form.sub(drop, text)
+        return text
+
+    def why_not(self, sentence: str, said: Values) -> str:
+        """数字都对得上之后，说法对不对得上。"""
+        for day in said.dates:
+            names = [name for name, _, got in self.cells if _dated(day, got.dates)]
+            planned = bool(_PLANNED.search(sentence))
+            if (all(_PLANNED.search(n) for n in names) and (not planned or _ACTUAL.search(sentence))
+                    or planned and all(_ACTUAL.search(n) for n in names)):
+                return "planned_or_actual"
+        # 字段名只有句子用到了它的值才算：余额那一格不能给「已送达」作证
+        known = " | ".join(value if not (any(_dated(d, got.dates) for d in said.dates) or got.numbers & said.numbers)
+                           else f"{name} | {value}" for name, value, got in self.cells).lower()
+        words = set(re.findall(r"[a-z]+", re.sub(rf"\b{_NOT_YET}[\s-]+[a-z]+", " ", known))) | _LINKING_EN
+        if any(w not in words for w in re.findall(r"[a-z]+", said.rest.lower())):
+            return "unverified_wording"
+        return "" if all(_spelled_from(run, known) for run in re.findall(r"[\u4e00-\u9fff]+", said.rest)) else "unverified_wording"
+
+
+def _spelled_from(run: str, known: str) -> bool:
+    """这串汉字能不能拆成连接词和记录里的字。「未付款」「应付款」不能拿来拼「付款」。"""
+    reached = {0}
+    for i in range(len(run)):
+        if i not in reached:
+            continue
+        for j in range(i + 1, len(run) + 1):
+            piece = run[i:j]
+            if piece in _LINKING_ZH or (len(piece) > 1 and re.search(rf"(?<![未不没无待应]){piece}", known)):
+                reached.add(j)
+    return len(run) in reached
 
 
 @dataclass
@@ -232,7 +293,7 @@ def check_reply(text: str, *, cells: list[dict] = (), policies: Iterable[str] = 
 
 
 def _why_not(sentence: str, records: _Records, evidence: list[_Evidence], codes: set[str], asks: bool) -> str:
-    said = values_in(sentence)
+    said = values_in(records.without_read_time(sentence))
     if said.codes - codes:
         return "unknown_code"
     if not said.dates and not said.numbers:
@@ -243,20 +304,10 @@ def _why_not(sentence: str, records: _Records, evidence: list[_Evidence], codes:
         return "promise"
     if _NOT_NEEDED.search(sentence):
         return "negated"
-    dates = {d for d in said.dates if not (_AS_OF.search(sentence) and _dated(d, records.read_at))}
-    if not dates and not said.numbers:
-        return "nothing_to_check"       # 只有查询时间，没有别的能核的
-    backing = [e for e in evidence if all(_dated(d, e.values.dates) for d in dates) and said.numbers <= e.values.numbers]
+    backing = [e for e in evidence if all(_dated(d, e.values.dates) for d in said.dates) and said.numbers <= e.values.numbers]
     if not backing:
         return "no_source"
-    stated = _CONDITION.sub(" ", sentence)
-    # 靠业务记录作证时，「于 8 月 20 日开料」这种不带「已」的也是在说发生了什么
-    if (_DONE.search(stated) or backing == [records]) and any(w.lower() not in records.words.lower() for w in _HAPPENED.findall(stated)):
-        return "unverified_event"
-    if backing == [records] and not _NOT.search(sentence):
-        for day in dates:
-            names = [name for name, known in records.dated if _dated(day, known)]
-            if (_ACTUAL.search(sentence) and all(_PLANNED.search(n) for n in names)
-                    or _PLANNED.search(sentence) and all(_ACTUAL.search(n) for n in names)):
-                return "planned_or_actual"
-    return ""
+    # 点了单号的也是在说这位客户的事，政策里碰巧有同一个数不算
+    if not said.codes and any(e is not records for e in backing) and not _ABOUT_THIS_CASE.search(_CONDITION.sub(" ", sentence)):
+        return ""
+    return records.why_not(sentence, said) if records in backing else "unverified_wording"
