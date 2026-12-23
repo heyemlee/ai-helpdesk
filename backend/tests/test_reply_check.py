@@ -67,6 +67,12 @@ def test_a_request_for_details_reaches_the_customer(text):
     "请发一下照片我们安排补发。",
     "请发一下订单号，目前无法确认但会给您换。",
     "请发一下订单号，我帮您查过在路上。",
+    "Could you share your order number so we can check when your replacement doors ship?",
+    "Please send a photo so we can verify your free replacement.",
+    "请发一下订单号，目前无法确认送达时间不过运费全免。",
+    "请发一下订单号，我们核实补发时间。",
+    "请发一下订单号，付款日期运费全免。",
+    "请发一下订单号，没有补发的门板照片。",
     "请发一下订单号，这笔费用不收。", "请发一下订单号，一定给您处理好。",
     "Please send your order number, there is no charge.", "Please send your order number, delivery is guaranteed.",
     "Please send a photo, once you do your refund goes out.",
@@ -209,6 +215,17 @@ def test_a_status_the_record_does_not_state_is_withheld(claim):
 def test_the_records_own_wording_passes():
     for text in ("Your balance due is $150.", "J26-00163 的未付余额是 150 美元。"):
         assert check_reply(text, cells=BALANCE).text == text
+
+
+@pytest.mark.parametrize("label,claims", [
+    ("Amount not fully paid", ["Your balance due of $150 is paid.", "The amount paid is $150."]),
+    ("Quantity not yet delivered", ["The $150 order was delivered."]),
+    ("未及时付款金额", ["J26-00163 的付款金额是 150 美元。", "J26-00163 已付款 150 美元。"]),
+])
+def test_a_negated_label_is_not_read_as_its_opposite(label, claims):
+    for claim in claims:
+        assert reasons(claim, cells=[cell("balance_due", 150, label, unit="USD")]) == ["unverified_wording"]
+    assert check_reply("J26-00163 的未及时付款金额是 150 美元。", cells=[cell("x", 150, "未及时付款金额", unit="USD")]).text
 
 
 def test_a_query_date_does_not_excuse_another_date():

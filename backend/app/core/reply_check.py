@@ -131,7 +131,14 @@ _ASK = re.compile(
     rf"|^(?:请|麻烦|烦请)?(?:您|你)?(?:把|将)[^。]{{0,8}}?(?:{_MATERIAL})[^。]{{0,8}}?(?:发给我|发我|告诉我|提供给我)们?"
     rf"|^(?:发|提供|给)[^。]{{0,6}}?(?:{_MATERIAL})(?:也行|也可以|即可)$"
     rf"|^(?:(?:could|can|would|will)\s+you|please)\b[^.]{{0,24}}?\b(?:share|send|provide|tell|give|confirm)\b[^.]{{0,40}}?(?:{_MATERIAL})", re.I)
-_SO_I_CAN = re.compile(r"\bso (?:that )?(?:i|we) can (?:check|look|verify|find)\b(?:(?!\b(?:and|then|but|will|before)\b|['’]ll\b).)*$", re.I)
+_SO_I_CAN = re.compile(r"\bso (?:that )?(?:i|we) can (?:check|look|verify|find)\b(.*)$", re.I)
+# 「好让我查……」后面能接的：查单子、查政策适不适用。「查您的新门板何时发货」等于答应了换新
+_TO_CHECK_EN = frozenset(
+    "whether if that this the it your order orders delivery status record records details date policy rule applies apply "
+    "to for on of up into".split())
+# 还查不了、要去查的是什么，只认这些
+_TO_CHECK_ZH = (r"(?:一下|您的|这单|这张|订单|柜子|柜体|门板|送货|签收|送达|送到|到货|发货|实际|日期|时间|进度|状态|情况|记录"
+                r"|是否|是哪天|哪天|哪一天|什么时候|何时|的|和)*")
 # 追问整句只能由这些词组成。「请发照片，我们换门板」「please send it and I'll tell our manager」夹带的
 # 说法千变万化，拦不完，所以只认要资料用得着的词
 _ASKING_ZH = frozenset(
@@ -146,11 +153,11 @@ _ASKING_EN = frozenset(
 # 追问那句里可以带的别的分句：手边没有怎么办、现在还查不了、拿到之后去查。都不说业务上怎么了
 _AROUND_ASK = re.compile(
     rf"^(?:可以|好的|您好|你好|sure|of course|hi|hello|thanks|thank you)$"
-    rf"|^(?:如果|若|要是)?(?:您|你)?(?:手边|手头|暂时|现在)*(?:没有|有|找不到|记不清)[^。]{{0,6}}?(?:{_MATERIAL})(?:的话)?$"
+    rf"|^(?:如果|若|要是)?(?:您|你)?(?:手边|手头|暂时|现在)*(?:没有|有|找不到|记不清)(?:这单的?|对应的?|相关的?)?(?:{_MATERIAL})(?:的话)?$"
     rf"|^if you (?:have|can find|know) (?:it|them|one|(?:the|your) (?:{_MATERIAL}))$"
-    r"|^(?:目前|现在|暂时|这边)?(?:还|暂时)?(?:无法|不能|没法)(?:确认|查到|核实|查询)[^。但会后我给换所因]{0,30}$"
-    r"|^(?:以便|方便)?(?:我|我们)(?:才能|好|可以|再)?(?:帮您|为您|给您)?(?:查询?|核对|核实|确认)(?:一下|这单|订单|送货|签收|送达|到货|实际|日期|进度|状态|情况|记录|的|和)*$"
-    r"|^(?:以及|和)?(?:付款日期|付款方式|退款原因|问题描述)[^。]{0,10}$", re.I)
+    rf"|^(?:目前|现在|暂时|这边)?(?:还|暂时)?(?:无法|不能|没法)(?:确认|查到|核实|查询){_TO_CHECK_ZH}$"
+    rf"|^(?:以便|方便)?(?:我|我们)(?:才能|好|可以|再)?(?:帮您|为您|给您)?(?:查询?|核对|核实|确认){_TO_CHECK_ZH}$"
+    r"|^(?:以及|和)?(?:付款日期|付款方式|退款原因|问题描述)(?:(?:、|和|以及)(?:付款日期|付款方式|退款原因|问题描述))*$", re.I)
 _CLAUSE = re.compile(r"[，,；;：:]|\s[—–-]\s")
 
 _DONE = re.compile(r"已|过了|(?<!不)了[，。！]?$|\b(?:has|have)\s+(?:been|already|\w+(?:ed|nt|ne)\b)|\b(?:was|were|is|been|already)\b|['’]ve\b", re.I)
@@ -166,7 +173,8 @@ _LINKING_ZH = frozenset(
 _LINKING_EN = frozenset(
     "hi hello the a an your this it its s is are was were has have been on in at for of to and with by as according "
     "order number system record records show shows checked queried current currently actual date".split())
-_NOT_YET = r"(?:not|no|never|pending|awaiting|to be|un)"
+_NEGATED_EN = re.compile(r"\b(?:not|no|never|non|un|without|pending|awaiting|outstanding|unpaid|yet|to be)\b", re.I)
+_NEGATED_ZH = "未不没无待应尚非"
 
 
 def _made_of(text: str, chinese: Container[str], english: Container[str]) -> bool:
@@ -188,7 +196,11 @@ def is_ask(sentence: str) -> bool:
     clauses = [c.strip() for c in _CLAUSE.split(sentence.strip().rstrip("。.！!？?")) if c.strip()]
 
     def only_asks(clause: str) -> bool:
-        clause = _SO_I_CAN.sub("", clause)
+        purpose = _SO_I_CAN.search(clause)
+        if purpose:
+            if not _made_of(purpose[1], (), _TO_CHECK_EN):
+                return False
+            clause = clause[:purpose.start()]
         return bool(_ASK.search(clause)) and _made_of(clause, _ASKING_ZH | _MATERIALS_ZH, _ASKING_EN)
 
     return (any(only_asks(c) for c in clauses) and all(only_asks(c) or _AROUND_ASK.search(c) for c in clauses)
@@ -205,11 +217,21 @@ class _Cell:
     of: set[str]            # 这一行是哪张单、哪个柜
 
     def states(self, words: str) -> bool:
-        """这些字是不是都出自这一格。「未付款」「应付款」不能拿来给「付款」作证。"""
-        known = f"{self.name} | {self.value}".lower()
-        english = set(re.findall(r"[a-z]+", re.sub(rf"\b{_NOT_YET}[\s-]+[a-z]+", " ", known)))
-        chinese = {run[i:j] for run in re.findall(r"[\u4e00-\u9fff]+", known) for i in range(len(run))
-                   for j in range(i + 2, len(run) + 1) if not i or run[i - 1] not in "未不没无待应"}
+        """
+        这些字是不是都出自这一格。
+
+        带否定的名字拆开来意思就反了：「Amount not fully paid」里有 paid，「未及时付款」里有「付款」。
+        所以中文只认整个词，英文整段不认。
+        """
+        english: set[str] = set()
+        chinese: set[str] = set()
+        for part in f"{self.name}|{self.value}".lower().split("|"):
+            if not _NEGATED_EN.search(part):
+                english.update(re.findall(r"[a-z]+", part))
+            for run in re.findall(r"[\u4e00-\u9fff]+", part):
+                chinese.add(run)
+                if not any(c in run for c in _NEGATED_ZH):
+                    chinese.update(run[i:j] for i in range(len(run)) for j in range(i + 2, len(run) + 1))
         return _made_of(words, chinese | _LINKING_ZH, english | _LINKING_EN)
 
 
@@ -229,7 +251,7 @@ class _Records:
             if cell.get("unit") == "count":     # 计数要带「计数」字样，只由程序排版
                 continue
             meaning = cell.get("column_metadata") or {}
-            name = " ".join(str(v) for v in (cell.get("field", "").replace("_", " "), meaning.get("label"),
+            name = "|".join(str(v) for v in (cell.get("field", "").replace("_", " "), meaning.get("label"),
                                              meaning.get("label_zh"), meaning.get("label_en")) if v)
             unit = str(cell.get("unit") or "")
             got = values_in(f"{cell.get('value')} {unit}")
