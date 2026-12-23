@@ -173,7 +173,7 @@ def test_anything_else_is_withheld(text, why):
 def test_the_planned_date_is_not_told_as_the_actual_one():
     planned = [cell("delivery_date", name="计划送货日期")]
     assert reasons("实际是 2026-08-20 到的。", cells=planned) == ["planned_or_actual"]
-    assert check_reply("计划 2026-08-20 送货。", cells=planned).text
+    assert check_reply("计划送货日期是 2026-08-20。", cells=planned).text
     both = [*planned, cell()]
     assert check_reply("实际送达日期是 2026-08-20。", cells=both).text
 
@@ -237,9 +237,45 @@ def test_a_negated_label_is_not_read_as_its_opposite(label, claims):
     assert check_reply("J26-00163 的未及时付款金额是 150 美元。", cells=[cell("x", 150, "未及时付款金额", unit="USD")]).text
 
 
+@pytest.mark.parametrize("field,label,value,unit,claims,fine", [
+    ("refund_amount", "退款金额", 150, "USD",
+     ["J26-00163 已退款 150 美元。", "J26-00163 退款 150 美元。", "J26-00163 的退款金额已是 150 美元。", "Your refund is $150."],
+     "J26-00163 的退款金额是 150 美元。"),
+    ("payment_amount", "付款金额", 150, "USD", ["J26-00163 已付款 150 美元。"], "J26-00163 的付款金额是 150 美元。"),
+    ("refund_request_date", "退款申请日期", "2026-08-20", None,
+     ["J26-00163 于 2026-08-20 退款。", "Your refund was on 2026-08-20."], "J26-00163 的退款申请日期是 2026-08-20。"),
+])
+def test_a_field_that_names_an_action_does_not_say_it_happened(field, label, value, unit, claims, fine):
+    cells = row("J26-00163", 0, cell(field, value, label, unit=unit))
+    for claim in claims:
+        assert reasons(claim, cells=cells) == ["unverified_wording"]
+    assert check_reply(fine, cells=cells).text == fine
+
+
+def test_a_field_that_records_the_event_may_say_so():
+    cells = row("J26-00163", 0, cell("paid_amount", 150, "已付款金额", unit="USD"))
+    assert check_reply("J26-00163 已付款 150 美元。", cells=cells).text
+
+
 def test_a_query_date_does_not_excuse_another_date():
     text = "We checked on 2026-12-23: J26-00163 was delivered on 2026-12-23 and the balance is $150."
     assert reasons(text, cells=[cell(name="delivered"), *BALANCE]) == ["no_source"]
+
+
+def test_a_date_whose_description_says_planned_must_be_told_as_planned():
+    """真实字段：orders.delivery_date 的名字只写「交付日期」，delivery.delivered_date 才是实际的。"""
+    def real(field, zh, en, about):
+        c = cell(field)
+        return row("J26-00163", 0, {**c, "column_metadata": {"label_zh": zh, "label_en": en, "description": about}})
+
+    plan = real("delivery_date", "交付日期", "Delivery date", "计划送货日期。实际送达日期在 svc_db.delivery.delivered_date。")
+    for text in ("J26-00163 的交付日期是 2026-08-20。", "Your delivery date is August 20, 2026.", "J26-00163 已于 2026-08-20 交付。"):
+        assert reasons(text, cells=plan) == ["planned_or_actual"]
+    for text in ("J26-00163 的计划交付日期是 2026-08-20。", "Your planned delivery date is August 20, 2026."):
+        assert check_reply(text, cells=plan).text == text
+    done = real("delivered_date", "实际送达日期", "Actual delivery date", "实际送达日期。尚未送达时为空。")
+    for text in ("J26-00163 已于 2026-08-20 送达。", "J26-00163 was delivered on 2026-08-20.", "Your actual delivery date is August 20, 2026."):
+        assert check_reply(text, cells=done).text == text
 
 
 def test_the_customers_own_numbers_prove_nothing():

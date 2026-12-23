@@ -184,6 +184,9 @@ _PLAIN_TEXT = re.compile(r"[a-z\u4e00-\u9fff\s,.:;!()'\"，。：；！（）、
 _BULLET = re.compile(r"^\s*[-•·]\s+")
 _NEGATED_EN = re.compile(r"\b(?:not|no|never|non|un|without|pending|awaiting|outstanding|unpaid|yet|to be)\b", re.I)
 _NEGATED_ZH = "未不没无待应尚非"
+# 记的是已经发生的事的字段（实际送达日期、paid_amount）。「退款金额」不算：它没说钱退了没有
+_HAPPENED = re.compile(
+    r"实际|已|\b(?:actual|delivered|shipped|dispatched|received|signed|installed|completed|finished|paid|refunded|cancell?ed|closed|sent)\b", re.I)
 
 
 def _made_of(text: str, chinese: Container[str], english: Container[str]) -> bool:
@@ -227,23 +230,31 @@ class _Cell:
     value: str
     values: Values
     of: set[str]            # 这一行是哪张单、哪个柜
+    planned: bool = False   # 是计划，不是已经发生的
 
     def states(self, words: str) -> bool:
         """
         这些字是不是都出自这一格。
 
-        带否定的名字拆开来意思就反了：「Amount not fully paid」里有 paid，「未及时付款」里有「付款」。
-        所以中文只认整个词，英文整段不认。
+        名字拆开来意思会变：「Amount not fully paid」里有 paid，「退款金额」里有「退款」，加个「已」就成了
+        已退款。所以只有记着已发生的事的字段可以拆开说；别的字段要说出完整的名字，也不能用「已」。
+        带否定的，中文只认整个词，英文整段不认。
         """
-        english: set[str] = set()
-        chinese: set[str] = set()
-        for part in f"{self.name}|{self.value}".lower().split("|"):
-            if not _NEGATED_EN.search(part):
-                english.update(re.findall(r"[a-z]+", part))
-            for run in re.findall(r"[\u4e00-\u9fff]+", part):
-                chinese.add(run)
-                if not any(c in run for c in _NEGATED_ZH):
-                    chinese.update(run[i:j] for i in range(len(run)) for j in range(i + 2, len(run) + 1))
+        parts = [(part, bool(_NEGATED_EN.search(part)), re.findall(r"[\u4e00-\u9fff]+", part))
+                 for part in f"{self.name}|{self.value}".lower().split("|")]
+        happened = any(_HAPPENED.search(part) and not no and not any(c in part for c in _NEGATED_ZH) for part, no, _ in parts)
+        names = [set(re.findall(r"[a-z]+", part)) for part, no, _ in parts if not no]
+        english = set().union(*names)
+        chinese = {run for _, _, runs in parts for run in runs}
+        if happened:
+            chinese |= {run[i:j] for run in chinese if not any(c in run for c in _NEGATED_ZH)
+                        for i in range(len(run)) for j in range(i + 2, len(run) + 1)}
+        else:
+            used = set(re.findall(r"[a-z]+", words.lower())) - _LINKING_EN - {"planned", "scheduled"}
+            if "已" in words or used and not any(name - _LINKING_EN and name - _LINKING_EN <= used for name in names):
+                return False
+        if self.planned:        # 名字里常没写「计划」，但句子必须说（why_not 会查）
+            english, chinese = english | {"planned", "scheduled"}, chinese | {"计划"}
         words = _BULLET.sub("", words)
         return bool(_PLAIN_TEXT.fullmatch(words)) and _made_of(words, chinese | _LINKING_ZH, english | _LINKING_EN)
 
@@ -269,7 +280,10 @@ class _Records:
                                              meaning.get("label_zh"), meaning.get("label_en")) if v)
             unit = str(cell.get("unit") or "")
             got = values_in(f"{cell.get('value')} {unit}")
-            self.cells.append(_Cell(name, str(cell.get("value")), got, row))
+            # orders.delivery_date 只叫「交付日期」，说明里才写着是计划送货日期
+            about = f"{meaning.get('description') or ''} {meaning.get('business_usage') or ''}"
+            planned = bool(_PLANNED.search(name) or _PLANNED.search(about) and not _HAPPENED.search(name))
+            self.cells.append(_Cell(name, str(cell.get("value")), got, row, planned))
             self.values.dates |= got.dates
             self.values.numbers |= got.numbers
 
@@ -300,7 +314,7 @@ class _Records:
             if len({c.value for c in rows if c.name == cell.name}) > 1:
                 return "which_record"
             planned = bool(_PLANNED.search(sentence))
-            if said.dates and (_PLANNED.search(cell.name) and (not planned or _ACTUAL.search(sentence))
+            if said.dates and (cell.planned and (not planned or _ACTUAL.search(sentence))
                                or planned and _ACTUAL.search(cell.name)):
                 why = "planned_or_actual"
             elif cell.states(said.rest):
