@@ -193,3 +193,42 @@ class TestSummaryIsAppendedAtomically:
 
         summary = await manager._redis.get(manager._summary_key("u1", "c1"))
         assert "第一段摘要" in summary and "第二段摘要" in summary
+
+
+class TestTheCustomersLanguageOutlivesTheTrimmedMessages:
+    """原话裁掉之后，留下来的可能全是订单号，看不出客户在用哪种语言。"""
+
+    async def _bare_codes(self, manager, start=0, n=MemoryManager.COMPRESS_AT):
+        for i in range(start, start + n):
+            await manager.add_message("u1", "c1", MsgRole.USER, f"J26-{i:05d}")
+
+    async def test_it_is_kept_when_only_codes_are_left(self, manager):
+        manager._cross_session = False
+        _install_summariser(manager)
+        await manager.add_message("u1", "c1", MsgRole.USER, "Where is it?")
+        await manager.add_message("u1", "c1", MsgRole.USER, "我的柜子到哪了")
+        await manager.add_message("u1", "c1", MsgRole.ASSISTANT, "Please share the order number.")
+        await self._bare_codes(manager)
+
+        context = await manager.get_context("u1", "c1")
+        assert all(m.content.startswith("J26-") for m in context.recent_messages)
+        assert context.earlier_language == "zh"
+        assert await manager.reply_language("u1", "c1", "J26-00038") == "zh"
+        # 再压一次，裁掉的全是订单号：上一次记下的还在
+        await self._bare_codes(manager, start=100)
+        assert (await manager.get_context("u1", "c1")).earlier_language == "zh"
+
+    async def test_what_is_still_in_memory_wins_over_it(self, manager):
+        manager._cross_session = False
+        _install_summariser(manager)
+        await manager.add_message("u1", "c1", MsgRole.USER, "我的柜子到哪了")
+        await self._bare_codes(manager)
+        await manager.add_message("u1", "c1", MsgRole.USER, "Let us switch to English")
+        assert await manager.reply_language("u1", "c1", "J26-00038") == "en"
+
+    async def test_another_conversation_does_not_inherit_it(self, manager):
+        manager._cross_session = False
+        _install_summariser(manager)
+        await manager.add_message("u1", "c1", MsgRole.USER, "我的柜子到哪了")
+        await self._bare_codes(manager)
+        assert await manager.reply_language("u1", "c2", "J26-00038") == "en"

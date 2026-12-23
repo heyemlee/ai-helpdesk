@@ -2273,6 +2273,7 @@ async def _handoff_dead_run(run, reason: str) -> dict[str, Any]:
     的就是那一张。回答文案只说能如实说的：没答上来，需要人工。
     """
     from app.agents.agent_orchestrator import customer_text
+    from app.core.text_lang import reply_language
 
     _close_lost_turns(run, "dead_letter")
     scope = RunScope(run.run_id, run.attempt, instance=_INSTANCE)
@@ -2296,8 +2297,15 @@ async def _handoff_dead_run(run, reason: str) -> dict[str, Any]:
     finally:
         request_id_var.reset(token)
     ticket_id = ticket.id if ticket is not None else None
+    try:
+        # 这一轮可能没走到准备阶段就没了，语言在这里按同一条规则判
+        language = await _memory.reply_language(run.user_id, run.conv_id, run.message)
+    except Exception:
+        # 进死信往往就是因为 Redis 不通：读不到之前的话就只看这一句，不能连结局都给不出来
+        logger.warning("死信 run %s 读不到会话记忆，回复语言只按这一句判", run.run_id, exc_info=True)
+        language = reply_language(run.message)
     body = ChatResponse(
-        conv_id=run.conv_id, response=customer_text(run.message, "run_failed"), intent="other",
+        conv_id=run.conv_id, response=customer_text(language, "run_failed"), intent="other",
         agent_type="system", primary_agent="system", escalated=True, latency_ms=0.0,
         handoff=True, handoff_reason=reason, answer_confidence=0.0,
         request_id=run.request_id, turn_id=run.turn_id, ticket_id=ticket_id,

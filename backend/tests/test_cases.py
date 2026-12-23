@@ -186,6 +186,27 @@ async def test_human_input_is_recorded_without_ai_draft_or_notification(pair):
     assert not c["drafts"] and any(m["content"] == "人工补料" for m in c["messages"])
 
 
+@pytest.mark.parametrize("texts,languages", [
+    (["门板少了两块", "J26-00038", ""], ["zh", "zh", "zh"]),
+    # The line stored for an input without text is Chinese; the employee did not write it.
+    (["Two doors are missing", "", "J26-00038"], ["en", "en", "en"]),
+    (["J26-00038", "门板少了两块", "Two doors are missing", "J26-00038"], ["en", "zh", "en", "en"]),
+    (["", "J26-00038"], ["zh", "en"]),
+])
+async def test_an_input_without_words_keeps_the_language_of_the_case(pair, texts, languages):
+    a, _ = pair
+    receipt, seen = None, []
+    for i, text in enumerate(texts):
+        if receipt is None:
+            body = new().model_copy(update={"message": text, "facts": {"model": "W3012"}})
+        else:
+            c = await a.get(ACTOR, receipt["case_id"])
+            body = follow(c, message=text, facts={"quantity": str(i)})
+        receipt = await a.accept_input(ACTOR, body)
+        seen.append((await claim(a, receipt)).case_context["snapshot"]["language"])
+    assert seen == languages
+
+
 async def test_draft_approval_binds_version_hash_control_and_reopen(pair):
     a, b = pair
     r = await a.accept_input(ACTOR, new())

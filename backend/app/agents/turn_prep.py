@@ -180,13 +180,12 @@ async def prepare_turn(
     工作台显示的"回答依据"和学习模式的讲解都只来自这里——前端自己推断不出
     这一轮有没有查库，推断出来的也不能当事实显示。
     """
-    from app.core.business_facts import language_of
     from app.core.lookup_scope import make_goal
     from app.core.policy_scope import policy_reference_times
+    from app.core.text_lang import EN, reply_language
     from app.runs.memo import current_run
     from app.tools.turn_tools import business_grounding, knowledge_grounding
     reference_times = policy_reference_times((case_context or {}).get("policy_scope"))
-    response_language = (case_context or {}).get("language") or language_of(message)
     original_message = message
     prefetch = deps.prefetch
     recorder = events()
@@ -200,13 +199,22 @@ async def prepare_turn(
             for m in mem_ctx.recent_messages[-5:]
         ] if mem_ctx.recent_messages else None
         memory_text = mem_ctx.to_prompt_text()
-        _record_memory(recorder, mem_ctx, memory_text, history)
+        # 这一轮用什么语言回客户，只在这里定一次，后面都用它。看的是整段工作记忆，
+        # 不是上面截出来的 5 条：客户可能连着几句都只发了订单号
+        response_language = reply_language(
+            message, [m.content for m in mem_ctx.recent_messages or [] if m.role.value == "user"],
+            default=getattr(mem_ctx, "earlier_language", "") or EN)
+        _record_memory(recorder, mem_ctx, memory_text, history, response_language)
     else:
         # A durable, explicit Case snapshot replaces conversational memory. It
         # cannot leak another problem's history, even in the same conversation.
         history = case_context.get("messages", [])[-6:-1]
         memory_text = _case_memory(case_context)
-        recorder.emit("memory_loaded", {"source": "case", "chars": len(memory_text)},
+        # 工单的语言在收件时就定了（tickets/cases.py），和快照里其它内容一起冻结
+        response_language = case_context.get("language") or reply_language(
+            message, [m["content"] for m in history if m.get("role") == "user"])
+        recorder.emit("memory_loaded", {"source": "case", "chars": len(memory_text),
+                                        "response_language": response_language},
                       {"text": memory_text, "recent": history, "reference_times": reference_times})
         facts = case_context.get("facts") or {}
         refs = case_context.get("order_refs") or [facts.get("order_ref", {}).get("value", "")]
@@ -453,14 +461,19 @@ def _turn_context(
 
 # ── 事件日志（app/events/）────────────────────────────────────────────────────
 
-def _record_memory(recorder: TurnRecorder, mem_ctx: Any, text: str, history: list[dict] | None) -> None:
-    """memory_loaded：结构里只有条数和字数，原文（记忆上下文、给意图识别的最近 5 条）放 body。"""
+def _record_memory(recorder: TurnRecorder, mem_ctx: Any, text: str, history: list[dict] | None,
+                   response_language: str) -> None:
+    """
+    memory_loaded：结构里只有条数、字数和定下来的回复语言，原文（记忆上下文、给意图识别的
+    最近 5 条）放 body。回复语言要记：它可能来自这 5 条之外的话，重放时推不出来。
+    """
     recorder.emit("memory_loaded", {
         "recent": len(getattr(mem_ctx, "recent_messages", None) or []),
         "summary": bool(getattr(mem_ctx, "summary", "")),
         "history": len(getattr(mem_ctx, "relevant_history", None) or []),
         "profile_keys": len(getattr(mem_ctx, "user_profile", None) or {}),
         "chars": len(text),
+        "response_language": response_language,
     }, {"text": text, "recent": history or []})
 
 
