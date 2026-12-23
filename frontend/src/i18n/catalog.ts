@@ -483,6 +483,7 @@ export const EN = {
   'tk.conv': 'Conversation ID',
   'tk.requestId': 'Request ID',
   'tk.reason.raw': 'Reason as recorded',
+  'tk.again': 'Handed off again since',
   // 转人工原因：后端固定句式的逐条对译（lib/handoff.ts），数字照抄
   'ho.bothFailed': 'Neither the specialist nor the general assistant could produce a reply.',
   'ho.noAgent': 'No assistant was available to answer.',
@@ -1245,6 +1246,7 @@ export const ZH: Record<Key, string> = {
   'tk.conv': '会话 ID',
   'tk.requestId': '请求 ID',
   'tk.reason.raw': '系统记录的原因原文',
+  'tk.again': '之后又转人工',
   'ho.bothFailed': '专家 Agent 与通用 Agent 均执行失败',
   'ho.noAgent': '没有可用的 Agent 实例',
   'ho.streamFailed': 'Agent 流式执行失败',

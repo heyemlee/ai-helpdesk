@@ -937,6 +937,7 @@ async def _create_handoff_ticket(
                 last_message=message,
                 turn_id=turn_id,
                 reuse_open=True,
+                instance=_INSTANCE,
                 **once,
             )
         except Exception:
@@ -945,13 +946,13 @@ async def _create_handoff_ticket(
         # **先落待发送记录再发**（TicketNotifier.enqueue 内部做的第一件事）。
         # 反过来的话，发送与落记录之间进程挂掉，这次通知就没有任何痕迹——
         # 那正是原来的形态：一个 fire-and-forget task，连 HTTP 状态都不看。
-        # 沿用的工单也走一遍：一张工单只入队一次，上次没来得及落的这次补上。
+        # 沿用已有工单的也发：值班的人要知道客户又转了一次、为什么。
         _spawn_background(_ticket_notifier.enqueue(ticket))
     ticket_id = ticket.id if ticket is not None else None
     fields = _ticket_fields(result, ticket_id)
     events().emit("ticket_created", {"ticket_id": fields["ticket_id"], "status": fields["ticket_status"],
                                      "notification": fields["ticket_notification"],
-                                     **({"reused": True} if ticket is not None and ticket.reused else {})})
+                                     **({"reused": True} if ticket is not None and ticket.again else {})})
     return ticket_id
 
 
@@ -959,12 +960,12 @@ def _tell_ticket(result, ticket_id: str | None, language: str) -> str:
     """
     工单落了库，才在回答末尾告诉客户已经转人工和工单号；返回加上去的那一段（没加是空串）。
 
-    编排器写转人工文案时工单还没建，那时说"已经转了"没有依据。会话里早有工单的，
-    编排器已经报过同一个号，这里不再说第二遍。
+    编排器写转人工文案时这一步还没做，说"已经转了"没有依据，所以工单号只在这里报：
+    会话里原来那张可能刚被关掉，落库时换成了新的一张。
     """
     from app.agents.agent_orchestrator import customer_text
 
-    if not result.handoff or not ticket_id or ticket_id in result.response:
+    if not result.handoff or not ticket_id:
         return ""
     told = "\n\n" + customer_text(language, "handoff_filed").format(ticket=ticket_id)
     result.response += told
@@ -1332,8 +1333,8 @@ async def _prepare_request(req: "ChatRequest", conv_id: str, user_id: str, progr
     )
     if _ticket_store is not None:
         try:
-            found = await _ticket_store.unfinished(conv_id, user_id)
-            prepared.request.open_ticket = found.id if found else ""
+            prepared.request.has_open_ticket = (
+                await _ticket_store.unfinished(conv_id, user_id, _INSTANCE) is not None)
         except Exception:
             # 查不到只影响措辞：真转人工时，沿用还是新建由落工单那一步决定
             logger.warning("查会话里没关闭的工单失败", exc_info=True)
@@ -2328,7 +2329,7 @@ async def _handoff_dead_run(run, reason: str) -> dict[str, Any]:
                         conv_id=run.conv_id, user_id=run.user_id,
                         reason=f"系统处理失败，转人工：{reason}", request_id=run.request_id,
                         answer_confidence=0.0, last_message=run.message, turn_id=run.turn_id,
-                        ticket_id=deterministic_id("tk_", scope, "handoff"), reuse_open=True,
+                        ticket_id=deterministic_id("tk_", scope, "handoff"), reuse_open=True, instance=_INSTANCE,
                     )
                 except Exception:
                     logger.exception("死信 run %s 的转人工工单没建成", run.run_id)
@@ -2749,6 +2750,7 @@ async def get_ticket(ticket_id: str):
         raise HTTPException(404, f"工单不存在: {ticket_id}")
     return {
         **(await _ticket_payloads([ticket]))[0],
+        "handoffs": await _ticket_store.handoffs(ticket.id),
         "notifications_enabled": _notifications_enabled(),
     }
 
@@ -2870,6 +2872,7 @@ async def update_ticket_status(ticket_id: str, body: TicketStatusRequest):
         raise HTTPException(422, str(exc)) from exc
     return {
         **(await _ticket_payloads([ticket]))[0],
+        "handoffs": await _ticket_store.handoffs(ticket.id),
         "notifications_enabled": _notifications_enabled(),
     }
 

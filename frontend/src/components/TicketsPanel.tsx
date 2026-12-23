@@ -278,6 +278,19 @@ function TicketDetailView({ base, ticketId, onAdopt }: { base: string; ticketId:
           <p className="field-hint">{t('tk.reason.note')}</p>
         </section>
 
+        {!!ticket.handoffs?.length && (
+          <section className="ticket-section" aria-labelledby="tk-again">
+            <h3 id="tk-again">{t('tk.again')}</h3>
+            {ticket.handoffs.map((again) => (
+              <div key={again.id}>
+                <p className="field-hint">{dateTime(again.created_at, lang)}</p>
+                <p className="ticket-quote">{again.message || t('tk.noSummary')}</p>
+                <p className="field-hint">{handoffReason(again.reason, t, lang)}</p>
+              </div>
+            ))}
+          </section>
+        )}
+
         {ticket.turn_id && <TicketTurn base={base} turnId={ticket.turn_id} />}
 
         <section className="ticket-section" aria-labelledby="tk-status">

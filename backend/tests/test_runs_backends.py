@@ -366,8 +366,11 @@ async def test_postgres_keeps_one_open_ticket_per_conversation():
         tickets, conv = PgTicketStore(db), f"conv-{uuid.uuid4().hex[:8]}"
         made = await asyncio.gather(*(tickets.create(conv_id=conv, user_id="u", reason=f"r{i}", turn_id=f"t{i}",
                                                      reuse_open=True) for i in range(8)))
-        assert len({t.id for t in made}) == 1 and sum(not t.reused for t in made) == 1
+        assert len({t.id for t in made}) == 1 and sum(t.again is None for t in made) == 1
         first = made[0].id
+        assert len(await tickets.handoffs(first)) == 7
+        assert await tickets.unfinished(conv, "u", "customer") is None
+        assert (await tickets.create(conv_id=conv, user_id="u", reason="r", reuse_open=True, instance="customer")).id != first
         assert (await tickets.unfinished(conv, "u")).id == first
         assert await tickets.unfinished(conv, "someone-else") is None
 
@@ -375,7 +378,21 @@ async def test_postgres_keeps_one_open_ticket_per_conversation():
         fixed = f"tk_{uuid.uuid4().hex[:12]}"
         later = await tickets.create(conv_id=conv, user_id="u", reason="又来了", ticket_id=fixed, reuse_open=True)
         rerun = await tickets.create(conv_id=conv, user_id="u", reason="重跑", ticket_id=fixed, reuse_open=True)
-        assert (later.id, later.reused, rerun.id, rerun.reused) == (fixed, False, fixed, False)
+        assert (later.id, later.again, rerun.id, rerun.again) == (fixed, None, fixed, None)
+
+        # 沿用的那次重跑：工单已经关了也还是那一张；通知换成这一次的，同一次不重发
+        run = f"tk_{uuid.uuid4().hex[:12]}"
+        reused = await tickets.create(conv_id=conv, user_id="u", reason="又转", ticket_id=run, reuse_open=True)
+        await tickets.update_status(fixed, "resolved")
+        again = await tickets.create(conv_id=conv, user_id="u", reason="又转", ticket_id=run, reuse_open=True)
+        assert reused.id == again.id == fixed and again.again["id"] == run
+        created = await tickets.notify_enqueue(fixed, "http://x", "{}")
+        await tickets.notify_mark(created.id, "delivered", attempts=1)
+        assert await tickets.notify_enqueue(fixed, "http://x", "{}") is None
+        second = await tickets.notify_enqueue(fixed, "http://x", "{2}", again=run)
+        assert await tickets.notify_enqueue(fixed, "http://x", "{2}", again=run) is None
+        row = (await tickets.notify_for([fixed]))[fixed]
+        assert (row.id, row.status, row.payload) == (second.id, "pending", "{2}") and second.id != created.id
     finally:
         await db.close()
 

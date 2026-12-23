@@ -718,7 +718,7 @@ def test_handoff_notice_promises_nothing_the_orchestrator_cannot_know(message):
 
 @pytest.mark.parametrize("key", [
     "handoff_notice", "handoff_after_ask", "agent_error",
-    "all_failed", "unavailable", "service_unavailable", "clarify", "role_primary", "role_supporting",
+    "all_failed", "unavailable", "service_unavailable", "clarify", "handoff_again", "handoff_filed", "role_primary", "role_supporting",
 ])
 def test_every_customer_string_exists_in_both_languages(key):
     """漏一条就是一段中文掉进英文回复里，加新文案时这条会拦住。"""

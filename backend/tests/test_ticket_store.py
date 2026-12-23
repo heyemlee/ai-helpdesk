@@ -102,10 +102,13 @@ async def test_long_last_message_is_truncated(store):
 
 async def test_a_conversation_keeps_one_ticket_until_it_is_closed(store):
     first = await store.create(conv_id="c1", user_id="u", reason="要人工", turn_id="t1", reuse_open=True)
-    assert first.reused is False
+    assert first.again is None
 
     again = await store.create(conv_id="c1", user_id="u", reason="还在等", turn_id="t2", reuse_open=True)
-    assert (again.id, again.reused, again.reason, again.turn_id) == (first.id, True, "要人工", "t1")
+    assert (again.id, again.reason, again.turn_id) == (first.id, "要人工", "t1")
+    assert (again.again["reason"], again.again["turn_id"]) == ("还在等", "t2")
+    [later] = await store.handoffs(first.id)        # 坐席在工单详情里看得到这一次
+    assert (later["reason"], later["turn_id"]) == ("还在等", "t2")
     await store.update_status(first.id, "assigned")
     assert (await store.create(conv_id="c1", user_id="u", reason="r", reuse_open=True)).id == first.id
 
@@ -119,17 +122,40 @@ async def test_another_customers_ticket_is_never_reused(store):
     """会话号可能由客户端给：猜中别人的会话号，也拿不到别人的工单号。"""
     first = await store.create(conv_id="c1", user_id="u", reason="r", reuse_open=True)
     other = await store.create(conv_id="c1", user_id="v", reason="r", reuse_open=True)
-    assert other.id != first.id and other.reused is False
+    assert other.id != first.id and other.again is None
     assert (await store.unfinished("c1", "v")).id == other.id
 
 
 async def test_handoffs_at_the_same_moment_share_one_ticket(store):
     made = await asyncio.gather(*(store.create(conv_id="c1", user_id="u", reason="r", reuse_open=True) for _ in range(8)))
-    assert len({t.id for t in made}) == 1 and sum(not t.reused for t in made) == 1
+    assert len({t.id for t in made}) == 1 and sum(t.again is None for t in made) == 1
 
 
 async def test_a_rerun_gets_its_own_ticket_back(store):
     """排队模式：同一个 run 重跑按工单号找回自己那张，不算沿用。"""
     first = await store.create(conv_id="c1", user_id="u", reason="r", ticket_id="tk_run", reuse_open=True)
     again = await store.create(conv_id="c1", user_id="u", reason="重跑", ticket_id="tk_run", reuse_open=True)
-    assert (again.id, again.reused, again.reason) == (first.id, False, "r")
+    assert (again.id, again.again, again.reason) == (first.id, None, "r")
+
+
+async def test_a_rerun_that_reused_a_ticket_keeps_it_after_it_is_closed(store):
+    first = await store.create(conv_id="c1", user_id="u", reason="r", reuse_open=True)
+    await store.create(conv_id="c1", user_id="u", reason="又转", ticket_id="tk_run", reuse_open=True)
+    await store.update_status(first.id, "resolved")
+    rerun = await store.create(conv_id="c1", user_id="u", reason="又转", ticket_id="tk_run", reuse_open=True)
+    assert rerun.id == first.id and rerun.again["id"] == "tk_run"
+    assert len(await store.handoffs(first.id)) == 1 and (await store.stats())["total"] == 1
+
+
+async def test_a_ticket_is_only_reused_by_the_instance_that_filed_it(store):
+    """两个实例共用工单表，会话号和客户号可能撞上。"""
+    staff = await store.create(conv_id="c1", user_id="anonymous", reason="r", reuse_open=True, instance="staff")
+    assert await store.unfinished("c1", "anonymous", "customer") is None
+    customer = await store.create(conv_id="c1", user_id="anonymous", reason="r", reuse_open=True, instance="customer")
+    assert customer.id != staff.id and customer.again is None
+    assert (await store.unfinished("c1", "anonymous", "staff")).id == staff.id
+
+
+async def test_a_ticket_from_before_handoffs_were_recorded_is_not_reused(store):
+    old = await store.create(conv_id="c1", user_id="u", reason="r")
+    assert (await store.create(conv_id="c1", user_id="u", reason="r", reuse_open=True)).id != old.id

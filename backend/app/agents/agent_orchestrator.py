@@ -332,8 +332,8 @@ class Request:
     # 这一轮用什么语言回客户，由准备阶段定（core/text_lang.reply_language）。脚手架、程序
     # 渲染的正文、转人工文案都用它，取用一律走 _response_language，不要拿 message 重判
     response_language: str = ""
-    # 这个会话里还没关闭的工单号（准备阶段查的）：有就说已经转了，不再说一遍"需要人工"
-    open_ticket: str = ""
+    # 这个会话里已有没关闭的工单（准备阶段查的）：再转人工时不重复让客户准备资料
+    has_open_ticket: bool = False
     request_id:  str = field(default_factory=lambda: str(uuid.uuid4())[:8])
     # 工具循环打开时由准备阶段挂上（agents/tool_loop.TurnContext）：这一轮能用的工具、
     # 可信身份、去重表和轨迹。为 None 时专家照旧只做一次生成。
@@ -1209,8 +1209,9 @@ _CUSTOMER_TEXT = {
             "这个问题需要由人工客服来处理。"
             "为了加快处理，请准备好订单号或柜号、以及现场照片等相关资料。"
         ),
-        # 工单落库之后才说（api/main._tell_ticket）；会话里已有没关闭的工单时，后面的转人工
-        # 直接用它代替 handoff_notice。只说工单建好了，不说有人收到、会回电：这些没有依据
+        # 会话里已有没关闭的工单时用它代替 handoff_notice：资料上次已经让客户准备过了
+        "handoff_again": "这个问题需要由人工客服来处理。",
+        # 工单落库之后才说（api/main._tell_ticket）。只说工单建好了，不说有人收到、会回电：这些没有依据
         "handoff_filed": (
             "已经为您转人工，工单编号 {ticket}，等人工客服处理。"
             "不用重复提交；有新的情况，直接在这里补充就行。"
@@ -1247,6 +1248,7 @@ _CUSTOMER_TEXT = {
             "To speed things up, please have your order or cabinet number and any "
             "on-site photos ready."
         ),
+        "handoff_again": "This needs to be handled by a member of our team.",
         "handoff_filed": (
             "You've been transferred to our human support queue as ticket {ticket}, waiting for a person to handle it. "
             "You don't need to submit it again; if anything changes, just add it here."
@@ -2103,8 +2105,7 @@ class AgentOrchestrator:
         else:
             body, asks = _strip_customer_asks(answer)
 
-        notice = (_customer_text(req, "handoff_filed").format(ticket=req.open_ticket) if req.open_ticket
-                  else _customer_text(req, "handoff_notice"))
+        notice = _customer_text(req, "handoff_again" if req.has_open_ticket else "handoff_notice")
         if asks and answer_already_sent:
             notice = _customer_text(req, "handoff_after_ask") + notice
         content = f"{body}\n\n{notice}" if body.strip() else notice

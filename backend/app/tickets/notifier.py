@@ -27,7 +27,8 @@ async def _notify_ticket_webhook(url, ticket):
 
 设计取舍：
 
-- **去重靠唯一索引，不靠调用方自觉。** `ticket_id` 唯一：同一张工单只入队一次，
+- **去重靠唯一索引，不靠调用方自觉。** `ticket_id` 唯一：同一次转人工只入队一次
+  （会话里又转一次、沿用同一张工单时，这条记录换成新的那次重新发），
   重试重发的是同一条记录。记录 id 随 `Idempotency-Key` 发出去，接收方也能去重。
 - **按状态码分永久失败与可重试。** 4xx（除 408 / 429）是"这个请求本身有问题"，
   重试一百次也一样，直接判 `failed` 并升级；5xx / 超时 / 连接失败 / 429 才退避重试。
@@ -102,10 +103,12 @@ class TicketNotifier:
         """
         if not self.enabled:
             return
-        payload = json.dumps(
-            {"type": "ticket.created", "ticket": ticket.to_dict()}, ensure_ascii=False
-        )
-        delivery = await self._store.notify_enqueue(ticket.id, self._url, payload)
+        # 沿用已有工单的转人工也要有人知道：原因和原话在 handoff 里，ticket 还是建单时的样子
+        event = ({"type": "ticket.handoff_again", "ticket": ticket.to_dict(), "handoff": ticket.again}
+                 if ticket.again else {"type": "ticket.created", "ticket": ticket.to_dict()})
+        delivery = await self._store.notify_enqueue(
+            ticket.id, self._url, json.dumps(event, ensure_ascii=False),
+            again=ticket.again["id"] if ticket.again else "")
         if delivery is None:
             # 已经登记过。不是错误——重复调用是正常的（重试、并发），
             # 去重就该在这里发生，而不是指望每个调用点都记得只调一次。

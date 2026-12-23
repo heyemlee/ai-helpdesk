@@ -702,7 +702,18 @@ export interface TicketList {
   notifications_enabled?: boolean
 }
 
+/** 建单之后又转人工的一次：沿用同一张工单，原因和原话记在这里 */
+export interface TicketHandoff {
+  id: string
+  turn_id: string
+  reason: string
+  message: string
+  created_at: number
+}
+
 export interface TicketDetail extends Ticket {
+  /** 老后端不返回 */
+  handoffs?: TicketHandoff[]
   notifications_enabled?: boolean
 }
 

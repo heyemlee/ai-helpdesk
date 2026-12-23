@@ -3,12 +3,15 @@
 
 试跑里客户连问三遍「到底转了没有」，每次都只收到同一段「需要由人工客服处理」，工单多了三张。
 """
+import json
+
 import pytest
 from conftest import ScriptedModel, text_step
 from test_turn_projection import CANARY, _chat, _desk, _Intent, _stream
 
 from app.agents.agent_orchestrator import _CUSTOMER_TEXT, AgentType
 from app.core.intent_recognizer import IntentCategory
+from app.tickets.notifier import TicketNotifier
 from app.tickets.ticket_store import TicketStore
 
 ASK = {"zh": "帮我转人工", "en": "Can I talk to a real person please"}
@@ -47,7 +50,10 @@ async def test_the_customer_is_told_once_and_later_asks_keep_the_ticket(monkeypa
     assert "reused" not in next(e for e in events if e["type"] == "ticket_created")["data"]
 
     result, shown, events = await say(ASK[language])
-    assert shown == _filed(language, ticket.id) and result["ticket_id"] == ticket.id
+    # 不再让他准备一遍资料，报的还是同一个号
+    assert shown == f"{_CUSTOMER_TEXT[language]['handoff_again']}\n\n{_filed(language, ticket.id)}"
+    assert result["ticket_id"] == ticket.id
+    assert [h["message"] for h in (await main.get_ticket(ticket.id))["handoffs"]] == [ASK[language]]
     assert [t.id for t in await tickets.list()] == [ticket.id]
     assert next(e for e in events if e["type"] == "ticket_created")["data"]["reused"] is True
 
@@ -85,3 +91,38 @@ async def test_an_answered_question_does_not_mention_the_ticket(monkeypatch, tic
     await tickets.create(conv_id="c1", user_id=CANARY["user"], reason="r")
     answer, _ = await _chat(main, log, "我的柜子到哪了")
     assert not answer["handoff"] and "tk_" not in answer["response"]
+
+
+async def test_only_the_ticket_that_was_really_filed_is_named(monkeypatch, tickets):
+    """准备时还开着的工单，落库前被坐席关了：建新的一张，回复里只有新的号。"""
+    main, log = await _person_desk(monkeypatch, tickets)
+    first, _ = await _chat(main, log, ASK["zh"])
+    create = tickets.create
+
+    async def closed_just_before(**kwargs):
+        await tickets.update_status(first["ticket_id"], "resolved")
+        return await create(**kwargs)
+
+    monkeypatch.setattr(tickets, "create", closed_just_before)
+    again, _ = await _chat(main, log, ASK["zh"])
+    assert again["ticket_id"] != first["ticket_id"]
+    assert first["ticket_id"] not in again["response"] and again["response"].count("tk_") == 1
+
+
+async def test_a_later_handoff_is_notified_with_its_own_reason(monkeypatch, tickets):
+    """沿用工单不能悄无声息：值班的人要再收到一次，带这一次的原话。"""
+    notifier, sent = TicketNotifier(tickets, "https://test.invalid/handoff"), []
+
+    async def deliver(delivery):
+        sent.append((delivery.id, json.loads(delivery.payload)))
+        await tickets.notify_mark(delivery.id, "delivered", attempts=1)
+
+    monkeypatch.setattr(notifier, "_attempt", deliver)
+    first = await tickets.create(conv_id="c1", user_id="u", reason="要人工", reuse_open=True)
+    await notifier.enqueue(first)
+    again = await tickets.create(conv_id="c1", user_id="u", reason="漏水", last_message="现在漏水了", reuse_open=True)
+    await notifier.enqueue(again)
+    await notifier.enqueue(again)       # 同一次重复调用不重发
+    assert [event["type"] for _, event in sent] == ["ticket.created", "ticket.handoff_again"]
+    assert sent[1][1]["handoff"]["message"] == "现在漏水了" and sent[1][1]["ticket"]["id"] == first.id
+    assert sent[0][0] != sent[1][0]     # 接收方按它去重，两次不能一样
