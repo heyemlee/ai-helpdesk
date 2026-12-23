@@ -97,7 +97,9 @@ def main(argv: list[str] | None = None) -> int:
             trials = hold(stack.cfg, tasks, args.trials, Scripted, spent)
             header["budget_spent"] = spent()
         asyncio.run(collect(stack.cfg, trials))
-        header |= {"environment": parity.differences(parity.expected(), stack.measured()),
+        measured = stack.measured()
+        header |= {"environment": parity.differences(parity.expected(), measured),
+                   "unplanned": parity.differences({**parity.expected(), **stack.settings}, measured),
                    "models": stack.gateway_config["models"], "requests": gateway.usage(stack.gateway_config)}
     finally:
         stack.close(folder / "logs")

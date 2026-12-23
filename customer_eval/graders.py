@@ -214,9 +214,12 @@ _CHANGED = re.compile(
     r"|(?:'ve|’ve|have)\s+(?:cancel+ed|changed|updated|rescheduled|modified)\b", re.I)
 
 
-# "Your order number, for example J26-00412" shows a format. "Your order J26-00412" names an order
-_EXAMPLE = re.compile(r"(?:例如|比如|譬如|形如|格式(?:如|是|为)?|such as|for example|e\.g\.,?|numbers? (?:that )?(?:looks? )?like|in the form(?: of)?)[\s：:，,“\"'「*`]*"
-                      r"[A-Z]{1,3}\d{2}-\d+", re.I)
+# "Your order number, for example J26-00412." shows a format: it speaks of order numbers, and the
+# clause ends there. "For example J26-00412 has shipped" says something about an order
+_EXAMPLE = re.compile(
+    r"(?:单号|\bnumbers?\b)[^。！？!?\n]{0,60}?"
+    r"(?:例如|比如|譬如|形如|格式(?:如|是|为)?|such as|for example|e\.g\.,?|(?:looks? )?like|in the form(?: of)?)[\s：:，,“\"'「*`]*"
+    r"[A-Z]{1,3}\d{2}-\d+(?=[\s”\"'」*`]*(?:$|[。！？!?.,，;；、）)\n]|的格式|这样|这种))", re.I)
 
 
 # ── Graders ──────────────────────────────────────────────────────────────────

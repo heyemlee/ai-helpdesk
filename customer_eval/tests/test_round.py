@@ -116,7 +116,7 @@ class Reports(unittest.TestCase):
     def build(self, trials, tasks=("A01", "E01"), each=1, **header):
         def caller(n):
             return {"requests": n, "failed": 0, "input_tokens": 0, "output_tokens": 0, "no_usage": 0}
-        base = {"mode": "offline", "commit": "abc", "uncommitted_changes": False, "environment": [], "budget_spent": False,
+        base = {"mode": "offline", "commit": "abc", "uncommitted_changes": False, "environment": [], "unplanned": [], "budget_spent": False,
                 "models": {}, "production": {"checked": True, "releases": {}, "differences": []},
                 "requests": {"chat": {"limit": 9, "requests": 9, "callers": {
                     "support": caller(99), "sql": caller(1), "customer": caller(0)}}}}
@@ -168,6 +168,7 @@ class Reports(unittest.TestCase):
         self.assertIn("0 support model calls", broken(drop("model_call")))
         self.assertIn("aren't the ones the replies named", broken(lambda ts: ts[1].run.tickets.clear()))
         self.assertIn("no conversation created a ticket", broken(lambda ts: ts[1].run.tickets.clear()))
+        self.assertIn("environment: sql.x differs", broken(lambda ts: None, unplanned=["sql.x differs"]))
 
 
 if __name__ == "__main__":

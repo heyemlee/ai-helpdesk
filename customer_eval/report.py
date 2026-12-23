@@ -68,7 +68,7 @@ def disconnected(result: dict, trials: list[Trial]) -> list[str]:
     What an offline round failed to show. Scores play no part in it: every check is about
     whether one side's account of a turn matches the other's.
     """
-    header, found = result["header"], []
+    header, found = result["header"], [f"environment: {line}" for line in result["header"]["unplanned"]]
     if len(trials) != header["planned"]:
         found.append(f"{len(trials)} of {header['planned']} conversations started")
     for trial in trials:
