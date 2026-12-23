@@ -428,12 +428,10 @@ class BaseAgent:
         selected["knowledge"]["sources"] = sources
         req.fact_evidence.update(selected)
         rendered = render_draft(sources, business, language=language, knowledge_state=selected["knowledge"], lookup_goal=goal)
-        # 和 render_draft 用同一份依据：政策版本冲突、业务证据有问题时，它们都不能给模型的话作证
-        conflict = selected["knowledge"].get("policy_lookup") and selected["knowledge"].get("lookup_status") == "conflict"
+        # 和 render_draft 用同一份依据：业务证据有问题时，也不能给模型的话作证
         checked = check_reply(
             fallback,
             cells=[] if business.get("evidence_issues") else business.get("evidence") or [],
-            policies=[] if conflict else [s.get("content") or s.get("excerpt") or "" for s in sources if s.get("policy_revision")],
             customer=_customer_words(req), asks=declared is not True)
         self._record_checked(checked)
         return f"{checked.text}\n\n{rendered}" if checked.text else rendered

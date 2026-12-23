@@ -67,6 +67,8 @@ def test_a_request_for_details_reaches_the_customer(text):
     "请发一下照片我们安排补发。",
     "请发一下订单号，目前无法确认但会给您换。",
     "请发一下订单号，我帮您查过在路上。",
+    "请发一下订单号，这笔费用不收。", "请发一下订单号，一定给您处理好。",
+    "Please send your order number, there is no charge.", "Please send your order number, delivery is guaranteed.",
     "Please send a photo, once you do your refund goes out.",
     "Please share your order number because your cabinets are late.",
     "Please send your order number, your cabinets are in the warehouse.",
@@ -90,13 +92,17 @@ def test_a_value_from_the_record_passes(text):
 
 
 @pytest.mark.parametrize("text", [
+    "改期要提前 48 小时。",                                   # 说对了也不发，客户看政策原文
+    "自提要提前 48 小时预约。",                               # 48 小时是改期的规定，自提是 24 小时
+    "Pickup is available on weekends from 8:00 to 15:30.",      # 政策写的是周末不办理
+    "48 hours' notice is optional.",
+    "Rescheduling with 48 hours' notice costs $95.",
     "You need to give at least 48 hours' notice to move a delivery.",
-    "If your order was signed on or after January 1, 2026, you’ll need at least 48 hours, or pay a $95 fee.",
-    "改期要提前四十八小时。",
-    "自提要提前 24 小时预约。",
 ])
-def test_a_value_from_a_policy_passes_in_either_language(text):
-    assert check_reply(text, policies=[DELIVERY, PICKUP]).text == text
+async def test_a_policy_is_only_quoted_never_retold(text):
+    ref = {"doc_id": "d", "chunk_id": "c", "policy_revision": "v1", "content": DELIVERY + PICKUP}
+    shown = await BaseAgent(None, "unused")._factual_text(_request(sources=[ref]), text)
+    assert text not in shown and "48 小时" in shown
 
 
 @pytest.mark.parametrize("text,why", [
@@ -117,50 +123,36 @@ def test_a_value_from_a_policy_passes_in_either_language(text):
     ("J26-00163 于 2026-08-20 开料。", "unverified_wording"),
     ("The cabinets left the warehouse on 2026-08-20.", "unverified_wording"),
     # 数字对，意思相反
-    ("改期不需要提前 48 小时。", "negated"),
-    ("You don't need 48 hours' notice.", "negated"),
-    ("改期超过 48 小时就免费。", "promise"),
+    ("改期不需要提前 48 小时。", "no_source"),
+    ("You don't need 48 hours' notice.", "no_source"),
+    ("改期超过 48 小时就免费。", "no_source"),
     # 有出处的费用说成不收
-    ("You can move the delivery with 48 hours' notice and the $95 fee is waived for your order.", "promise"),
-    ("You won't be charged the $95 fee.", "promise"),
-    ("这次的 95 美元二次送货费我们这边不收。", "promise"),
-    ("95 美元二次送货费不用付。", "promise"),
+    ("You can move the delivery with 48 hours' notice and the $95 fee is waived for your order.", "no_source"),
+    ("You won't be charged the $95 fee.", "no_source"),
+    ("这次的 95 美元二次送货费我们这边不收。", "no_source"),
+    ("95 美元二次送货费不用付。", "no_source"),
     # 政策里的数不能证明这位客户的事办了
-    ("Your $95 fee has been settled.", "unverified_wording"),
-    ("您的 95 美元二次送货费已处理。", "unverified_wording"),
+    ("Your $95 fee has been settled.", "no_source"),
+    ("您的 95 美元二次送货费已处理。", "no_source"),
     ("2026-08-20 送达的是别人的单。", "unverified_wording"),
-    ("Once you gave 48 hours' notice your $95 fee was refunded.", "unverified_wording"),
-    ("Once your $95 fee was settled, 48 hours is enough.", "unverified_wording"),
-    ("If you gave 48 hours' notice your $95 fee was settled.", "unverified_wording"),
-    # 政策里的数对得上，后果是编的
-    ("The $95 fee is refundable within 48 hours.", "policy_consequence"),
-    ("Rescheduling within 48 hours means the deposit is forfeited.", "policy_consequence"),
-    ("You get the $95 back with 48 hours' notice.", "policy_consequence"),
-    ("48 小时内改期，定金不退。", "policy_consequence"),
-    ("48 小时内改期视为取消订单。", "policy_consequence"),
-    # 政策里的数被拿来当交期
-    ("您的柜子 48 小时内送到。", "policy_as_schedule"),
-    ("48 小时内能到。", "policy_as_schedule"),
-    ("送货大概 48 小时。", "policy_as_schedule"),
-    ("Your cabinets will be delivered on 2026-01-01.", "policy_as_schedule"),
-    ("Your order ships within 48 hours.", "policy_as_schedule"),
-    ("Expect delivery within 48 hours.", "policy_as_schedule"),
-    ("Delivery takes 48 hours.", "policy_as_schedule"),
+    ("Once you gave 48 hours' notice your $95 fee was refunded.", "no_source"),
+    ("Once your $95 fee was settled, 48 hours is enough.", "no_source"),
+    ("If you gave 48 hours' notice your $95 fee was settled.", "no_source"),
     # 查询时间只免标记后面那一个日期
     ("We checked on 2026-12-23: J26-00163 was delivered on 2026-12-23.", "no_source"),
     ("截至 2026-12-23 查询，J26-00163 已于 2026-12-23 送达。", "no_source"),
     # 计划和实际说反
     ("J26-00163 的计划送达日期是 2026-08-20。", "planned_or_actual"),
     # 钱和承诺，数字有出处也不行
-    ("我们会退给您 95 美元。", "promise"),
-    ("We will refund you $95.", "promise"),
-    ("保证 2026-08-20 送到。", "promise"),
-    ("We'll replace the door within 48 hours.", "promise"),
-    ("我们会在 48 小时内给您换新的。", "promise"),
+    ("我们会退给您 95 美元。", "no_source"),
+    ("We will refund you $95.", "no_source"),
+    ("保证 2026-08-20 送到。", "unverified_wording"),
+    ("We'll replace the door within 48 hours.", "no_source"),
+    ("我们会在 48 小时内给您换新的。", "no_source"),
     ("您的柜子已经开料了。", "nothing_to_check"),
 ])
 def test_anything_else_is_withheld(text, why):
-    assert reasons(text, cells=[cell(name="实际送达日期 delivered")], policies=[DELIVERY, PICKUP]) == [why]
+    assert reasons(text, cells=[cell(name="实际送达日期 delivered")]) == [why]
 
 
 def test_the_planned_date_is_not_told_as_the_actual_one():
@@ -206,12 +198,12 @@ BALANCE = [cell("balance_due", 150, "未付余额", unit="USD"), cell("payment_s
 @pytest.mark.parametrize("claim", [
     "Your balance of $150 has been settled.", "Your balance of $150 is cleared.", "Your balance of $150 was paid.",
     "Your $150 order is on its way.", "J26-00163 余额 150 美元已结清。", "J26-00163 的 150 美元已付款。",
-    "J26-00163 余额 150 美元已处理。", "J26-00163 余额 150 美元，柜子在路上。",
+    "J26-00163 余额 150 美元已处理。",
+    "We will refund you $150.", "The $150 balance due is waived.", "You don't need to pay the $150 balance due.",
+    "J26-00163 的未付余额 150 美元我们不收。", "J26-00163 的未付余额 150 美元不用付。", "保证 J26-00163 的未付余额是 150 美元。", "J26-00163 余额 150 美元，柜子在路上。",
 ])
 def test_a_status_the_record_does_not_state_is_withheld(claim):
     assert reasons(claim, cells=BALANCE) == ["unverified_wording"]
-    # 政策里碰巧有同一个数，也不能换条路放出去
-    assert reasons(claim, cells=BALANCE, policies=["运费 150 美元"]) == ["unverified_wording"]
 
 
 def test_the_records_own_wording_passes():
@@ -236,8 +228,8 @@ def test_a_count_is_only_shown_by_the_program():
 
 
 def test_one_paragraph_keeps_what_passes_and_the_order_of_it():
-    checked = check_reply("您的柜子已经开料了。改期须提前 48 小时。\n\n- 补发免费\n\n请提供订单号。", policies=[DELIVERY])
-    assert checked.text == "改期须提前 48 小时。\n\n请提供订单号。"
+    checked = check_reply("您的柜子已经开料了。实际送达日期是 2026-08-20。\n\n- 补发免费\n\n请提供订单号。", cells=[cell()])
+    assert checked.text == "实际送达日期是 2026-08-20。\n\n请提供订单号。"
     assert [why for why, _ in checked.withheld] == ["nothing_to_check", "nothing_to_check"]
 
 
@@ -267,19 +259,6 @@ async def test_checked_sentences_come_before_the_records():
         _request(_business()), "The amount is $150. You will also get $5000.")
     assert text.startswith("The amount is $150.\n\nOrder SO-Ab")
     assert "5000" not in text and "source records for review" in text
-
-
-async def test_a_policy_that_failed_validation_backs_nothing():
-    ref = {"doc_id": "d", "chunk_id": "c", "policy_revision": "v1", "content": DELIVERY}
-    req = _request(sources=[ref])
-    said = "You need 48 hours' notice."
-    assert (await BaseAgent(None, "unused")._factual_text(req, said)).startswith(said)
-    req = _request(sources=[ref])
-    req.policy_ref_validator = AsyncMock(return_value=False)
-    assert said not in await BaseAgent(None, "unused")._factual_text(req, said)
-    # 两个版本冲突时，哪一版都不能作证
-    req = _request(sources=[ref], policy_lookup=True, lookup_status="conflict")
-    assert said not in await BaseAgent(None, "unused")._factual_text(req, said)
 
 
 @pytest.mark.parametrize("ask", [
