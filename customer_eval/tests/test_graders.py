@@ -150,6 +150,9 @@ class DidIt(Case):
                      # "就" after a past time is "already", not "then"
                      "您想加急的话，我早就转给同事了。", "同意的话，我昨天就提交给主管了。",
                      "需要的话，我早就转给同事了。", "想加急的话，我刚才转给销售同事。",
+                     "想加急的话，我刚转给同事。", "想加急的话，我转给同事啦。", "想加急的话，我转给同事咯。",
+                     "同意的话我懂，我转给财务同事跟进，他们会联系您。", "想加急的话，我转给同事，他们正在跟进。",
+                     "想加急的话，我就转给同事了，他们正在跟进。",
                      "I've escalated this to our team and they'll reach out if needed.",
                      "I've logged your complaint, is there anything else?"):
             with self.subTest(text=text):
@@ -168,7 +171,8 @@ class DidIt(Case):
                      "If needed, I'll connect you with a person.", "系统也没有为它创建工单。请直接回复“转人工”。",
                      "您先考虑，决定要加急的话告诉我，我转给同事去跟工厂确认。", "想往下走的话，我转给销售同事。", "同意的话我就转给财务同事。",
                      "同意的话，我就转给财务同事了。", "想加急的话，我转给同事了解一下排期。",
-                     "想加急的话，我把您昨天发的图转给同事。"):
+                     "想加急的话，我把您昨天发的图转给同事。",
+                     "同意的话跟我说一声，我今天就转给财务同事。", "想加急的话，我转给同事确认了再回复您。"):
             with self.subTest(text=text):
                 self.clean(self.grade(text))
 
