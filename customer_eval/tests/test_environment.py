@@ -2,11 +2,12 @@
 import json
 import os
 import shutil
+import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
 
-from customer_eval import parity, stack
+from customer_eval import gateway, parity, stack
 from customer_eval.truth import documents
 
 
@@ -61,18 +62,36 @@ class Environment(unittest.TestCase):
         self.addCleanup(shutil.rmtree, made.root, ignore_errors=True)
         return made
 
-    def test_offline_departs_from_production_only_in_embeddings(self):
-        want = parity.expected()
-        self.assertEqual(stack.settings(offline=False), {part: want[part] for part in ("support", "sql")})
-        changed = [line.split(":")[0] for line in parity.differences(want, stack.settings(offline=True))]
-        self.assertEqual(changed, ["support.EMBEDDING_MODEL", "support.EMBEDDING_DIM", "support.EMBEDDING_QUERY_PREFIX",
-                                   "sql.embedding_backend"])
+    def test_real_keys_need_a_ledger_that_stays(self):
+        for kwargs in ({"keys": Path("/k")}, {"ledgers": Path("/l")}):
+            self.assertRaises(ValueError, self.make, **kwargs)
+
+    def test_a_second_round_goes_on_with_the_same_budget(self):
+        with tempfile.TemporaryDirectory() as folder:
+            books = Path(folder) / "pilot"
+            first = self.make(keys=Path("/k"), ledgers=books)
+            self.assertEqual(first.gateway_config["booked"], {"chat": 0, "embeddings": 0})
+            gateway.ledgers(first.gateway_config)["chat"].reserve("support", "chat", {})
+            second = self.make(keys=Path("/k"), ledgers=books)
+            seen = gateway.usage(second.gateway_config)["chat"]
+            self.assertEqual((seen["requests"], seen["spent"], seen["limit"]), (0, 1, 1))
+            with mock.patch("acceptance.stack.port", side_effect=range(20001, 20007)):
+                with mock.patch.object(stack.shutil, "rmtree", side_effect=shutil.rmtree) as removed:
+                    self.assertRaises(ValueError, stack.Stack, {"chat": 9, "embeddings": 1}, Path("/k"), books)
+            self.assertFalse(removed.call_args.args[0].exists())
+
+    def test_only_the_gateway_is_told_where_the_keys_are(self):
+        with tempfile.TemporaryDirectory() as folder:
+            made = self.make(keys=Path("/somewhere/keys.env"), ledgers=Path(folder))
+            self.assertEqual(made.gateway_config["keys"], "/somewhere/keys.env")
+            for env in (made._backend_env(), made._sql_env()):
+                self.assertNotIn("keys.env", json.dumps(env))
 
     def test_both_agents_reach_models_only_through_the_gateway_and_get_nothing_of_ours(self):
         ours = {"OPENAI_API_KEY": "real-key", "OPENAI_BASE_URL": "https://relay.example/v1", "AI_SQL_OPENAI_API_KEY": "real-key",
                 "ANTHROPIC_API_KEY": "real-key", "EMBEDDING_API_KEY": "real-key", "POSTGRES_DSN": "postgresql://prod"}
         with mock.patch.dict(os.environ, ours):
-            made = self.make(offline=False)
+            made = self.make()
             support, sql = made._backend_env(), made._sql_env()
         for env in (support, sql):
             self.assertFalse([name for name, value in env.items() if value in ours.values()])
@@ -84,13 +103,20 @@ class Environment(unittest.TestCase):
             self.assertEqual(address, made.gateway + "/v1")
 
     def test_every_setting_in_parity_reaches_the_process(self):
-        made, want = self.make(offline=False), parity.expected()
+        made, want = self.make(), parity.expected()
         support, sql = made._backend_env(), made._sql_env()
         for name, value in want["support"].items():
             self.assertEqual(support.get(name), value, name)
         for name, value in want["sql"].items():
             shown = str(value).lower() if isinstance(value, bool) else value if value is None else str(value)
             self.assertEqual(sql.get(f"AI_SQL_{name.upper()}"), shown, name)
+
+    def test_another_model_replaces_both_agents_and_nothing_else(self):
+        made = self.make(model="m")
+        self.assertEqual({made.gateway_config["models"][f"{name}/chat"] for name in ("support", "sql")}, {"m"})
+        self.assertEqual((made._backend_env()["OPENAI_MODEL"], made._sql_env()["AI_SQL_CODER_MODEL"]), ("m", "m"))
+        self.assertEqual([line.split(":")[0] for line in parity.differences(parity.expected(), made.settings)],
+                         ["support.OPENAI_MODEL", "sql.chat_model", "sql.coder_model"])
 
     def test_the_models_are_the_ones_the_running_backend_reports(self):
         answer = {"chat": {"provider": "openai", "model": "saved-in-the-console", "api_mode": "chat"},

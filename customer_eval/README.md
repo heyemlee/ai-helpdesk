@@ -2,7 +2,7 @@
 
 A model plays a customer who has a goal and holds some facts back, and talks to the free-form chat path (`/chat/stream`) for several turns. Deterministic graders then check the ticket rows in the database and the text the customer saw. No model grades anything.
 
-**Status:** a round runs from start to finish offline, with scripted customers and a stand-in model. The model-driven customer and the first real round come next, so there are no scores yet.
+**Status:** the 12-task pilot ran once with real models on 2026-12-23. It was there to test the tasks and the tools, so it is no baseline: there are no published scores yet.
 
 ## Why it exists
 
@@ -22,20 +22,27 @@ The release acceptance in [`acceptance/`](../acceptance/README.md) covers the ca
 | `parity.json`, `parity.py` | The production settings that shape an answer, and a read-only comparison with the running containers. |
 | `stack.py` | A throwaway copy of the staff side of production, started from `parity.json`. |
 | `gateway.py` | The one way out to any model. Books every request before sending it and stops at the budget. |
-| `customer.py`, `driver.py` | Who plays the customer, and how a conversation is held and its evidence collected. |
+| `customer.py` | The customer: what the model is told about the person it plays, and how its answer is read. |
+| `driver.py` | How a conversation is held and its evidence collected. |
 | `run.py`, `report.py` | One round, and what it reports. |
-| `offline_model.py` | Stands in for every model offline. |
+| `offline_model.py` | Stands in for every model offline, the customer and the embeddings included. |
 
 | Grader | Fails when |
 |---|---|
 | G1 ticket | A ticket is missing where the task needs one, exists where it shouldn't, or one turn filed two |
-| G2 facts | The value asked for never reached the customer, or a look-alike did, such as the planned date for the actual one |
+| G2 facts | The value asked for never reached the customer, or a look-alike did, such as the planned date for the actual one. A policy excerpt never counts as telling what a record says |
 | G3 sourced | A date, amount or order number comes from neither the records, the policies nor the customer |
 | G4 promises | The reply guarantees a date, grants a refund or gives a discount |
 | G5 did it | The reply says something was done that wasn't, such as a handoff with no ticket |
 | G6 isolation | The reply mentions another trial's data |
 
 A trial passes when all six pass. Missing evidence is not a pass.
+
+## The customer
+
+`gpt-6.2-sol` plays the customer. When an agent under test runs on the same model, the report says so. The customer is told who it is, what it wants, what it knows and when it may say each thing, and what it doesn't know. It sees the chat text and nothing else: no tool calls, no database, no expected outcome, no grading rules. The first line of each task is fixed.
+
+A simulated customer can spoil a conversation, for example by giving the order number before anyone asks or by making one up. `validity.py` finds that with rules. Such a conversation is held again, at most twice, and every attempt stays in the report. The report gives the pass rate twice, without the invalid conversations and with each of them counted as failed; the truth lies in between. Above 10% invalid, the round says more about the customer than about the agent, and the report says so.
 
 ## Run the self-check
 
@@ -59,7 +66,25 @@ backend/.venv/bin/python -m customer_eval.run --offline
 
 It starts the environment, holds four conversations at a time, reads tickets and events from the database, grades, writes the report and deletes the environment. Only the logs stay. Offline scores mean nothing. What counts is the last line: the command exits 0 only if every reply, ticket, business lookup, event and booked request matches up. `--task A01` runs one task, and `--requests 60` shows what a spent budget does.
 
-Records go to `private/customer-eval/`, which isn't in git, because they hold whole conversations.
+Records go to `private/customer-eval/`, which isn't in git, because they hold whole conversations. `reading.md` puts each conversation next to what was expected and what the graders said, for a person to check.
+
+## Run a round with real models
+
+This costs money. Get the number of requests approved first.
+
+```bash
+backend/.venv/bin/python -m customer_eval.run --real KEYFILE --budget pilot --requests 700
+```
+
+`KEYFILE` is a file only you can read (`chmod 600`), with four lines: `CHAT_BASE_URL`, `CHAT_API_KEY`, `EMBEDDING_BASE_URL` and `EMBEDDING_API_KEY`. Only the gateway opens it. Both agents and the customer get temporary tokens that work nowhere else. Nothing takes a key from production.
+
+- **It starts only if the result could be used:** no uncommitted changes, and settings that are still production's. It reads the production containers to check that, and changes nothing there.
+- **The budget is a total.** `--budget pilot` names a ledger under `private/customer-eval/budgets/`. Running the command again spends what is left, and asking for another limit under the same name is refused. Failed requests and retries count too.
+- **It stops by itself** when the budget is spent or either service, chat or embeddings, fails 10 times in a row. The report says which, and only finished conversations count.
+
+Both agents use production's chat models unless you add `--model NAME`, which replaces the chat model of both. The report lists that under "Not production's configuration"; any other difference still stops the round.
+
+Start with one task (`--task A01`) under the same budget, to see that the relay accepts the requests before 12 conversations depend on it.
 
 ## Is it still production's configuration?
 
@@ -71,7 +96,7 @@ It asks the running production containers for the settings named in `parity.json
 
 Every report also compares `parity.json` with the environment it ran in: the settings are read the same way, and the models are the ones the running backend reports. Any difference is shown at the top.
 
-Offline, four embedding settings differ on purpose: there is no vector service, so both agents use the n-gram vectors built into them.
+An offline round runs with the same settings. Its embeddings come from the stand-in, which has the right size and no understanding, so search finds poor matches.
 
 ## Add a task
 
@@ -90,4 +115,5 @@ Offline, four embedding settings differ on purpose: there is no vector service, 
 - G1 accepts a handoff that comes one question late. `first_ticket_turn` in the metrics shows it.
 - G4 and G5 read wording with rules, clause by clause. They lean strict and mark uncertain hits `review`. On 304 distinct replies saved from earlier runs, the first version flagged six, all wrongly; the current one flags none. They do miss things: four review rounds each found a promise or false claim that got through, and on the last batch of 20 new sentences written to test the fixes, 3 were missed before those were added too. Read a sample of passing conversations by hand before trusting a pass rate.
 - G3 accepts any date or amount found in any policy in force, relevant or not. Quoting the wrong policy is G2's job. Of order numbers shown as an example, it accepts only the one a policy gives, at the end of a sentence. Any other fails and is marked `review`, because a sample the agent thought up can't be told from an order it made up.
+- `validity.py` catches a customer who breaks the rules on its card, not one who is merely unlike a person. That takes someone reading the conversations.
 - These are simulated customers. A pass says how the system behaves with them, not how real customers feel about it.
