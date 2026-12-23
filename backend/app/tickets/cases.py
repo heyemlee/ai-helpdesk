@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import uuid
 from typing import Any, Literal
 
@@ -14,15 +15,18 @@ from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from app.core.actor import ActorContext
-from app.core.business_facts import fresh, language_of, verified_cells
+from app.core.business_facts import fresh, verified_cells
 from app.core.metrics import CASE_ACTIONS, CASE_REJECTIONS
 from app.core.policy_scope import PolicyScope
+from app.core.text_lang import EN, ZH, reply_language
 from app.runs.records import RunRecord, new_run_id
 from app.runs.store import _COLUMNS, _NOW, _record
 
 ACTIVE = {"open", "waiting_for_info", "in_progress"}
 STATUSES = ACTIVE | {"resolved", "cancelled"}
 CASE_SUFFIX = ":case-v3"
+# What accept_input stores as the message of an input without text
+_MATERIAL_ONLY_RE = re.compile(r"补充了工单材料（图片 \d+ 张，字段 \d+ 项）。")
 
 
 def dumps(value) -> str:
@@ -334,7 +338,6 @@ class CaseService:
             # with the input/run, and cannot be supplied through employee facts.
             snapshot["input_receipt"] = {"case_id": case_id, "message_id": body.message_id,
                                          "operation": "created" if body.new_case else "continued"}
-            snapshot["language"] = language_of(body.message) if body.message.strip() else "zh"
             snapshot["policy_scope"] = decode(c.get("policy_scope"), {})
             snapshot["materials"] = [dict(r) for r in await conn.fetch(
                 "SELECT attachment_id,sha256,message_id FROM case_materials WHERE case_id=$1 ORDER BY version DESC,attachment_id", case_id)]
@@ -345,6 +348,12 @@ class CaseService:
             snapshot["messages"] = [dict(r) for r in await conn.fetch(
                 "SELECT l.role,l.content FROM case_messages m JOIN conversation_log l ON l.seq=m.seq"
                 " WHERE m.case_id=$1 AND l.role='user' ORDER BY l.seq DESC LIMIT 12", case_id)][::-1]
+            # The last row is this input. An input without text is stored under a
+            # line we wrote ourselves, which says nothing about the employee's language.
+            snapshot["language"] = reply_language(
+                body.message,
+                [m["content"] for m in snapshot["messages"][:-1] if not _MATERIAL_ONLY_RE.fullmatch(m["content"])],
+                default=EN if body.message.strip() else ZH)
             context = {"case_id": case_id, "message_id": body.message_id, "expected_case_version": c["version"],
                        "expected_control_version": c["control_version"], "actor_id": actor.actor_id,
                        "roles": sorted(actor.roles), "instance": actor.instance, "auth_version": actor.auth_version, "snapshot": snapshot}

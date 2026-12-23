@@ -39,6 +39,7 @@ from app.core.llm_utils import (
 )
 from app.core.shared_state import REDIS_TIMEOUTS
 from app.core.telemetry import span
+from app.core.text_lang import EN, reply_language
 from app.events.recorder import model_call_tag
 
 logger = logging.getLogger(__name__)
@@ -86,6 +87,8 @@ class MemoryContext:
     relevant_history: list[str]       # 情景记忆：语义相关的历史片段
     user_profile:     dict[str, Any]  # 用户画像：偏好、常用实体
     summary:          str             # 当前会话摘要（压缩后）
+    # 已经压缩掉的那些原话里，客户最近用的语言（"zh" / "en"，没有就是空串）
+    earlier_language: str = ""
 
     @staticmethod
     def _clean(text: str) -> str:
@@ -355,13 +358,27 @@ return 0
 
         # 4. 会话摘要（如果已压缩过）
         summary = await self._redis.get(self._summary_key(user_id, conv_id)) or ""
+        earlier_language = await self._redis.get(self._language_key(user_id, conv_id)) or ""
 
         return MemoryContext(
             recent_messages=recent,
             relevant_history=history,
             user_profile=profile,
             summary=summary,
+            earlier_language=earlier_language,
         )
+
+    async def reply_language(self, user_id: str, conv_id: str, message: str) -> str:
+        """
+        这句话该用什么语言回，口径和准备阶段一样。给不走准备阶段、又要给客户出文案的地方用
+        （进死信的 run）；只读工作记忆，不做跨会话检索。
+        """
+        user_id = self._safe_text(user_id)
+        conv_id = self._safe_text(conv_id)
+        recent = await self._get_working_memory(user_id, conv_id)
+        earlier_language = await self._redis.get(self._language_key(user_id, conv_id))
+        return reply_language(message, [m.content for m in recent if m.role is MsgRole.USER],
+                              default=earlier_language or EN)
 
     # ── 压缩（防止 context 爆炸）─────────────────────────────────────────────
 
@@ -440,6 +457,15 @@ return 0
         skey = self._summary_key(user_id, conv_id)
         await self._redis.append(skey, self._safe_text(f"\n{summary}"))
         await self._redis.expire(skey, 86400)
+
+        # 原话要裁掉了，客户说的是哪种语言得留下：之后连着几句都只发订单号时，回复语言
+        # 就靠它。裁掉的这段里也看不出来的话，保留上一次压缩记下的。
+        lkey = self._language_key(user_id, conv_id)
+        language = reply_language("", [m.content for m in to_compress if m.role is MsgRole.USER], default="")
+        if language:
+            await self._redis.set(lkey, language, ex=86400)
+        else:
+            await self._redis.expire(lkey, 86400)
 
         # 旧消息存入情景记忆
         await self._store_episodic(user_id, conv_id, text, summary)
@@ -547,6 +573,10 @@ return 0
     @staticmethod
     def _summary_key(user_id: str, conv_id: str) -> str:
         return f"summary:{user_id}:{conv_id}"
+
+    @staticmethod
+    def _language_key(user_id: str, conv_id: str) -> str:
+        return f"language:{user_id}:{conv_id}"
 
     @staticmethod
     def _summary_cooldown_key(wm_key: str) -> str:

@@ -23,6 +23,7 @@ from app.agents.tool_loop import _normalize
 from app.agents.turn_prep import build_request
 from app.core.answer_policy import AnswerPolicy, PolicyStreamGuard
 from app.core.intent_recognizer import IntentCategory, UrgencyLevel
+from app.core.text_lang import detect_language
 from app.events.projection import _decoded
 from app.events.shapes import sha256
 
@@ -97,7 +98,8 @@ def rebuild_request(events) -> RebuiltTurn:
         raise ReplayError("没有事件")
     head = evs[0]
     started = _needs_body(_first(evs, "turn_started"), "turn_started")
-    memory = _needs_body(_first(evs, "memory_loaded"), "memory_loaded")
+    loaded = _first(evs, "memory_loaded")
+    memory = _needs_body(loaded, "memory_loaded")
     voted = _first(evs, "intent_voted")
     if voted is None:
         raise ReplayError("这一轮没有 intent_voted 事件，重建不了")
@@ -126,6 +128,9 @@ def rebuild_request(events) -> RebuiltTurn:
                         if order and order["data"].get("evidence") else ""),
         reference_times=reference_times,
     )
+    # 加这个字段之前记的事件里没有它：那时脚手架的语言是拿原话按 detect_language 判的，
+    # 照旧规则来。换成现在的规则，重建出来的脚手架会变，本来能自证的轮次就对不上哈希了
+    request.response_language = loaded["data"].get("response_language") or detect_language(request.message)
     rebuilt = RebuiltTurn(turn_id=head["turn_id"], request=request)
     first_agent = _first(evs, "agent_started")
     if first_agent is not None:

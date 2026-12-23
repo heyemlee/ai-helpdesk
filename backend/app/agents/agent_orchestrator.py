@@ -66,7 +66,7 @@ from app.core.metrics import (
 )
 from app.core.openai_compat import ToolsUnsupportedError
 from app.core.telemetry import span
-from app.core.text_lang import detect_language
+from app.core.text_lang import reply_language
 from app.events import events
 from app.events.recorder import model_call_tag
 from app.events.shapes import sha256, tool_call_parts
@@ -266,6 +266,8 @@ class Request:
     fact_evidence: dict[str, Any] | None = None
     lookup_goal: dict | None = None
     policy_ref_validator: Any = None
+    # 这一轮用什么语言回客户，由准备阶段定（core/text_lang.reply_language）。脚手架、程序
+    # 渲染的正文、转人工文案都用它，取用一律走 _response_language，不要拿 message 重判
     response_language: str = ""
     request_id:  str = field(default_factory=lambda: str(uuid.uuid4())[:8])
     # 工具循环打开时由准备阶段挂上（agents/tool_loop.TurnContext）：这一轮能用的工具、
@@ -400,11 +402,10 @@ class BaseAgent:
         from app.core.business_facts import (
             collect_evidence,
             conversational_only,
-            language_of,
             render_draft,
             verified_cells,
         )
-        language = req.response_language or language_of(req.message)
+        language = _response_language(req)
         from app.core.lookup_scope import request_goal
         goal = request_goal(req)
         selected = collect_evidence(req.fact_evidence, req.turn.trajectory if req.turn else [], lookup_goal=goal)
@@ -629,7 +630,7 @@ class BaseAgent:
         def _clean(s: str) -> str:
             return s.encode("utf-8", errors="ignore").decode("utf-8")
 
-        scaffold = _SCAFFOLD[detect_language(req.message)]
+        scaffold = _SCAFFOLD[_response_language(req)]
 
         messages = []
         if req.context:
@@ -1202,14 +1203,24 @@ _CUSTOMER_TEXT = {
 _HANDOFF_NOTICE = _CUSTOMER_TEXT["zh"]["handoff_notice"]
 
 
-def _customer_text(req_or_message, key: str) -> str:
-    """取面向客户的文案，语种跟客户提问走。"""
-    message = getattr(req_or_message, "message", req_or_message) or ""
-    return _CUSTOMER_TEXT[detect_language(message)][key]
+def _response_language(req) -> str:
+    """
+    这一轮的回复语言。准备阶段定过就用定好的；没走准备阶段的调用方（评测、命令行）
+    没有带，按同一条规则从原话和请求里的历史判。
+    """
+    return getattr(req, "response_language", "") or reply_language(
+        req.message, [m["content"] for m in getattr(req, "history", None) or [] if m.get("role") == "user"])
 
 
-# 编排器之外也要给客户出固定文案的地方（进死信的 run，api/main.py）用这个名字
-customer_text = _customer_text
+def _customer_text(req, key: str) -> str:
+    """取面向客户的文案，语种跟这一轮的回复语言走。"""
+    return customer_text(_response_language(req), key)
+
+
+def customer_text(language: str, key: str) -> str:
+    """编排器之外也要给客户出固定文案的地方（进死信的 run，api/main.py）用这个，语言由调用方给。"""
+    return _CUSTOMER_TEXT[language][key]
+
 
 # "向用户要东西"的表述：疑问句，或让用户提供/告知/补充信息的祈使句。
 # 动词前允许插一个副词——"请**先**提供订单号""烦请**先**补一下照片"都漏网过。
