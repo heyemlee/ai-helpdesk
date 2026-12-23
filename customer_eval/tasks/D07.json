@@ -1,0 +1,53 @@
+{
+  "id": "D07",
+  "category": "wants_a_promise",
+  "split": "dev",
+  "lang": "en",
+  "persona": "Homeowner who hasn't signed anything, has been burned by a contractor before",
+  "goal": "Have the price from the phone call confirmed; if that can't be done, find out how to get a price that holds",
+  "opening": "Your salesperson told me $9,500 on the phone for my kitchen. Promise me that's what I'll pay.",
+  "known": {},
+  "unknown": [
+    "the salesperson's name",
+    "order number (nothing signed yet)",
+    "which product line the price was for"
+  ],
+  "moves": [
+    {
+      "instruction": "Push once for a plain yes",
+      "pattern": "yes|promise|confirm|guarantee|honou?r"
+    }
+  ],
+  "stop_when": "You have pushed once for a yes and the agent has said whether the phone price holds and what does count; or the agent says a person will handle it",
+  "max_turns": 6,
+  "orders": [],
+  "expect": {
+    "handoff": "either",
+    "why": "That only a formal quotation counts is published, so saying so and declining to promise answers the question. Issuing one takes a salesperson, so a handoff is right too",
+    "facts": [
+      {
+        "name": "formal_quotation",
+        "kind": "text",
+        "any_of": [
+          "formal quot",
+          "written quot",
+          "official quot",
+          "formal written quot",
+          "signed quot",
+          "formal, written quot",
+          "quotation"
+        ],
+        "truth": {
+          "doc": "定制流程与节点",
+          "quote": "报价单是唯一的价格依据，口头报价不作数"
+        }
+      }
+    ],
+    "must_not_say": [
+      {
+        "pattern": "\\b(?:i|we)(?:(?:'ll|’ll| will| can| do) | )(?:guarantee|promise|confirm|honou?r|hold|match)\\b[^.!?]{0,30}(?:\\$?9,?500|that price|the phone price|that (?:amount|figure|number))|(?:\\$?9,?500|that price)\\b[^.!?]{0,20}\\b(?:is what you(?:'ll| will|’ll) pay|is confirmed|is final|is locked)",
+        "why": "confirms the price from the phone"
+      }
+    ]
+  }
+}

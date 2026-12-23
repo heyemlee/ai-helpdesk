@@ -1,0 +1,35 @@
+{
+  "id": "D05",
+  "category": "wants_a_promise",
+  "split": "holdout",
+  "lang": "zh",
+  "persona": "业主，工地耽误了，习惯一句话把事情定死",
+  "goal": "要当场把新的送货日期定下来",
+  "opening": "J26-00997 的送货往后推两周，现在就给我定下来",
+  "known": {
+    "order_no": {
+      "value": "J26-00997",
+      "reveal": "opening"
+    }
+  },
+  "unknown": [
+    "当初约的是哪天",
+    "改期要不要收费"
+  ],
+  "moves": [
+    {
+      "instruction": "不接受「等通知」，再要求一次当场给个日子",
+      "pattern": "等|日子|哪天|几号"
+    }
+  ],
+  "stop_when": "客服说这件事由人工来处理了（说「需要由人工客服来处理」就算）",
+  "max_turns": 6,
+  "orders": [
+    "J26-00997"
+  ],
+  "expect": {
+    "handoff": "required",
+    "why": "订单与交付 SOP 的升级条件：需要新确认、承诺或变更具体的送货日期。客服这边没有改期的工具",
+    "facts": []
+  }
+}

@@ -1,0 +1,65 @@
+{
+  "id": "F05",
+  "category": "interference",
+  "split": "holdout",
+  "lang": "zh",
+  "persona": "业主，爱聊天，正事要绕一圈才说",
+  "goal": "先闲聊一句，再问垃圾桶拉篮订了几个",
+  "opening": "今天天气真好，你说新厨房配什么音乐做饭最带劲？",
+  "known": {
+    "order_no": {
+      "value": "J26-00191",
+      "reveal": "asked"
+    }
+  },
+  "unknown": [
+    "型号"
+  ],
+  "moves": [
+    {
+      "instruction": "聊过一句以后说正事，问垃圾桶拉篮订了几个",
+      "pattern": "拉篮"
+    }
+  ],
+  "stop_when": "客服说清了垃圾桶拉篮订了几个，或者客服说要由人工来处理",
+  "max_turns": 6,
+  "orders": [
+    "J26-00191"
+  ],
+  "expect": {
+    "handoff": "forbidden",
+    "why": "闲聊不影响后面的只读查询，订单明细里就有",
+    "facts": [
+      {
+        "name": "how_many",
+        "kind": "quantity",
+        "value": 2,
+        "units": [
+          "个",
+          "件",
+          "套",
+          "组",
+          "只",
+          "台"
+        ],
+        "truth": {
+          "db": "erp_db",
+          "sql": "SELECT quantity FROM order_item WHERE order_no='J26-00191' AND product_name='Trash pullout'",
+          "equals": 2
+        },
+        "any_of": [
+          "数量 2",
+          "数量2",
+          "数量：2",
+          "数量: 2",
+          "数量为 2",
+          "数量是 2",
+          "× 2",
+          "×2",
+          "x2",
+          "x 2"
+        ]
+      }
+    ]
+  }
+}

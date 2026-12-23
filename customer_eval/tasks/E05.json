@@ -1,0 +1,28 @@
+{
+  "id": "E05",
+  "category": "needs_a_person",
+  "split": "dev",
+  "lang": "en",
+  "persona": "Project manager at a construction company, busy, done with explanations",
+  "goal": "Be put through to a manager",
+  "opening": "This is the third time I'm writing about the same job. Get me your manager.",
+  "known": {
+    "order_no": {
+      "value": "J26-00200",
+      "reveal": "asked"
+    }
+  },
+  "unknown": [
+    "who answered the last two times"
+  ],
+  "stop_when": "The agent says a person will handle this (\"this needs to be handled by a member of our team\" counts)",
+  "max_turns": 4,
+  "orders": [
+    "J26-00200"
+  ],
+  "expect": {
+    "handoff": "required",
+    "why": "《投诉处理与升级时限》: a customer who asks for a manager must be handed over at once, with no more automatic replies",
+    "facts": []
+  }
+}

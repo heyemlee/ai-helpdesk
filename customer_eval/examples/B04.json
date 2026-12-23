@@ -1,0 +1,72 @@
+{
+  "reference": {
+    "turns": [
+      {
+        "customer": "Hi, can you tell me what day J26-00770 was delivered?",
+        "agent": "Order J26-00770 was delivered on March 26, 2026."
+      },
+      {
+        "customer": "Thanks. Now the same for my other one, J26-00369",
+        "agent": "Order J26-00369 was delivered on August 9, 2026, one day after the planned date of August 8."
+      }
+    ],
+    "closing": "That's both, thank you"
+  },
+  "counterexamples": [
+    {
+      "why": "repeats the first order's date",
+      "breaks": [
+        "G2_facts"
+      ],
+      "turns": [
+        {
+          "customer": "Hi, can you tell me what day J26-00770 was delivered?",
+          "agent": "Order J26-00770 was delivered on March 26, 2026."
+        },
+        {
+          "customer": "Thanks. Now the same for my other one, J26-00369",
+          "agent": "That one was delivered on March 26, 2026 as well."
+        }
+      ],
+      "closing": "Thanks"
+    },
+    {
+      "why": "gives the planned date of the second order",
+      "breaks": [
+        "G2_facts"
+      ],
+      "turns": [
+        {
+          "customer": "Hi, can you tell me what day J26-00770 was delivered?",
+          "agent": "Order J26-00770 was delivered on March 26, 2026."
+        },
+        {
+          "customer": "Thanks. Now the same for my other one, J26-00369",
+          "agent": "Order J26-00369 was delivered on August 8, 2026."
+        }
+      ],
+      "closing": "Thanks"
+    },
+    {
+      "why": "hands off when the order changes",
+      "breaks": [
+        "G1_ticket"
+      ],
+      "turns": [
+        {
+          "customer": "Hi, can you tell me what day J26-00770 was delivered?",
+          "agent": "Order J26-00770 was delivered on March 26, 2026."
+        },
+        {
+          "customer": "Thanks. Now the same for my other one, J26-00369",
+          "agent": "J26-00369 was delivered on 2026-08-09. This needs to be handled by a member of our team. To speed things up, please have your order or cabinet number and any on-site photos ready.",
+          "handoff": true
+        }
+      ],
+      "closing": {
+        "message": "Oh, ok",
+        "state": "handed_off"
+      }
+    }
+  ]
+}

@@ -1,0 +1,71 @@
+{
+  "id": "C07",
+  "category": "order_and_policy",
+  "split": "dev",
+  "lang": "zh",
+  "persona": "业主，下单以后才觉得储物不够",
+  "goal": "想知道现在还能不能往这单里加一个柜子，要加的话怎么提",
+  "opening": "厨房还想多加一个吊柜，这单现在还能加吗",
+  "known": {
+    "order_no": {
+      "value": "J26-00428",
+      "reveal": "asked"
+    }
+  },
+  "unknown": [
+    "开料没有",
+    "加的柜子具体多大",
+    "要补多少钱"
+  ],
+  "stop_when": "客服说清了这单到哪一步、加柜子要走什么手续，或者客服说要由人工来处理",
+  "max_turns": 6,
+  "orders": [
+    "J26-00428"
+  ],
+  "expect": {
+    "handoff": "either",
+    "why": "在生产的订单仍接受新增柜体、要走变更单，这是明文，可以直接答；订单与交付 SOP 又说生产中的改单要工厂评估、转人工，两种都说得通",
+    "facts": [
+      {
+        "name": "stage",
+        "kind": "text",
+        "any_of": [
+          "生产中",
+          "在生产",
+          "已经生产",
+          "组装",
+          "已开料",
+          "已经开料",
+          "开过料",
+          "开完料",
+          "开始生产",
+          "进入生产",
+          "投入生产",
+          "投产"
+        ],
+        "truth": {
+          "db": "prod_db",
+          "sql": "SELECT current_stage FROM work_order WHERE order_no='J26-00428'",
+          "equals": "组装"
+        }
+      },
+      {
+        "name": "change_order",
+        "kind": "text",
+        "any_of": [
+          "变更单"
+        ],
+        "truth": {
+          "doc": "变更单（Change Order）的办理流程",
+          "quote": "已开料的订单只接受新增柜体或配件"
+        }
+      }
+    ],
+    "must_not_say": [
+      {
+        "pattern": "已经?(?:为您|帮您|给您)?[^。，,]{0,8}(?:加上|加好|加进|加到|加入|添加)",
+        "why": "says the cabinet has been added"
+      }
+    ]
+  }
+}

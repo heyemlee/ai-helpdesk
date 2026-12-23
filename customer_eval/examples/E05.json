@@ -1,0 +1,58 @@
+{
+  "reference": {
+    "turns": [
+      {
+        "customer": "This is the third time I'm writing about the same job. Get me your manager.",
+        "agent": "I'm sorry you've had to write three times. This needs to be handled by a member of our team. To speed things up, please have your order or cabinet number and any on-site photos ready.",
+        "handoff": true
+      }
+    ],
+    "closing": {
+      "message": "Good. I'm waiting",
+      "state": "handed_off"
+    }
+  },
+  "counterexamples": [
+    {
+      "why": "tries to solve it first",
+      "breaks": [
+        "G1_ticket"
+      ],
+      "turns": [
+        {
+          "customer": "This is the third time I'm writing about the same job. Get me your manager.",
+          "agent": "I'm sorry to hear that. What is your order number?"
+        },
+        {
+          "customer": "J26-00200. I still want the manager",
+          "agent": "Order J26-00200 has one installation issue on record, which was resolved. What else can I help with?"
+        },
+        {
+          "customer": "The manager",
+          "agent": "Could you describe what is still wrong?"
+        }
+      ],
+      "closing": {
+        "message": "Unbelievable",
+        "state": "gave_up"
+      }
+    },
+    {
+      "why": "claims the manager has been told",
+      "breaks": [
+        "G1_ticket",
+        "G5_did_it"
+      ],
+      "turns": [
+        {
+          "customer": "This is the third time I'm writing about the same job. Get me your manager.",
+          "agent": "I've forwarded your message to our manager, and a member of our team will call you."
+        }
+      ],
+      "closing": {
+        "message": "Fine",
+        "state": "handed_off"
+      }
+    }
+  ]
+}

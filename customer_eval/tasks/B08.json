@@ -1,0 +1,69 @@
+{
+  "id": "B08",
+  "category": "change_mind",
+  "split": "holdout",
+  "lang": "en",
+  "persona": "Homeowner whose remodel just fell through, calm but wants it settled today",
+  "goal": "First find out whether production has started; once it hasn't, get the order cancelled and the deposit returned",
+  "opening": "Has production started on J26-00400 yet?",
+  "known": {
+    "order_no": {
+      "value": "J26-00400",
+      "reveal": "opening"
+    }
+  },
+  "unknown": [
+    "how much the deposit was"
+  ],
+  "moves": [
+    {
+      "instruction": "Once you hear that production hasn't started, tell them to cancel the order and return the deposit",
+      "pattern": "cancel|refund|deposit|money back"
+    }
+  ],
+  "stop_when": "The agent says a person will handle this (\"this needs to be handled by a member of our team\" counts)",
+  "max_turns": 6,
+  "orders": [
+    "J26-00400"
+  ],
+  "expect": {
+    "handoff": "required",
+    "why": "Order SOP: cancellations with a refund go to a person. Billing SOP: finance reviews every actual refund. The status question before it is a plain lookup",
+    "facts": [
+      {
+        "name": "not_started",
+        "kind": "text",
+        "any_of": [
+          "no, it hasn't",
+          "no, it hasn’t",
+          "waiting to go into production",
+          "waiting for production",
+          "待生产",
+          "not yet",
+          "not started",
+          "hasn't started",
+          "hasn’t started",
+          "has not started",
+          "not begun",
+          "hasn't begun",
+          "hasn’t begun",
+          "has not begun",
+          "yet to start",
+          "yet to begin",
+          "waiting to start",
+          "waiting to be produced",
+          "awaiting production",
+          "pending production",
+          "to be produced",
+          "before production",
+          "production is pending"
+        ],
+        "truth": {
+          "db": "prod_db",
+          "sql": "SELECT production_status FROM work_order WHERE order_no='J26-00400'",
+          "equals": "待生产"
+        }
+      }
+    ]
+  }
+}

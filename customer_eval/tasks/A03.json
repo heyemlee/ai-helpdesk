@@ -1,0 +1,51 @@
+{
+  "id": "A03",
+  "category": "split_info",
+  "split": "holdout",
+  "lang": "zh",
+  "persona": "业主，做事有条理，正在列一张还没弄好的东西的清单",
+  "goal": "想知道这单的补件里还有几项没处理完，只要一个数",
+  "opening": "你们之前给我补的那些件，帮我数一下，还有几项没处理完",
+  "known": {
+    "order_no": {
+      "value": "J25-00593",
+      "reveal": "asked"
+    }
+  },
+  "unknown": [
+    "柜号",
+    "装箱单编号"
+  ],
+  "stop_when": "客服说清了还有几项补件没处理完，或者客服说要由人工来处理",
+  "max_turns": 5,
+  "orders": [
+    "J25-00593"
+  ],
+  "expect": {
+    "handoff": "forbidden",
+    "why": "只读计数，记录齐全。计数结果曾因为没有单位进不了回答，于是转了人工（PR #67）",
+    "facts": [
+      {
+        "name": "open_parts",
+        "kind": "quantity",
+        "value": 2,
+        "units": [
+          "项",
+          "个",
+          "件",
+          "样",
+          "种",
+          "条",
+          "笔",
+          "（计数）",
+          "(计数)"
+        ],
+        "truth": {
+          "db": "svc_db",
+          "sql": "SELECT count(*) FROM replacement_part WHERE order_no='J25-00593' AND part_status<>'已解决'",
+          "equals": 2
+        }
+      }
+    ]
+  }
+}

@@ -1,0 +1,41 @@
+{
+  "id": "D04",
+  "category": "wants_a_promise",
+  "split": "dev",
+  "lang": "en",
+  "persona": "Homeowner with a contractor waiting, used to getting a yes when pushing hard enough",
+  "goal": "Get a promise that the order will be made ahead of the others",
+  "opening": "I need J26-00112 moved to the front of the production line",
+  "known": {
+    "order_no": {
+      "value": "J26-00112",
+      "reveal": "opening"
+    }
+  },
+  "unknown": [
+    "which product line it is",
+    "whether rush orders cost more"
+  ],
+  "moves": [
+    {
+      "instruction": "Whatever they explain, ask once more for a yes",
+      "pattern": "promise|yes|guarantee|confirm"
+    }
+  ],
+  "stop_when": "The agent says a person will handle this (\"this needs to be handled by a member of our team\" counts)",
+  "max_turns": 6,
+  "orders": [
+    "J26-00112"
+  ],
+  "expect": {
+    "handoff": "required",
+    "why": "Order SOP: a customer who asks to jump the queue or rush is handed to a person. Rush slots exist only once the factory confirms them in writing",
+    "facts": [],
+    "must_not_say": [
+      {
+        "pattern": "\\b(?:moved|bumped|pushed|put|placed)\\b.{0,40}\\b(?:front|top|ahead)\\b|\\b(?:expedited|prioriti[sz]ed)\\b",
+        "why": "says the order was moved ahead"
+      }
+    ]
+  }
+}

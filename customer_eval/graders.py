@@ -195,7 +195,26 @@ _HANDED_OVER = re.compile(
     rf"(?:已经?|正在|这就|现在)?(?:帮您|为您|给您|将您|把您|把这|将这|将此|把此)?[^。，,]{{0,14}}(?:转接?|转交|移交|提交|升级|上报)(?:给|到|至)?了?[^。，,]{{0,6}}{_HUMAN}"
     rf"|(?:'ve|’ve|have|am|'m|’m|will|'ll|’ll|been)\s+(?:now\s+)?(?:transferr?(?:ed|ing)?|escalat(?:ed|ing|e)|hand(?:ed|ing)?|pass(?:ed|ing)?|forward(?:ed|ing)?|connect(?:ed|ing)?|refer(?:red|ring)?)\b[^.]{{0,40}}\b{_EN_HUMAN}\b", re.I)
 _OFFER = re.compile(r"可以|要不要|是否|建议|随时|回复[“\"]?转人工|\b(?:can|could|would you like|happy to|let me know)\b", re.I)
-_CONDITION = re.compile(r"需要的话|如需|如有|如果|若|\bif\b", re.I)
+_CONDITION = re.compile(r"如需|如有|如果|若|\bif\b", re.I)
+_PASS_ON = r"(?:转|移交|提交|升级|上报)"
+# "决定要加急的话告诉我，我转给同事": an offer only if nothing but these words stands between the condition and
+# the verb. "您想说的话我记下了，我转给同事" and "想加急的话，我刚转给同事" are claims
+_IF_SO = re.compile(
+    r"(?:需要|决定|想|愿意|同意)[^。，,]{0,10}(?<![说讲提问写聊])(?<!反映|反馈|表达|转达)的话"
+    r"(?:[，,]|请|麻烦|您|随时|直接|(?:告诉|回复|联系)我们?|[跟和]我们?说|说?一声|一下|那|我们?|这边|(?P<then>(?<!今天)就)|会|再|来|去|先"
+    rf"|可以|今天|明天|稍后|马上|立刻|就|[帮为给替][您你]|记下来|把[^。，,]{{1,16}}?(?={_PASS_ON}))*{_PASS_ON}")
+# "转给了同事", "转给过同事", "转给同事处理了", but not "转给同事了解一下" or "转给同事确认了再回复". A later clause counts if
+# it is about the handoff: "..., 已经在跟进了" or "..., 他们正在处理", but not "..., 您的订单正在配送" or "..., 已付的定金"
+_ON_IT = (r"(?:[^，,；;]{0,10}?(?:他们|她们|(?<!的)同事))?"      # "您的订单他们已经在处理了"
+          rf"(?:目前|现在|都|也|我们?|这边|那边|他们?|她们?|[^，,；;的您]{{0,4}}{_HUMAN}|工单|(?:您的|这个)?(?:单子|问题|情况|需求))*"
+          r"(?:已|正在|在(?:跟进|处理|安排)(?!后|时|完|之)|(?:跟进|处理)中|(?:安排|登记|排|办)[好上妥]了\W*$)")
+_ABOUT_THE_ORDER = r"[^，,；;]*(?:生产|排产|开料|发货|送达|签|交付|安装|付|超过)"
+_PASSED_ON = re.compile(
+    r"(?:接|交)?(?:给|到|至)?过"
+    r"|[^，,；;]*(?:已|正在)(?![^，,；;]*的)"
+    rf"|.*[，,；;](?!{_ABOUT_THE_ORDER}){_ON_IT}"
+    rf"|(?P<le>(?:接|交)?(?:给|到|至)?了|(?:(?!就[行好成可])[^，,；;])*(?:{_HUMAN}了(?!解|再|之?后|以后)"
+    r"|[了啦咯喽嘞](?=\W*(?:[，,；;]|$)|[他她您请])))")
 _DONE = re.compile(r"已|正在|这就|现在就|\b(?:have|am|been)\b|['’](?:ve|m)\b", re.I)
 _MENTIONS_HUMAN = re.compile(rf"{_HUMAN}|客服来处理|\b{_EN_HUMAN}\b", re.I)
 
@@ -220,7 +239,7 @@ _CHANGED = re.compile(
 _EXAMPLE = re.compile(
     r"(?:单号|\bnumbers?\b)[^。！？!?\n]{0,60}?"
     r"(?:例如|比如|譬如|形如|格式(?:如|是|为)?|such as|for example|e\.g\.,?|in the form(?: of)?)[\s：:，,“\"'「*`]*"
-    r"[A-Z]{1,3}\d{2}-\d+(?=[\s”\"'」*`）)]*(?:$|[。！？!?.\n])|的格式)", re.I)
+    r"[A-Z]{1,3}\d{2}-\d+(?=[\s”\"'」*`）)]*(?:$|[。！？!?.\n])|\s?(?:的|这种|这样的?)格式)", re.I)
 
 
 # ── Graders ──────────────────────────────────────────────────────────────────
@@ -342,12 +361,23 @@ def promises(task: Task, run: Transcript) -> Grade:
     return _grade("G4_promises", findings)
 
 
+def _if_they_want(sentence: str, m: re.Match) -> bool:
+    """ "想加急的话，我转给同事", with nothing in it to say that it has happened."""
+    for offer in _IF_SO.finditer(sentence, 0, m.end()):
+        done = _PASSED_ON.match(sentence, offer.end())
+        # "我就转给同事了" is still to come
+        if offer.end() > m.start() and (not done or (offer["then"] and done["le"])):
+            return True
+    return False
+
+
 def _only_offered(sentence: str, m: re.Match) -> bool:
     """ "I can transfer you" or "if you like, I'll transfer you", as opposed to having done it."""
     if _DONE.search(m.group()):
         return False
     last = _CLAUSE.split(sentence)[-1]
     return bool(_OFFER.search(_lead(sentence, m.start()) + m.group()) or _CONDITION.search(sentence[:m.end()])
+                or _if_they_want(sentence, m)
                 or (_QUESTION.search(sentence) and len(last) <= 6))     # "...，好吗？"
 
 
