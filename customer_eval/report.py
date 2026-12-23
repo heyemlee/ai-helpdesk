@@ -116,10 +116,15 @@ def markdown(result: dict) -> str:
         lines += ["**Offline round: no real model was called, so the scores below mean nothing.**", ""]
     if not production["checked"]:
         lines += [f"**Not compared with production** ({production['why']}).", ""]
-    if changed or production["differences"]:
+    if header["on_purpose"] or changed or production["differences"]:
         lines += ["**Not production's configuration:**", "",
+                  *(f"- on purpose: {line}" for line in header["on_purpose"]),
                   *(f"- this environment: {line}" for line in changed),
                   *(f"- production has changed: {line}" for line in production["differences"]), ""]
+    models = header["models"]
+    if same := [name for name in ("support", "sql") if models.get(f"{name}/chat") == models.get("customer/chat", "")]:
+        lines += [f"**The customer is played by the same model as {' and '.join(same)}.** It may be easier to satisfy than"
+                  " a customer played by another model.", ""]
     if header["stopped"]:
         lines += [f"**The round was stopped: {header['stopped']}. Only finished conversations count.**", ""]
     if header["mode"] == "real" and summary["invalid"] > TOO_MANY_INVALID * summary["finished"]:

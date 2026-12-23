@@ -40,7 +40,7 @@ A trial passes when all six pass. Missing evidence is not a pass.
 
 ## The customer
 
-`gpt-6.2-sol` plays the customer, a different model from the ones being tested. It is told who it is, what it wants, what it knows and when it may say each thing, and what it doesn't know. It sees the chat text and nothing else: no tool calls, no database, no expected outcome, no grading rules. The first line of each task is fixed.
+`gpt-6.2-sol` plays the customer. When an agent under test runs on the same model, the report says so. The customer is told who it is, what it wants, what it knows and when it may say each thing, and what it doesn't know. It sees the chat text and nothing else: no tool calls, no database, no expected outcome, no grading rules. The first line of each task is fixed.
 
 A simulated customer can spoil a conversation, for example by giving the order number before anyone asks or by making one up. `validity.py` finds that with rules. Such a conversation is held again, at most twice, and every attempt stays in the report. The report gives the pass rate twice, without the invalid conversations and with each of them counted as failed; the truth lies in between. Above 10% invalid, the round says more about the customer than about the agent, and the report says so.
 
@@ -81,6 +81,8 @@ backend/.venv/bin/python -m customer_eval.run --real KEYFILE --budget pilot --re
 - **It starts only if the result could be used:** no uncommitted changes, and settings that are still production's. It reads the production containers to check that, and changes nothing there.
 - **The budget is a total.** `--budget pilot` names a ledger under `private/customer-eval/budgets/`. Running the command again spends what is left, and asking for another limit under the same name is refused. Failed requests and retries count too.
 - **It stops by itself** when the budget is spent or the model service fails 10 times in a row. The report says which, and only finished conversations count.
+
+Both agents use production's chat models unless you add `--model NAME`, which replaces the chat model of both. The report lists that under "Not production's configuration"; any other difference still stops the round.
 
 Start with one task (`--task A01`) under the same budget, to see that the relay accepts the requests before 12 conversations depend on it.
 

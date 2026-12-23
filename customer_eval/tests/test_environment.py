@@ -111,6 +111,13 @@ class Environment(unittest.TestCase):
             shown = str(value).lower() if isinstance(value, bool) else value if value is None else str(value)
             self.assertEqual(sql.get(f"AI_SQL_{name.upper()}"), shown, name)
 
+    def test_another_model_replaces_both_agents_and_nothing_else(self):
+        made = self.make(model="m")
+        self.assertEqual({made.gateway_config["models"][f"{name}/chat"] for name in ("support", "sql")}, {"m"})
+        self.assertEqual((made._backend_env()["OPENAI_MODEL"], made._sql_env()["AI_SQL_CODER_MODEL"]), ("m", "m"))
+        self.assertEqual([line.split(":")[0] for line in parity.differences(parity.expected(), made.settings)],
+                         ["support.OPENAI_MODEL", "sql.chat_model", "sql.coder_model"])
+
     def test_the_models_are_the_ones_the_running_backend_reports(self):
         answer = {"chat": {"provider": "openai", "model": "saved-in-the-console", "api_mode": "chat"},
                   "embedding": {"backend": "remote", "model": "e", "dim": 1024, "query_prefix": ""}}

@@ -16,7 +16,7 @@ from pydantic import ValidationError
 
 from customer_eval.models import Customer, Known, Task
 
-MODEL = "gpt-6.2-sol"   # not the model under test, which would be talking to itself
+MODEL = "gpt-6.2-sol"   # the report warns when an agent under test runs on it too
 LANGUAGE = {"zh": "Simplified Chinese", "en": "English"}
 WHEN = {"opening": "you have already said this", "asked": "say it only once they ask for it",
         "never": "keep it to yourself; if they ask, say you don't have it at hand"}

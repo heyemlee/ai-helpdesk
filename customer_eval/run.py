@@ -112,6 +112,7 @@ def arguments(argv: list[str] | None) -> argparse.Namespace:
     mode.add_argument("--real", type=Path, metavar="KEYFILE", help="call real models with these keys; see the README")
     parser.add_argument("--budget", help="name of the approved budget; needed with --real")
     parser.add_argument("--requests", type=int, help=f"chat requests the budget allows; {LIMITS['chat']} offline")
+    parser.add_argument("--model", help="chat model of both agents, instead of production's; the report says so")
     parser.add_argument("--task", action="append", help="only this task; can be repeated")
     parser.add_argument("--trials", type=int, default=1)
     parser.add_argument("--compare-production", action="store_true",
@@ -144,13 +145,14 @@ def main(argv: list[str] | None = None) -> int:
         write(folder / kind / f"{name}.json", value, private=True)
 
     stack = Stack({**LIMITS, "chat": args.requests or LIMITS["chat"]}, args.real and args.real.resolve(),
-                  args.real and OUTPUT / "budgets" / args.budget)
+                  args.real and OUTPUT / "budgets" / args.budget, args.model)
     try:
         stack.start()
-        header |= {"environment": parity.differences(parity.expected(), stack.measured()),
+        header |= {"on_purpose": parity.differences(parity.expected(), stack.settings),
+                   "environment": parity.differences(stack.settings, stack.measured()),
                    "models": stack.gateway_config["models"]}
         if args.real and header["environment"]:
-            raise RuntimeError("This environment isn't production's: " + "; ".join(header["environment"]))
+            raise RuntimeError("This environment isn't the one asked for: " + "; ".join(header["environment"]))
         with (httpx.Client(trust_env=False, timeout=5) as client,
               connect(stack.gateway, stack.gateway_config["tokens"]["customer"]) as model):
             def stopped() -> str:

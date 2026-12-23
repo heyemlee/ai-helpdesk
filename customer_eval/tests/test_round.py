@@ -185,7 +185,7 @@ class Reports(unittest.TestCase):
     def build(self, trials, tasks=("A01", "E01"), each=1, **header):
         def caller(n):
             return {"requests": n, "failed": 0, "input_tokens": 0, "output_tokens": 0, "no_usage": 0}
-        base = {"mode": "offline", "commit": "abc", "uncommitted_changes": False, "environment": [], "stopped": "",
+        base = {"mode": "offline", "commit": "abc", "uncommitted_changes": False, "environment": [], "on_purpose": [], "stopped": "",
                 "models": {}, "production": {"checked": True, "releases": {}, "differences": []},
                 "requests": {kind: {"limit": 200, "requests": 109, "spent": 109, "callers": {
                     "support": caller(99), "sql": caller(1), "customer": caller(9)}} for kind in ("chat", "embeddings")}}
@@ -239,6 +239,15 @@ class Reports(unittest.TestCase):
         for warning in ("Not compared with production** (no docker)", "Not production's configuration", "sql.x: differs",
                         "The round was stopped: the budget is spent"):
             self.assertIn(warning, shown)
+
+    def test_another_model_is_named_and_breaks_nothing(self):
+        trials = [self.trial("A01"), self.trial("E01")]
+        result = self.build(trials, on_purpose=["sql.chat_model: differs"],
+                            models={"support/chat": "m", "sql/chat": "other", "customer/chat": "m"})
+        shown = report.markdown(result)
+        self.assertIn("- on purpose: sql.chat_model: differs", shown)
+        self.assertIn("played by the same model as support.**", shown)
+        self.assertEqual(report.disconnected(result, trials), [])
 
     def test_each_broken_pipe_is_named(self):
         def broken(change, **header):
