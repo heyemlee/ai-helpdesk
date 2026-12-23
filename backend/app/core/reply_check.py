@@ -14,13 +14,14 @@
 没有数字、又不是追问的断言（「已经开料了」）规则核实不了，不发。这里只收紧不放宽：发出去的
 句子之前已经过了 AnswerPolicy。拿不准一律不发，下面还有原始资料，少一句不会让客户没有答案。
 
-靠业务记录作证的句子，说法也要对：除了连接词，每个词都得是记录里的字段名或值。「余额 150 美元
-已结清」数字对得上，但记录里没有「结清」，不发。列一份「已发生」的动词去拦总会漏，所以反过来认。
+靠业务记录作证的句子，说法也要对：所有的值出自同一格，除了连接词，每个词都得是这一格的字段名或值，
+点了单号的只看这个单号的行。「余额 150 美元已结清」数字对得上，但记录里没有「结清」，不发。追问也
+一样，整句只能由要资料的词组成。列一份不许说的词去拦总会漏，所以都反过来，只认能说的。
 """
 from __future__ import annotations
 
 import re
-from collections.abc import Iterable
+from collections.abc import Container, Iterable
 from dataclasses import dataclass, field
 
 from app.core.answer_policy import split_sentences
@@ -119,7 +120,8 @@ def _dated(day: _Date, known: Iterable[_Date]) -> bool:
 
 # ── 句子的说法 ────────────────────────────────────────────────────────────────
 
-_MATERIAL = (r"单号|合同号|柜号|编号|型号|照片|图片|截图|凭证|发票|签收单"
+_MATERIALS_ZH = frozenset("单号 订单号 合同号 柜号 编号 型号 照片 图片 截图 凭证 发票 签收单".split())
+_MATERIAL = ("|".join(sorted(_MATERIALS_ZH, key=len, reverse=True)) +
              r"|(?:order|cabinet|job|contract|po|model|reference|tracking)\s+(?:numbers?|no\b)|photos?\b|pictures?\b|screenshots?\b|invoice\b|receipt\b")
 # 只认祈使句和「能不能发一下」：「工厂发错了型号」里也有「发」和「型号」，但那是一个说法
 _ASK = re.compile(
@@ -127,16 +129,25 @@ _ASK = re.compile(
     rf"|^(?:请|麻烦|烦请)?(?:您|你)?(?:把|将)[^。]{{0,8}}?(?:{_MATERIAL})[^。]{{0,8}}?(?:发给我|发我|告诉我|提供给我)们?"
     rf"|^(?:发|提供|给)[^。]{{0,6}}?(?:{_MATERIAL})(?:也行|也可以|即可)$"
     rf"|^(?:(?:could|can|would|will)\s+you|please)\b[^.]{{0,24}}?\b(?:share|send|provide|tell|give|confirm)\b[^.]{{0,40}}?(?:{_MATERIAL})", re.I)
-_SO_I_CAN = re.compile(r"\bso (?:that )?(?:i|we) can (?:check|look|verify|find)\b.*$", re.I)
-# 要的资料后面还跟着一个说法（「请给订单号因为货已经在仓库」）就不是单纯的追问
-_AND_ALSO = re.compile(r"[是在都就会]|因为|由于|\b(?:is|are|was|were|will|because|since|as|but)\b", re.I)
+_SO_I_CAN = re.compile(r"\bso (?:that )?(?:i|we) can (?:check|look|verify|find)\b(?:(?!\b(?:and|then|but|will|before)\b|['’]ll\b).)*$", re.I)
+# 追问整句只能由这些词组成。「请发照片，我们换门板」「please send it and I'll tell our manager」夹带的
+# 说法千变万化，拦不完，所以只认要资料用得着的词
+_ASKING_ZH = frozenset(
+    "请 麻烦 烦请 劳烦 还请 方便 您 你 您的 你的 先 再 也 还 一并 一起 一下 提供 发 发送 发来 告诉 告知 补充 给 给我 把 将 过来 "
+    "我 我们 这单 这张 这个 这笔 的 或 或者 和 以及 及 与 现场 整体 近照 清晰 原 原报修 报修 五金 问题 部位 订单 合同 柜子 柜体 门板 "
+    "也行 也可以 即可 可以 能 吗 好吗 付款日期 付款方式 退款原因 问题描述".split())
+_ASKING_EN = frozenset(
+    "could can would will you please also kindly just share send provide tell give confirm me us with the a an your this that "
+    "it them any one both all of for or and on in from order cabinet cabinets job contract po model reference tracking "
+    "number numbers no photo photos picture pictures screenshot screenshots invoice receipt label labels missing damaged part "
+    "parts item items door doors panel panels clear if you have so first here".split())
 # 追问那句里可以带的别的分句：手边没有怎么办、现在还查不了、拿到之后去查。都不说业务上怎么了
 _AROUND_ASK = re.compile(
     rf"^(?:可以|好的|您好|你好|sure|of course|hi|hello|thanks|thank you)$"
     rf"|^(?:如果|若|要是)?(?:您|你)?(?:手边|手头|暂时|现在)*(?:没有|有|找不到|记不清)[^。]{{0,6}}?(?:{_MATERIAL})(?:的话)?$"
     rf"|^if you (?:have|can find|know) (?:it|them|one|(?:the|your) (?:{_MATERIAL}))$"
-    r"|^(?:目前|现在|暂时|这边)?(?:还|暂时)?(?:无法|不能|没法)(?:确认|查到|核实|查询)[^。]{0,30}$"
-    r"|^(?:以便|方便)?(?:我|我们)(?:才能|好|可以|再)?(?:帮您|为您|给您)?(?:查|核对|核实|确认)(?!到|过|了)[^。是在有]{0,20}$"
+    r"|^(?:目前|现在|暂时|这边)?(?:还|暂时)?(?:无法|不能|没法)(?:确认|查到|核实|查询)[^。但会后我给换所因]{0,30}$"
+    r"|^(?:以便|方便)?(?:我|我们)(?:才能|好|可以|再)?(?:帮您|为您|给您)?(?:查询?|核对|核实|确认)(?:一下|这单|订单|送货|签收|送达|到货|实际|日期|进度|状态|情况|记录|的|和)*$"
     r"|^(?:以及|和)?(?:付款日期|付款方式|退款原因|问题描述)[^。]{0,10}$", re.I)
 _CLAUSE = re.compile(r"[，,；;：:]|\s[—–-]\s")
 
@@ -157,7 +168,7 @@ _GRANTS = re.compile(
     r"|转(?:交|给|接)?人工|(?:hand|pass|transfer|escalat)\w*\b.{0,24}\b(?:team|person|colleague|agent|support)", re.I)
 # 「不需要提前 48 小时」数字对得上，意思正好相反
 _NOT_NEEDED = re.compile(r"(?:不|无|没)(?:需要?|必|用|要求|有?必要)|不受|(?:n['’]t|\bnot|\bnever|\bno)\s+(?:have to|need|required?|necessary|apply|longer)", re.I)
-_PROMISES = re.compile(r"一定|肯定|必定|保证|承诺|绝对|包退|包赔|\bguarantee|\bdefinitely|\bpromise|\bfor sure\b", re.I)
+_PROMISES = re.compile(r"(?:我们?|我方)(?:这边)?(?:会|将)|会(?:给|为|帮)(?:您|你)|\b(?:i|we)(?:\s+will|\s+shall|['’]ll)\b|一定|肯定|必定|保证|承诺|绝对|包退|包赔|\bguarantee|\bdefinitely|\bpromise|\bfor sure\b", re.I)
 _PLANNED = re.compile(r"计划|预计|原定|\b(?:planned|scheduled|expected|estimated)\b", re.I)
 _ACTUAL = re.compile(r"实际|已|\b(?:actual|actually)\b|\b(?:was|were) delivered\b", re.I)
 # 查询时间只免紧挨着标记的那一个日期；同一句里别的日期照样要有出处
@@ -173,13 +184,26 @@ _LINKING_EN = frozenset(
 _NOT_YET = r"(?:not|no|never|pending|awaiting|to be|un)"
 
 
+def _made_of(text: str, chinese: Container[str], english: Container[str]) -> bool:
+    """这段话是不是只由给定的词组成。汉字没有空格，能拆成这些词就算。"""
+    return (all(w in english for w in re.findall(r"[a-z]+", text.lower()))
+            and all(_splits(run, chinese) for run in re.findall(r"[\u4e00-\u9fff]+", text)))
+
+
+def _splits(run: str, words: Container[str]) -> bool:
+    reached = {0}
+    for i in range(len(run)):
+        if i in reached:
+            reached.update(j for j in range(i + 1, len(run) + 1) if run[i:j] in words)
+    return len(run) in reached
+
+
 def _is_ask(sentence: str) -> bool:
     clauses = [c.strip() for c in _CLAUSE.split(sentence.strip().rstrip("。.！!？?")) if c.strip()]
 
     def only_asks(clause: str) -> bool:
         clause = _SO_I_CAN.sub("", clause)
-        ask = _ASK.search(clause)
-        return bool(ask) and not _AND_ALSO.search(clause[ask.end():])
+        return bool(_ASK.search(clause)) and _made_of(clause, _ASKING_ZH | _MATERIALS_ZH, _ASKING_EN)
 
     return (any(only_asks(c) for c in clauses) and all(only_asks(c) or _AROUND_ASK.search(c) for c in clauses)
             and not _DONE.search(sentence) and not _GRANTS.search(sentence) and not _PROMISES.search(sentence))
@@ -194,23 +218,43 @@ class _Evidence:
         self.values = values_in(text)
 
 
+@dataclass
+class _Cell:
+    name: str               # 字段叫什么，中英文都算
+    value: str
+    values: Values
+    of: set[str]            # 这一行是哪张单、哪个柜
+
+    def states(self, words: str) -> bool:
+        """这些字是不是都出自这一格。「未付款」「应付款」不能拿来给「付款」作证。"""
+        known = f"{self.name} | {self.value}".lower()
+        english = set(re.findall(r"[a-z]+", re.sub(rf"\b{_NOT_YET}[\s-]+[a-z]+", " ", known)))
+        chinese = {run[i:j] for run in re.findall(r"[\u4e00-\u9fff]+", known) for i in range(len(run))
+                   for j in range(i + 2, len(run) + 1) if not i or run[i - 1] not in "未不没无待应"}
+        return _made_of(words, chinese | _LINKING_ZH, english | _LINKING_EN)
+
+
 class _Records(_Evidence):
     def __init__(self, cells: list[dict]):
         super().__init__("")
         self.read_at: set[_Date] = set()
-        self.cells: list[tuple[str, str, Values]] = []      # (字段叫什么, 值, 值里的日期和数)
+        self.cells: list[_Cell] = []
+        rows: dict[tuple, set[str]] = {}
         for cell in cells:
+            row = rows.setdefault((cell.get("database"), cell.get("step_index"), cell.get("row_index")), set())
+            row |= values_in(" ".join(map(str, [cell.get("value"), *(cell.get("entity_keys") or {}).values()]))).codes
+            self.read_at |= values_in(str(cell.get("as_of") or "")).dates
+            self.values.codes |= row
             if cell.get("unit") == "count":     # 计数要带「计数」字样，只由程序排版
                 continue
             meaning = cell.get("column_metadata") or {}
             name = " ".join(str(v) for v in (cell.get("field", "").replace("_", " "), meaning.get("label"),
                                              meaning.get("label_zh"), meaning.get("label_en")) if v)
-            got = values_in(f"{cell.get('value')} {cell.get('unit') or ''}")
-            self.cells.append((name, str(cell.get("value")), got))
+            unit = str(cell.get("unit") or "")
+            got = values_in(f"{cell.get('value')} {unit}")
+            self.cells.append(_Cell(name, str(cell.get("value")), got, row))
             self.values.dates |= got.dates
             self.values.numbers |= got.numbers
-            self.values.codes |= got.codes | values_in(" ".join(map(str, (cell.get("entity_keys") or {}).values()))).codes
-            self.read_at |= values_in(str(cell.get("as_of") or "")).dates
 
     def without_read_time(self, sentence: str) -> str:
         """去掉「截至 12 月 23 日」「12 月 23 日查询」里的那个日期。"""
@@ -225,33 +269,26 @@ class _Records(_Evidence):
         return text
 
     def why_not(self, sentence: str, said: Values) -> str:
-        """数字都对得上之后，说法对不对得上。"""
-        for day in said.dates:
-            names = [name for name, _, got in self.cells if _dated(day, got.dates)]
+        """数字都对得上之后，说的是不是同一张单、同一个字段。"""
+        rows = [c for c in self.cells if said.codes <= c.of]
+        if not rows:
+            return "other_record"
+        # 没点单号，或者这张单有好几行：同一个字段有几个值就说不清是哪一个
+        if not said.codes and len({frozenset(c.of) for c in rows}) > 1:
+            return "which_record"
+        why = "unverified_wording"
+        for cell in rows:
+            if not (all(_dated(d, cell.values.dates) for d in said.dates) and said.numbers <= cell.values.numbers):
+                continue
+            if len({c.value for c in rows if c.name == cell.name}) > 1:
+                return "which_record"
             planned = bool(_PLANNED.search(sentence))
-            if (all(_PLANNED.search(n) for n in names) and (not planned or _ACTUAL.search(sentence))
-                    or planned and all(_ACTUAL.search(n) for n in names)):
-                return "planned_or_actual"
-        # 字段名只有句子用到了它的值才算：余额那一格不能给「已送达」作证
-        known = " | ".join(value if not (any(_dated(d, got.dates) for d in said.dates) or got.numbers & said.numbers)
-                           else f"{name} | {value}" for name, value, got in self.cells).lower()
-        words = set(re.findall(r"[a-z]+", re.sub(rf"\b{_NOT_YET}[\s-]+[a-z]+", " ", known))) | _LINKING_EN
-        if any(w not in words for w in re.findall(r"[a-z]+", said.rest.lower())):
-            return "unverified_wording"
-        return "" if all(_spelled_from(run, known) for run in re.findall(r"[\u4e00-\u9fff]+", said.rest)) else "unverified_wording"
-
-
-def _spelled_from(run: str, known: str) -> bool:
-    """这串汉字能不能拆成连接词和记录里的字。「未付款」「应付款」不能拿来拼「付款」。"""
-    reached = {0}
-    for i in range(len(run)):
-        if i not in reached:
-            continue
-        for j in range(i + 1, len(run) + 1):
-            piece = run[i:j]
-            if piece in _LINKING_ZH or (len(piece) > 1 and re.search(rf"(?<![未不没无待应]){piece}", known)):
-                reached.add(j)
-    return len(run) in reached
+            if said.dates and (_PLANNED.search(cell.name) and (not planned or _ACTUAL.search(sentence))
+                               or planned and _ACTUAL.search(cell.name)):
+                why = "planned_or_actual"
+            elif cell.states(said.rest):
+                return ""
+        return why
 
 
 @dataclass

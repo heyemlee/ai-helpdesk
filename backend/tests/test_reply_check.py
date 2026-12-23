@@ -59,6 +59,14 @@ def test_a_request_for_details_reaches_the_customer(text):
     "请提供订单号因为柜子在仓库里。",
     "工厂发错了型号。",
     "客服给了工厂订单号。",
+    "Please send the photos and we'll replace the doors.",
+    "Please send your order number and I'll pass this to our manager.",
+    "Please confirm we will replace the doors in the photo.",
+    "Please send your order number so I can check and we'll remake it.",
+    "请发一下照片，我们核实后换新门板。",
+    "请发一下照片我们安排补发。",
+    "请发一下订单号，目前无法确认但会给您换。",
+    "请发一下订单号，我帮您查过在路上。",
     "Please send a photo, once you do your refund goes out.",
     "Please share your order number because your cabinets are late.",
     "Please send your order number, your cabinets are in the warehouse.",
@@ -130,6 +138,8 @@ def test_a_value_from_a_policy_passes_in_either_language(text):
     ("我们会退给您 95 美元。", "promise"),
     ("We will refund you $95.", "promise"),
     ("保证 2026-08-20 送到。", "promise"),
+    ("We'll replace the door within 48 hours.", "promise"),
+    ("我们会在 48 小时内给您换新的。", "promise"),
     ("您的柜子已经开料了。", "nothing_to_check"),
 ])
 def test_anything_else_is_withheld(text, why):
@@ -142,6 +152,35 @@ def test_the_planned_date_is_not_told_as_the_actual_one():
     assert check_reply("计划 2026-08-20 送货。", cells=planned).text
     both = [*planned, cell()]
     assert check_reply("实际送达日期是 2026-08-20。", cells=both).text
+
+
+def row(order, index, *cells):
+    return [{**c, "row_index": index, "step_index": 0, "database": "erp_db", "entity_keys": {"order_no": order}} for c in cells]
+
+
+def test_an_order_is_only_backed_by_its_own_record():
+    asked = "J26-00999 和 J26-00163 都到了吗"
+    one = row("J26-00163", 0, cell(name="delivered"))
+    assert reasons("J26-00999 was delivered on 2026-08-20.", cells=one, customer=asked) == ["other_record"]
+    assert check_reply("J26-00163 was delivered on 2026-08-20.", cells=one, customer=asked).text
+    two = [*one, *row("J26-00999", 1, cell(value="2026-09-01", name="delivered"))]
+    assert reasons("J26-00999 was delivered on 2026-08-20.", cells=two) == ["unverified_wording"]
+    assert check_reply("J26-00999 was delivered on 2026-09-01.", cells=two).text
+    # 没说是哪一张
+    assert reasons("It was delivered on 2026-08-20.", cells=two) == ["which_record"]
+    # 同一张单分两次送，一个日期说不全
+    split = [*one, *row("J26-00163", 1, cell(value="2026-09-01", name="delivered"))]
+    assert reasons("J26-00163 was delivered on 2026-08-20.", cells=split) == ["which_record"]
+
+
+def test_values_are_not_swapped_between_fields():
+    cells = row("J26-00163", 0, cell("total_amount", 150, "总金额", unit="USD"), cell("balance_due", 50, "未付余额", unit="USD"))
+    assert reasons("Your balance due is $150 and the total amount is $50.", cells=cells) == ["unverified_wording"]
+    assert reasons("Your balance due is $150.", cells=cells) == ["unverified_wording"]
+    assert reasons("J26-00163 的未付余额是 150 美元。", cells=cells) == ["unverified_wording"]
+    assert check_reply("Your balance due is $50.", cells=cells).text
+    dates = row("J26-00163", 0, cell(), cell("order_date", "2026-05-01", "下单日期"))
+    assert reasons("J26-00163 的下单日期是 2026-08-20。", cells=dates) == ["unverified_wording"]
 
 
 BALANCE = [cell("balance_due", 150, "未付余额", unit="USD"), cell("payment_status", "未付款 not paid", "付款状态")]
@@ -208,8 +247,8 @@ def _business(**change):
 
 async def test_checked_sentences_come_before_the_records():
     text = await BaseAgent(None, "unused")._factual_text(
-        _request(_business()), "The amount for SO-Ab is $150. You will also get $5000.")
-    assert text.startswith("The amount for SO-Ab is $150.\n\nOrder SO-Ab")
+        _request(_business()), "The amount is $150. You will also get $5000.")
+    assert text.startswith("The amount is $150.\n\nOrder SO-Ab")
     assert "5000" not in text and "source records for review" in text
 
 
