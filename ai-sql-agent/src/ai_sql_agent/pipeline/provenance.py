@@ -30,15 +30,19 @@ _UNIT_PRESERVING = {"sum", "avg", "min", "max", "round", "coalesce", "abs"}
 # 它和被计数的那一列无关——COUNT(contract_amount) 是几条，不是多少美元。
 COUNT_UNIT = "count"
 
+# 有没有的单位标识（契约 §4.6.5，v1.17）：最外层的 `EXISTS(...)` 查到没查到。
+# SQLite 返回 0 / 1，不标的话调用方看到的是一个没有单位的数字。
+EXISTS_UNIT = "exists"
+
 
 def dictionary_units(units: Dict[str, str]) -> Dict[str, str]:
     """只留来自语义层（数据字典）的单位，交给语义自检。
 
-    自检提示词把单位当作「来自数据字典、SQL 里看不到」的事实；计数单位是从 SQL
+    自检提示词把单位当作「来自数据字典、SQL 里看不到」的事实；计数和有没有是从 SQL
     本身读出来的，审阅者看 SQL 复述就知道，混进去既说错了来源，也让 v1.16 之前
     同一条计数查询的自检提示词变了样。
     """
-    return {column: unit for column, unit in units.items() if unit != COUNT_UNIT}
+    return {column: unit for column, unit in units.items() if unit not in (COUNT_UNIT, EXISTS_UNIT)}
 
 
 MAX_SOURCE_KEYS = 50
@@ -239,10 +243,10 @@ def _unwrap_single_column(node, exp):
         return None
 
 
-def _count_outputs(sql: str, dialect: str) -> set:
+def _sql_units(sql: str, dialect: str) -> Dict[str, str]:
     """
-    最外层直接就是计数的输出列名：`COUNT(*) AS n`、`COUNT(col) AS n`、
-    `COUNT(DISTINCT col) AS n`。
+    单位由 SQL 写法本身决定的输出列：最外层直接就是计数（`COUNT(*) AS n`、`COUNT(col) AS n`、
+    `COUNT(DISTINCT col) AS n`）标 `COUNT_UNIT`，直接就是 `EXISTS(SELECT …) AS e` 标 `EXISTS_UNIT`。
 
     必须写了别名：没写别名时结果列叫什么随数据库而变（SQLite 是 `COUNT(*)`，
     PostgreSQL 是 `count`），而 sqlglot 给它的名字是被计数那一列（`COUNT(order_no)`
@@ -250,8 +254,8 @@ def _count_outputs(sql: str, dialect: str) -> set:
 
     其余一概不认，和别的单位一样判不准就不给：窗口里的 `COUNT(*) OVER (...)`、
     带 `FILTER` 的计数、对计数再运算（`COUNT(*) * 100 / n`、`COALESCE(COUNT(*), 0)`）、
-    `SUM(CASE WHEN ... THEN 1 ELSE 0 END)`、从 CTE 或子查询里转出来的计数列、
-    UNION，以及重名的输出列。
+    `SUM(CASE WHEN ... THEN 1 ELSE 0 END)`、从 CTE 或子查询里转出来的列、UNION，
+    以及重名的输出列。`NOT EXISTS` 也不认：它的 1 是「没有」，标成一样的单位意思就反了。
 
     名字按执行结果里的写法给（见 `_reported_output_name`），重名也按它判：PostgreSQL 上
     `COUNT(*) AS n, SUM(x) AS N` 返回两列 `n`，这一列就不知道是哪个了。
@@ -260,26 +264,30 @@ def _count_outputs(sql: str, dialect: str) -> set:
         import sqlglot
         from sqlglot import exp
     except ImportError:  # pragma: no cover
-        return set()
+        return {}
 
     try:
         tree = sqlglot.parse_one(sql, read=dialect or None)
     except Exception:
-        return set()
+        return {}
     if not isinstance(tree, exp.Select):
-        return set()
+        return {}
 
-    counts: set = set()
+    units: Dict[str, str] = {}
     seen: set = set()
     for projection in tree.selects:
         name = _reported_output_name(projection, dialect, exp)
         if not name or name in seen:
-            counts.discard(name)
+            units.pop(name, None)
             continue
         seen.add(name)
-        if isinstance(projection, exp.Alias) and isinstance(projection.this, exp.Count):
-            counts.add(name)
-    return counts
+        if not isinstance(projection, exp.Alias):
+            continue
+        if isinstance(projection.this, exp.Count):
+            units[name] = COUNT_UNIT
+        elif isinstance(projection.this, exp.Exists) and isinstance(projection.this.this, exp.Query):
+            units[name] = EXISTS_UNIT
+    return units
 
 
 def column_units(
@@ -288,8 +296,7 @@ def column_units(
     """
     结果列 → 单位标识。判不出来的列不出现在返回值里。
 
-    计数列（见 `_count_outputs`）标 `COUNT_UNIT`，不看语义层：这个单位由 SQL 本身
-    决定。其余列只从语义层声明过单位的来源列继承。
+    计数列和有没有列（见 `_sql_units`）不看语义层：这两个单位由 SQL 本身决定。其余列只从语义层声明过单位的来源列继承。
 
     执行结果里重名的列一个单位也不给：执行器按列名拼行，同名的值后一个盖掉前一个，
     剩下的那个值是哪一列算出来的已经说不清（和 `column_metadata` 同一条规则）。
@@ -297,8 +304,7 @@ def column_units(
     if not columns:
         return {}
     unique = {column for column, times in Counter(columns).items() if times == 1}
-    counts = _count_outputs(sql, dialect)
-    units: Dict[str, str] = {column: COUNT_UNIT for column in columns if column in counts and column in unique}
+    units = {column: unit for column, unit in _sql_units(sql, dialect).items() if column in unique}
     lookup = getattr(semantic, "column_unit", None) if semantic is not None else None
     if not callable(lookup):
         return units

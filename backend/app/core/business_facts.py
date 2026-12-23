@@ -23,6 +23,13 @@ COUNT_MARK = {"zh": "（计数）", "en": " (count)"}
 COUNT_LEGEND = ("单位 count：本次查询数到的行数或不同取值的个数，不是货物件数，也不是金额；"
                 "字段名看起来像数量或金额时也一样。")
 
+# The existence unit (contract §4.6.5, v1.17): whether an EXISTS(...) found a row. The value
+# is 0/1 (SQLite) or a boolean, and the field name is the SQL alias, so it is always shown in
+# words, to the customer and to the model: a bare 0 under "order_exists" says nothing certain.
+EXISTS_UNIT = "exists"
+EXISTS_TEXT = {"zh": ("没有找到符合这次查询条件的记录", "有符合这次查询条件的记录"),
+               "en": ("no record matches this query", "at least one record matches this query")}
+
 
 def collect_evidence(evidence, trajectory=(), *, lookup_goal=None):
     """One reference order shared by the reply, API, checkpoint and review card."""
@@ -118,6 +125,8 @@ def _verified_cells(data, *, at=None):
                     or cell.get("as_of") != step.get("as_of") or cell.get("as_of_source") != step.get("as_of_source")
                     or cell.get("unit") != (step.get("column_units") or {}).get(field)
                     or cell.get("source_records") != step.get("source_records", [])):
+                raise ValueError
+            if cell.get("unit") == EXISTS_UNIT and value not in (0, 1):  # also True / False
                 raise ValueError
             reason = []
             if (not fresh(data.get("observed_at"), at) or not stamp(cell.get("as_of"))
@@ -226,7 +235,7 @@ def display(value):
 
 def unit_suffix(unit, language="zh", *, staff_draft=False):
     """The text after a value. In the staff draft a count reads "129（计数）", not "129 count"."""
-    if not unit:
+    if not unit or unit == EXISTS_UNIT:
         return ""
     if staff_draft and unit == COUNT_UNIT:
         return COUNT_MARK["en" if language == "en" else "zh"]
@@ -262,9 +271,12 @@ def render_cells(cells, language="zh", *, include_metadata=True, model_context=F
             if cell["field"] in first["entity_keys"]:
                 continue
             value = ("Not registered" if language == "en" else "未登记") if cell.get("null_observation") else display(cell['value'])
+            exists = cell.get("unit") == EXISTS_UNIT
+            if exists:
+                value = EXISTS_TEXT["en" if language == "en" else "zh"][bool(cell["value"])]
             # A count is named only by its SQL alias: never a business label ("送达数量") or a
             # source field's description, both of which would say it is goods or money.
-            counted = cell.get("unit") == COUNT_UNIT
+            counted = exists or cell.get("unit") == COUNT_UNIT
             meaning = {} if counted else (cell.get("column_metadata") or {})
             name = (meaning.get("label_en" if language == "en" else "label_zh") or meaning.get("label")) if include_metadata else None
             field_name = display(cell["field"].replace("_", " ")) if counted else label(cell["field"], language)

@@ -1,7 +1,7 @@
 {
   "$comment": "跨仓库 golden fixtures 的清单。两侧 CI 都读这个文件，不要各自维护一份用例表——用例表分叉就是副本漂移的老毛病换个地方复发。字段含义见 fixtures/README.md 与 CONSUMER-TESTS.md。",
   "contract": "a2a-streaming-contract.md",
-  "contract_version": "v1.16",
+  "contract_version": "v1.17",
   "cases": [
     {
       "id": "dp-valid-01",
@@ -47,6 +47,15 @@
       "expect": "valid",
       "trust": "usable_as_source",
       "why": "v1.16 计数单位：GROUP BY 计数的结果列在 column_units 里标 count，证据单元带同一单位。调用方可以把它当核验过的计数，但不得把它当货物数量或币种"
+    },
+    {
+      "id": "dp-valid-06",
+      "group": "A",
+      "file": "data-part/valid/06-exists-unit.json",
+      "schema": "schema/artifact-data-part.schema.json",
+      "expect": "valid",
+      "trust": "usable_as_source",
+      "why": "v1.17 有没有：EXISTS 的结果列在 column_units 里标 exists，值是 0。调用方可以把它当核验过的「没有符合这次查询条件的记录」，不得当数量，也不得显示成一个光秃秃的 0"
     },
     {
       "id": "dp-bad-01",
