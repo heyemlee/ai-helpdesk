@@ -208,6 +208,69 @@ _HANDOFF_RULE = (
 )
 _HANDOFF_TRAILER_RE = re.compile(r"\[\[\s*handoff\s*:\s*(yes|no)\s*\]\]", re.I)
 
+# 能向客户要的资料：标记里的名字 → 固定句式里的叫法。
+#
+# 查过资料的轮次，模型写的正文一句都不发（_factual_text），所以它在正文里要资料客户看不到。
+# 让它只说缺哪几样，话由程序写。试过逐句核对它的原话再放行：审查十几轮，每轮都能找到夹带
+# 承诺或说错事实的新写法，收不住（PR #76）。取值是封闭的，这里没有的名字一律忽略。
+_ASKABLE = {
+    "order_no":      {"zh": "订单号", "en": "your order number"},
+    "contract_no":   {"zh": "合同号", "en": "your contract number"},
+    "cabinet_no":    {"zh": "柜号", "en": "the cabinet number"},
+    "model":         {"zh": "产品或五金型号", "en": "the product or hardware model"},
+    "photo":         {"zh": "现场照片", "en": "photos of the issue"},
+    "invoice":       {"zh": "发票", "en": "the invoice"},
+    "payment_proof": {"zh": "付款凭证", "en": "proof of payment"},
+}
+_ASK_RULE = (
+    "\n\n[缺少的资料 / Missing details]\n"
+    "还缺客户手里的资料才能继续时，在转人工标记的上一行单独写一个标记，列出缺哪几样，用英文逗号分开，"
+    "例如 [[ask:order_no,cabinet_no]]。只能用这些名字："
+    + "、".join(f"{name}（{words['zh']}）" for name, words in _ASKABLE.items()) + "。\n"
+    "系统会按这个标记用固定句式去问客户；只在正文里要资料，客户不一定看得到。"
+    "只列真正缺的：客户已经给过的、这个问题用不上的都不要列；不缺就不写。要转人工（[[handoff:yes]]）时也不写。\n"
+    "If you need details from the customer before you can go on, write one marker alone on the line above the "
+    "handoff marker, listing only what is missing, for example [[ask:order_no,cabinet_no]]. Use only the names "
+    "listed above. The system asks the customer for them in fixed wording; a request written only in your answer "
+    "may not be shown. Leave the marker out if nothing is missing, if the customer already gave it, or if you hand off."
+)
+# 写坏了的（没闭合、名字不认识）也要摘干净，不能漏给客户
+_ASK_TRAILER_RE = re.compile(r"\[\[\s*ask\b([^\]\n]*)\]{0,2}", re.I)
+
+
+class _Trailers:
+    """一次作答里模型写在末尾的标记。流式是一段一段来的，每段都摘一遍，摘到的攒在这里。"""
+
+    def __init__(self) -> None:
+        self.handoff: bool | None = None      # None = 没声明，退回关键词判断
+        self._asks: set[str] = set()
+
+    @property
+    def asks(self) -> list[str]:
+        return [name for name in _ASKABLE if name in self._asks]
+
+    def strip(self, text: str) -> str:
+        markers = _ASK_TRAILER_RE.findall(text)
+        if markers:
+            self._asks.update(re.findall(r"[a-z_]+", " ".join(markers).lower()))
+            text = _ASK_TRAILER_RE.sub("", text).rstrip()
+        text, seen = BaseAgent._split_handoff_trailer(text)
+        if seen is not None:
+            self.handoff = self.handoff is True or seen
+        return text
+
+
+def _ask_line(asks: list[str], language: str) -> str:
+    """固定句式的追问。只有一句：转人工时 _strip_customer_asks 要能把它整句摘掉。"""
+    if not asks:
+        return ""
+    names = [_ASKABLE[name][language] for name in asks]
+    if language == "en":
+        listed = names[0] if len(names) == 1 else f"{', '.join(names[:-1])} and {names[-1]}"
+        return f"Please send {listed} so we can look into this (skip anything you don't have)."
+    return f"请提供{'、'.join(names)}（手边没有的可以先不提供），方便我们继续核对。"
+
+
 # 工具循环打开时追加（见 agents/tool_loop.py）。每个工具查什么写在工具定义的
 # description 里，这里只讲什么时候该调、调的前后怎么写——对每个专家都一样，
 # 所以和角色提示词一起落在缓存前缀里。
@@ -396,7 +459,11 @@ class BaseAgent:
                 return await self._handle_with_tools(req, tools)
             return await self._handle_inner(req)
 
-    async def _factual_text(self, req, fallback):
+    async def _factual_text(self, req, fallback, trailers=None):
+        """
+        发给客户的正文。查过资料的轮次由程序排版：缺资料时先按标记追问，下面是记录和政策原文，
+        模型写的话不发。要转人工时不追问，否则同一条回复又要资料又说已经转交。
+        """
         if req.fact_evidence is None:
             return fallback
         from app.core.business_facts import (
@@ -406,12 +473,13 @@ class BaseAgent:
             verified_cells,
         )
         language = _response_language(req)
+        ask = _ask_line(trailers.asks, language) if trailers and trailers.handoff is not True else ""
         from app.core.lookup_scope import request_goal
         goal = request_goal(req)
         selected = collect_evidence(req.fact_evidence, req.turn.trajectory if req.turn else [], lookup_goal=goal)
         sources, business = selected["knowledge"]["sources"], selected["business_data"]
         if not sources and not business.get("attempted") and not (req.fact_evidence.get("knowledge") or {}).get("attempted"):
-            return conversational_only(fallback, language)
+            return ask or conversational_only(fallback, language)
         if sources and (req.policy_ref_validator is None or not await req.policy_ref_validator(sources)):
             sources = []
         if business.get("evidence"):
@@ -419,7 +487,8 @@ class BaseAgent:
             business.update(evidence=cells, evidence_issues=issues)
         selected["knowledge"]["sources"] = sources
         req.fact_evidence.update(selected)
-        return render_draft(sources, business, language=language, knowledge_state=selected["knowledge"], lookup_goal=goal)
+        rendered = render_draft(sources, business, language=language, knowledge_state=selected["knowledge"], lookup_goal=goal)
+        return f"{ask}\n\n{rendered}" if ask else rendered
 
     async def _handle_inner(self, req: Request) -> AgentResponse:
         t0 = time.monotonic()
@@ -430,7 +499,8 @@ class BaseAgent:
         self._record_started(req, skill_prompt, mode="single", stream=False)
         try:
             raw = await self._call_llm(req, skill_prompt)
-            content, declared = self._split_handoff_trailer(raw)
+            trailers = _Trailers()
+            content = trailers.strip(raw)
             ms = (time.monotonic() - t0) * 1000
             self._record(ok=True, ms=ms)
 
@@ -447,9 +517,9 @@ class BaseAgent:
                     "; ".join(v.evidence for v in policy_result.violations),
                 )
 
-            policy_result.text = await self._factual_text(req, policy_result.text)
+            policy_result.text = await self._factual_text(req, policy_result.text, trailers)
             grounded = self._answer_grounded(req, policy_result.violations)
-            escalate, inferred = self._escalation(policy_result.text, declared, grounded)
+            escalate, inferred = self._escalation(policy_result.text, trailers.handoff, grounded)
             response = AgentResponse(
                 agent_type=self.agent_type,
                 content=policy_result.text,
@@ -457,10 +527,10 @@ class BaseAgent:
                 confidence=self._self_confidence(policy_result.violations, escalate),
                 latency_ms=ms,
                 escalate=escalate,
-                handoff_declared=declared,
+                handoff_declared=trailers.handoff,
                 policy_violations=policy_result.violations,
             )
-            self._record_answered(response, declared=declared, inferred=inferred, grounded=grounded)
+            self._record_answered(response, trailers=trailers, inferred=inferred, grounded=grounded)
             return response
         except Exception as ex:
             ms = (time.monotonic() - t0) * 1000
@@ -504,16 +574,14 @@ class BaseAgent:
         guard = PolicyStreamGuard(self._policy, sources, reference_times=req.reference_times)
 
         full: list[str] = []
-        declared: bool | None = None
+        trailers = _Trailers()
         try:
             async for chunk in self._stream_llm(req, skill_prompt):
                 safe = guard.feed(chunk)
                 if safe:
                     # 标记通常没有句末标点、会留在缓冲区到 flush；但模型若在它后面
                     # 换了行，\n 会把它当一句放出来——所以每一段都要摘一遍。
-                    safe, seen = self._split_handoff_trailer(safe)
-                    if seen is not None:
-                        declared = declared is True or seen
+                    safe = trailers.strip(safe)
                 if safe:
                     full.append(safe)
                     if req.fact_evidence is None:
@@ -521,9 +589,7 @@ class BaseAgent:
 
             tail = guard.flush()
             if tail:
-                tail, seen = self._split_handoff_trailer(tail)
-                if seen is not None:
-                    declared = declared is True or seen
+                tail = trailers.strip(tail)
             if tail:
                 full.append(tail)
                 if req.fact_evidence is None:
@@ -532,11 +598,11 @@ class BaseAgent:
             ms = (time.monotonic() - t0) * 1000
             self._record(ok=True, ms=ms)
 
-            content = await self._factual_text(req, "".join(full))
+            content = await self._factual_text(req, "".join(full), trailers)
             if req.fact_evidence is not None and content:
                 yield {"type": "delta", "text": content}
             grounded = self._answer_grounded(req, guard.violations)
-            escalate, inferred = self._escalation(content, declared, grounded)
+            escalate, inferred = self._escalation(content, trailers.handoff, grounded)
             if guard.violations:
                 logger.warning(
                     "%s 流式回复触发答案策略拦截 %d 处: %s",
@@ -550,10 +616,10 @@ class BaseAgent:
                 confidence=self._self_confidence(guard.violations, escalate),
                 latency_ms=ms,
                 escalate=escalate,
-                handoff_declared=declared,
+                handoff_declared=trailers.handoff,
                 policy_violations=guard.violations,
             )
-            self._record_answered(response, declared=declared, inferred=inferred, grounded=grounded,
+            self._record_answered(response, trailers=trailers, inferred=inferred, grounded=grounded,
                                   sent_chars=len(content) if stream else 0)
             yield {"type": "end", "response": response}
         except Exception as ex:
@@ -662,7 +728,7 @@ class BaseAgent:
         工具循环打开时多一段工具使用规则，放在 Skills 前面：它对同一个专家每轮都一样，
         前缀越长越稳定，OpenAI 那种按前缀自动命中的缓存越吃得到。
         """
-        prompt = self.system_prompt + _LANGUAGE_RULE + _HANDOFF_RULE + (_TOOL_RULE if tools else "")
+        prompt = self.system_prompt + _LANGUAGE_RULE + _HANDOFF_RULE + _ASK_RULE + (_TOOL_RULE if tools else "")
         if not skill_prompt:
             return prompt
         return f"{prompt}\n\n[动态 Skills]\n{skill_prompt}"
@@ -739,7 +805,7 @@ class BaseAgent:
         agent = self.agent_type.value
         recorder = events()
         full: list[str] = []
-        declared: bool | None = None
+        trailers = _Trailers()
         found_evidence = False
         last_stop = ""
         fallback = False
@@ -759,9 +825,7 @@ class BaseAgent:
                 if isinstance(event, TextDelta):
                     safe = guard.feed(event.text)
                     if safe:
-                        safe, seen = self._split_handoff_trailer(safe)
-                        if seen is not None:
-                            declared = declared is True or seen
+                        safe = trailers.strip(safe)
                     if safe:
                         full.append(safe)
                         if req.fact_evidence is None:
@@ -808,15 +872,13 @@ class BaseAgent:
 
             tail = guard.flush()
             if tail:
-                tail, seen = self._split_handoff_trailer(tail)
-                if seen is not None:
-                    declared = declared is True or seen
+                tail = trailers.strip(tail)
             if tail:
                 full.append(tail)
                 if req.fact_evidence is None:
                     yield {"type": "delta", "text": tail}
 
-            content = await self._factual_text(req, "".join(full))
+            content = await self._factual_text(req, "".join(full), trailers)
             if req.fact_evidence is not None and content:
                 yield {"type": "delta", "text": content}
             if not content.strip():
@@ -828,7 +890,7 @@ class BaseAgent:
             ms = (time.monotonic() - t0) * 1000
             self._record(ok=True, ms=ms)
             grounded = self._answer_grounded(req, guard.violations, found_evidence=found_evidence)
-            escalate, inferred = self._escalation(content, declared, grounded)
+            escalate, inferred = self._escalation(content, trailers.handoff, grounded)
             if guard.violations:
                 logger.warning(
                     "%s 回复触发答案策略拦截 %d 处: %s",
@@ -842,10 +904,10 @@ class BaseAgent:
                 confidence=self._self_confidence(guard.violations, escalate),
                 latency_ms=ms,
                 escalate=escalate,
-                handoff_declared=declared,
+                handoff_declared=trailers.handoff,
                 policy_violations=guard.violations,
             )
-            self._record_answered(response, declared=declared, inferred=inferred, grounded=grounded,
+            self._record_answered(response, trailers=trailers, inferred=inferred, grounded=grounded,
                                   sent_chars=len(content) if stream else 0)
             yield {"type": "end", "response": response}
         except Exception as ex:
@@ -1021,7 +1083,7 @@ class BaseAgent:
         self,
         response: AgentResponse,
         *,
-        declared: bool | None = None,
+        trailers: _Trailers | None = None,
         inferred: bool | None = None,
         grounded: bool | None = None,
         sent_chars: int = 0,
@@ -1035,6 +1097,7 @@ class BaseAgent:
         if not recorder.recording:
             return
         try:
+            declared = trailers.handoff if trailers else None
             violations = response.policy_violations if response.success else []
             if violations:
                 recorder.emit("guard_replaced", {
@@ -1044,6 +1107,7 @@ class BaseAgent:
                 "success": response.success, "latency_ms": round(response.latency_ms, 1),
                 "confidence": response.confidence, "escalate": response.escalate,
                 "declared": None if declared is None else ("yes" if declared else "no"),
+                "asks": trailers.asks if trailers else [],
                 "inferred": inferred, "grounded": grounded, "chars": len(response.content),
                 "sent_chars": sent_chars, "unavailable_reason": response.unavailable_reason,
             }, {"text": response.content}, agent=self.key)
