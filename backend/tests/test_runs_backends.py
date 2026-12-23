@@ -386,13 +386,13 @@ async def test_postgres_keeps_one_open_ticket_per_conversation():
         await tickets.update_status(fixed, "resolved")
         again = await tickets.create(conv_id=conv, user_id="u", reason="又转", ticket_id=run, reuse_open=True)
         assert reused.id == again.id == fixed and again.again["id"] == run
+        # 每次转人工一条通知，后来的不动前面那条
         created = await tickets.notify_enqueue(fixed, "http://x", "{}")
-        await tickets.notify_mark(created.id, "delivered", attempts=1)
-        assert await tickets.notify_enqueue(fixed, "http://x", "{}") is None
-        second = await tickets.notify_enqueue(fixed, "http://x", "{2}", again=run)
-        assert await tickets.notify_enqueue(fixed, "http://x", "{2}", again=run) is None
-        row = (await tickets.notify_for([fixed]))[fixed]
-        assert (row.id, row.status, row.payload) == (second.id, "pending", "{2}") and second.id != created.id
+        await tickets.notify_mark(created.id, "failed", attempts=5, last_error="HTTP 500")
+        assert await tickets.notify_enqueue(run, "http://x", "{2}") is not None
+        assert await tickets.notify_enqueue(run, "http://x", "{2}") is None
+        rows = await tickets.notify_for([fixed, run])
+        assert (rows[fixed].status, rows[fixed].last_error, rows[run].status) == ("failed", "HTTP 500", "pending")
     finally:
         await db.close()
 

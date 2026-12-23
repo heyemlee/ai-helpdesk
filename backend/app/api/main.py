@@ -2718,14 +2718,25 @@ async def _ticket_payloads(tickets: list) -> list[dict[str, Any]]:
         payloads.append({
             **ticket.to_dict(),
             "allowed_transitions": allowed_transitions(ticket.status),
-            "notification": {
-                "status": delivery.status,
-                "attempts": delivery.attempts,
-                "last_error": delivery.last_error,
-                "updated_at": delivery.updated_at,
-            } if delivery else None,
+            "notification": _notification(delivery),
         })
     return payloads
+
+
+def _notification(delivery) -> dict[str, Any] | None:
+    return {
+        "status": delivery.status,
+        "attempts": delivery.attempts,
+        "last_error": delivery.last_error,
+        "updated_at": delivery.updated_at,
+    } if delivery else None
+
+
+async def _ticket_handoffs(ticket_id: str) -> list[dict[str, Any]]:
+    """建单之后又转人工的那几次，各带自己那条通知的投递记录。"""
+    later = await _ticket_store.handoffs(ticket_id)
+    deliveries = await _ticket_store.notify_for([h["id"] for h in later])
+    return [{**h, "notification": _notification(deliveries.get(h["id"]))} for h in later]
 
 
 @app.get("/tickets", tags=["Tickets"], dependencies=[Depends(require_api_key)])
@@ -2750,7 +2761,7 @@ async def get_ticket(ticket_id: str):
         raise HTTPException(404, f"工单不存在: {ticket_id}")
     return {
         **(await _ticket_payloads([ticket]))[0],
-        "handoffs": await _ticket_store.handoffs(ticket.id),
+        "handoffs": await _ticket_handoffs(ticket.id),
         "notifications_enabled": _notifications_enabled(),
     }
 
@@ -2872,7 +2883,7 @@ async def update_ticket_status(ticket_id: str, body: TicketStatusRequest):
         raise HTTPException(422, str(exc)) from exc
     return {
         **(await _ticket_payloads([ticket]))[0],
-        "handoffs": await _ticket_store.handoffs(ticket.id),
+        "handoffs": await _ticket_handoffs(ticket.id),
         "notifications_enabled": _notifications_enabled(),
     }
 

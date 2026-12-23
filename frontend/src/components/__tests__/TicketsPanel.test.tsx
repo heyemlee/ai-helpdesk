@@ -73,10 +73,12 @@ beforeEach(() => {
 describe('同一张工单又转人工', () => {
   it('详情里列出后来那一次的原话和原因；没有就不出这一节', async () => {
     mocks.ticket.mockResolvedValue({ ...OPEN, handoffs: [
-      { id: 'tk_2', turn_id: 't2', reason: 'raw reason', message: 'Water is leaking now', created_at: 1_759_617_500 }] })
+      { id: 'tk_2', turn_id: 't2', reason: 'raw reason', message: 'Water is leaking now', created_at: 1_759_617_500,
+        notification: { status: 'failed', attempts: 5, last_error: 'HTTP 500', updated_at: 1_759_617_600 } }] })
     const { unmount } = show(OPEN.id)
     const heading = await screen.findByRole('heading', { name: 'Handed off again since' })
     expect(heading.closest('section')).toHaveTextContent('Water is leaking now')
+    expect(heading.closest('section')).toHaveTextContent(/fail/i)     // 这一次没送到，要看得出来
     unmount()
     mocks.ticket.mockResolvedValue({ ...OPEN, handoffs: [] })
     show(OPEN.id)

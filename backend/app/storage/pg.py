@@ -76,7 +76,8 @@ CREATE TABLE IF NOT EXISTS ticket_handoffs (
 CREATE INDEX IF NOT EXISTS idx_ticket_handoffs ON ticket_handoffs (ticket_id, created_at);
 
 -- 工单通知的待发送记录（outbox）。与 tickets/ticket_store.py 的 SQLite 版同构，
--- 说明见那边。`ticket_id` 的唯一约束就是去重：同一个工单只入队一次，
+-- 说明见那边。`ticket_id` 的唯一约束就是去重：同一次转人工只入队一次
+-- （第一次存工单号，沿用工单的那几次存 ticket_handoffs.id），
 -- 重试重发的是同一条记录（`id` 同时是发出去的 Idempotency-Key）。
 CREATE TABLE IF NOT EXISTS ticket_notifications (
     id              TEXT PRIMARY KEY,

@@ -286,6 +286,9 @@ function TicketDetailView({ base, ticketId, onAdopt }: { base: string; ticketId:
                 <p className="field-hint">{dateTime(again.created_at, lang)}</p>
                 <p className="ticket-quote">{again.message || t('tk.noSummary')}</p>
                 <p className="field-hint">{handoffReason(again.reason, t, lang)}</p>
+                <p className="field-hint">
+                  {t('tk.notification')}: {notificationText({ ...ticket, notification: again.notification }, t, lang)}
+                </p>
               </div>
             ))}
           </section>

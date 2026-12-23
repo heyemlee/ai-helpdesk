@@ -27,8 +27,8 @@ async def _notify_ticket_webhook(url, ticket):
 
 设计取舍：
 
-- **去重靠唯一索引，不靠调用方自觉。** `ticket_id` 唯一：同一次转人工只入队一次
-  （会话里又转一次、沿用同一张工单时，这条记录换成新的那次重新发），
+- **去重靠唯一索引，不靠调用方自觉。** 同一次转人工只入队一次：
+  `ticket_notifications.ticket_id` 唯一，第一次存工单号，沿用工单的那几次存各自的 id，
   重试重发的是同一条记录。记录 id 随 `Idempotency-Key` 发出去，接收方也能去重。
 - **按状态码分永久失败与可重试。** 4xx（除 408 / 429）是"这个请求本身有问题"，
   重试一百次也一样，直接判 `failed` 并升级；5xx / 超时 / 连接失败 / 429 才退避重试。
@@ -72,6 +72,14 @@ def is_permanent(status_code: int) -> bool:
     return 400 <= status_code < 500 and status_code not in _RETRY_ANYWAY
 
 
+def _ticket_id(delivery) -> str:
+    """这条通知说的是哪张工单。沿用工单的那几次，`delivery.ticket_id` 是那次转人工的 id。"""
+    try:
+        return json.loads(delivery.payload)["ticket"]["id"]
+    except (ValueError, KeyError, TypeError):
+        return delivery.ticket_id
+
+
 class TicketNotifier:
     """
     工单通知的 outbox 投递器。
@@ -107,8 +115,7 @@ class TicketNotifier:
         event = ({"type": "ticket.handoff_again", "ticket": ticket.to_dict(), "handoff": ticket.again}
                  if ticket.again else {"type": "ticket.created", "ticket": ticket.to_dict()})
         delivery = await self._store.notify_enqueue(
-            ticket.id, self._url, json.dumps(event, ensure_ascii=False),
-            again=ticket.again["id"] if ticket.again else "")
+            ticket.again["id"] if ticket.again else ticket.id, self._url, json.dumps(event, ensure_ascii=False))
         if delivery is None:
             # 已经登记过。不是错误——重复调用是正常的（重试、并发），
             # 去重就该在这里发生，而不是指望每个调用点都记得只调一次。
@@ -159,7 +166,7 @@ class TicketNotifier:
                         "Content-Type": "application/json",
                         # 接收方据此去重：重试发的是同一个事件，不是新事件
                         "Idempotency-Key": delivery.id,
-                        "X-Ticket-Id": delivery.ticket_id,
+                        "X-Ticket-Id": _ticket_id(delivery),
                     },
                 )
         except Exception as ex:
@@ -171,7 +178,7 @@ class TicketNotifier:
         if 200 <= resp.status_code < 300:
             await self._mark(delivery, "delivered", attempts=attempts)
             logger.info("工单通知已送达: ticket=%s delivery=%s 第 %d 次尝试",
-                        delivery.ticket_id, delivery.id, attempts)
+                        _ticket_id(delivery), delivery.id, attempts)
             return
 
         error = f"HTTP {resp.status_code}: {resp.text[:200]}"
@@ -190,7 +197,7 @@ class TicketNotifier:
             next_attempt_at=time.time() + delay, last_error=error,
         )
         logger.warning("工单通知第 %d 次失败，%.0fs 后重试: ticket=%s %s",
-                       attempts, delay, delivery.ticket_id, error)
+                       attempts, delay, _ticket_id(delivery), error)
 
     async def _mark(self, delivery, status, **kwargs):
         if delivery.lease_owner:
@@ -214,6 +221,6 @@ class TicketNotifier:
         logger.error(
             "工单通知最终失败，需要人工介入: ticket=%s delivery=%s 尝试 %d 次 "
             "原因=%s（%s）。客户已被告知转人工，但接收端没有确认收到。",
-            delivery.ticket_id, delivery.id, attempts, error,
+            _ticket_id(delivery), delivery.id, attempts, error,
             "状态码表明重试无意义" if permanent else f"已达上限 {MAX_ATTEMPTS} 次",
         )

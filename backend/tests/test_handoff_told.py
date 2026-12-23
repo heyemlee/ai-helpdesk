@@ -126,3 +126,44 @@ async def test_a_later_handoff_is_notified_with_its_own_reason(monkeypatch, tick
     assert [event["type"] for _, event in sent] == ["ticket.created", "ticket.handoff_again"]
     assert sent[1][1]["handoff"]["message"] == "现在漏水了" and sent[1][1]["ticket"]["id"] == first.id
     assert sent[0][0] != sent[1][0]     # 接收方按它去重，两次不能一样
+
+
+async def test_a_later_handoff_never_replaces_an_undelivered_notification(monkeypatch, tickets):
+    """接收端挂着时又转一次：前一条照旧等重试或标着失败，旧的那次重跑也不动新的那条。"""
+    main, _ = await _person_desk(monkeypatch, tickets)
+    notifier = TicketNotifier(tickets, "https://test.invalid/handoff")
+
+    async def down(_):
+        """没送出去，记录停在 pending。"""
+
+    monkeypatch.setattr(notifier, "_attempt", down)
+    first = await tickets.create(conv_id="c9", user_id="u", reason="要人工", reuse_open=True)
+    await notifier.enqueue(first)
+    [created] = (await tickets.notify_for([first.id])).values()
+    await tickets.notify_mark(created.id, "failed", attempts=5, last_error="HTTP 500")
+    for run in ("tk_run2", "tk_run3", "tk_run2"):
+        await notifier.enqueue(await tickets.create(
+            conv_id="c9", user_id="u", reason=run, ticket_id=run, reuse_open=True))
+    assert await tickets.notify_stats() == {"pending": 2, "delivered": 0, "failed": 1}
+    detail = await main.get_ticket(first.id)
+    assert detail["notification"]["status"] == "failed" and detail["notification"]["last_error"] == "HTTP 500"
+    assert [(h["reason"], h["notification"]["status"]) for h in detail["handoffs"]] == [
+        ("tk_run2", "pending"), ("tk_run3", "pending")]
+
+
+async def test_every_notification_names_the_ticket_in_its_header(monkeypatch, tickets):
+    import httpx
+
+    seen = []
+    client = httpx.AsyncClient
+
+    def answer(request):
+        seen.append(request.headers["X-Ticket-Id"])
+        return httpx.Response(200)
+
+    monkeypatch.setattr(httpx, "AsyncClient", lambda **kw: client(transport=httpx.MockTransport(answer), **kw))
+    notifier = TicketNotifier(tickets, "https://test.invalid/handoff")
+    first = await tickets.create(conv_id="c1", user_id="u", reason="r", reuse_open=True)
+    await notifier.enqueue(first)
+    await notifier.enqueue(await tickets.create(conv_id="c1", user_id="u", reason="r", reuse_open=True))
+    assert seen == [first.id, first.id]

@@ -709,6 +709,7 @@ export interface TicketHandoff {
   reason: string
   message: string
   created_at: number
+  notification: TicketNotification | null
 }
 
 export interface TicketDetail extends Ticket {

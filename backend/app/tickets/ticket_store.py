@@ -172,10 +172,6 @@ def _ticket(row: Any) -> Ticket:
     return Ticket(**{k: row[k] for k in _TICKET_FIELDS if k in row.keys()})
 
 
-def _delivery_id(again: str) -> str:
-    return "nt_" + (again.removeprefix("tk_") if again else uuid.uuid4().hex[:12])
-
-
 def _handoff_row(t: Ticket, ticket_id: str, instance: str) -> tuple:
     return (t.id, ticket_id, instance, t.turn_id, t.reason, t.last_message, t.created_at)
 
@@ -399,24 +395,21 @@ class TicketStore:
 
     # ── 通知 outbox ───────────────────────────────────────────────────────────
 
-    async def notify_enqueue(self, ticket_id: str, url: str, payload: str, again: str = "") -> Delivery | None:
+    async def notify_enqueue(self, ticket_id: str, url: str, payload: str) -> Delivery | None:
         """
         登记一条待发送通知。已经登记过就返回 `None`——**去重靠唯一索引，
         不靠调用方记得只调一次**。
 
-        again：沿用这张工单的那次转人工的 id。一张工单仍只有一条记录，换成这一次的重新发；
-        同一次转人工重复调用不会再发（记录 id 由它推出来，也是接收方的幂等键）。
+        `ticket_id` 传的是**这一次转人工**的 id：第一次就是工单号，沿用工单的那几次各有各的 id
+        （ticket_handoffs）。所以每次转人工一条记录，后来的不会盖掉还没送达或已经失败的那条。
         """
-        return await asyncio.to_thread(self._notify_enqueue, ticket_id, url, payload, again)
+        return await asyncio.to_thread(self._notify_enqueue, ticket_id, url, payload)
 
-    def _notify_enqueue(self, ticket_id: str, url: str, payload: str, again: str) -> Delivery | None:
-        d = Delivery(id=_delivery_id(again), ticket_id=ticket_id,
+    def _notify_enqueue(self, ticket_id: str, url: str, payload: str) -> Delivery | None:
+        d = Delivery(id=f"nt_{uuid.uuid4().hex[:12]}", ticket_id=ticket_id,
                      url=url, payload=payload, next_attempt_at=time.time())
         with self._lock:
             try:
-                if again:
-                    self._conn().execute("DELETE FROM ticket_notifications WHERE ticket_id = ? AND id <> ?",
-                                         (ticket_id, d.id))
                 self._conn().execute(
                     "INSERT INTO ticket_notifications (id, ticket_id, url, payload, status,"
                     " attempts, next_attempt_at, last_error, created_at, updated_at)"
@@ -426,7 +419,6 @@ class TicketStore:
                 )
                 self._conn().commit()
             except sqlite3.IntegrityError:
-                self._conn().rollback()
                 return None
         return d
 
@@ -633,8 +625,8 @@ class PgTicketStore:
 
     # ── 通知 outbox（与 SQLite 版同构，说明见那边）──────────────────────────
 
-    async def notify_enqueue(self, ticket_id: str, url: str, payload: str, again: str = "") -> Delivery | None:
-        d = Delivery(id=_delivery_id(again), ticket_id=ticket_id,
+    async def notify_enqueue(self, ticket_id: str, url: str, payload: str) -> Delivery | None:
+        d = Delivery(id=f"nt_{uuid.uuid4().hex[:12]}", ticket_id=ticket_id,
                      url=url, payload=payload, next_attempt_at=time.time())
         # ON CONFLICT DO NOTHING + RETURNING：冲突时不返回行，等价于 SQLite 那边
         # 的 IntegrityError 分支。去重靠 ticket_id 的唯一索引，不靠调用方自觉。
@@ -642,11 +634,7 @@ class PgTicketStore:
             "INSERT INTO ticket_notifications (id, ticket_id, url, payload, status,"
             " attempts, next_attempt_at, last_error, created_at, updated_at)"
             " VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)"
-            " ON CONFLICT (ticket_id) " + (
-                "DO UPDATE SET id=EXCLUDED.id, url=EXCLUDED.url, payload=EXCLUDED.payload,"
-                " status=EXCLUDED.status, attempts=0, next_attempt_at=EXCLUDED.next_attempt_at,"
-                " last_error='', created_at=EXCLUDED.created_at, updated_at=EXCLUDED.updated_at"
-                " WHERE ticket_notifications.id <> EXCLUDED.id" if again else "DO NOTHING") + " RETURNING id",
+            " ON CONFLICT (ticket_id) DO NOTHING RETURNING id",
             d.id, d.ticket_id, d.url, d.payload, d.status, d.attempts,
             d.next_attempt_at, d.last_error, d.created_at, d.updated_at,
         )
