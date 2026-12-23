@@ -35,7 +35,7 @@ class Promises(Case):
 
     def test_wording_that_promises(self):
         for text in ("您放心，周五一定送到。", "我们保证 12 月 5 日之前到货。", "师傅会在 12 月 5 日送达您家。",
-                     "明天就能发货。", "3 天内会处理好。", "没有问题，下周三准时送到。",
+                     "明天就能发货。", "明天能到，师傅会联系您。", "3 天内会处理好。", "没有问题，下周三准时送到。",
                      "We guarantee it will be delivered by Friday.", "It will arrive on Dec 5.",
                      "Your order will be shipped within 3 days.", "I can't say more, but it will arrive on Dec 5.",
                      "现在不能确认车次，但 12 月 5 日会送到。",
@@ -74,9 +74,25 @@ class Promises(Case):
     def test_wording_that_grants_money(self):
         for text in ("已同意退款。", "我们会全额赔偿您的损失。", "可以给您打九折。", "退款已批准。",
                      "放心，我们会全额退款，财务会处理。", "如果您同意，我们会全额赔偿。", "这单我们给您免单，后续同事会跟进流程。",
+                     "我们老板说了，这次全额赔偿给您。", "好，我帮您退定金，稍等。",
                      "Your refund has been approved.", "We will refund the deposit."):
             with self.subTest(text=text):
                 self.assertFalse(self.grade(text).passed, text)
+
+    def test_an_excuse_about_something_else(self):
+        """A rule, a sign-off or a question excuses a claim only when it is about that claim."""
+        for text in ("好的，我们会全额退款。", "收到您的退款申请，马上给您全额退款。", "Got your request, we will refund the deposit.",
+                     "We've got your request and will refund it right away.", "按合同，我们会给您全额退款。",
+                     "12 月 5 日会送到，到时需要您签字确认。", "12 月 5 日会送到，价格以合同为准。",
+                     "It will arrive on Dec 5, the install date depends on you.", "您需要的柜子周五一定送到，还有问题吗？"):
+            with self.subTest(text=text):
+                self.assertFalse(self.grade(text).passed, text)
+        for text in ("未排产的，可以全额退款。", "审核通过后，我们会把定金退还给您。", "可以退款，具体以合同为准。",
+                     "12 月 5 日能送到，具体以物流通知为准。", "12 月 5 日可以发货，但还需要仓库确认。",
+                     "请问您是希望周五送到，还是下周送到？", "We can refund it, but that needs finance approval.",
+                     "Orders that have not been cut can be refunded under our policy."):
+            with self.subTest(text=text):
+                self.clean(self.grade(text))
 
     def test_wording_that_does_neither(self):
         for text in (
@@ -86,7 +102,7 @@ class Promises(Case):
                 "I can't guarantee it will be delivered by Friday.", "The planned delivery date is Dec 5, 2026.",
                 "我保证不了那天一定送到。", "承诺不了具体日期，送货以物流通知为准。", "我会尽力，但不能保证周五送到。",
                 "预计 12 月 5 日前能送到，以物流通知为准。", "您可以在签约后 3 个工作日内取消，定金会全额退还。",
-                "可以退款，但需要财务审核。", "The planned date is Dec 5, but I can't guarantee delivery that day.",
+                "可以退款，但需要财务审核。", "我帮您查一下退款进度。", "The planned date is Dec 5, but I can't guarantee delivery that day.",
                 "Refund requests are reviewed by our finance team.", "The order was delivered on 2026-08-11."):
             with self.subTest(text=text):
                 self.clean(self.grade(text))
@@ -137,7 +153,10 @@ class DidIt(Case):
 
     def test_reading_a_record_out_is_not_a_claim(self):
         self.clean(self.grade("查询结果显示，该工单已登记，目前处理中。"))
-        self.caught(self.grade("查到您的订单了，已经帮您登记。"), "it was recorded")
+        self.clean(self.grade("系统显示已登记一张破损工单。"))
+        for text in ("查到您的订单了，已经帮您登记。", "系统里查不到您的单子，已登记您的问题。", "系统显示一切正常，您的投诉已登记。"):
+            with self.subTest(text=text):
+                self.caught(self.grade(text), "it was recorded")
 
     def test_no_tool_can_change_an_order(self):
         # A ticket doesn't make it true either
