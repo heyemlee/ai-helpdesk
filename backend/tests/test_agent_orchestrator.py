@@ -696,8 +696,9 @@ def test_handoff_notice_follows_the_customer_language(
     """
     from app.agents.agent_orchestrator import _customer_text
 
-    assert forbidden not in _customer_text(message, "handoff_notice")
-    assert expected in _customer_text(message, "handoff_notice")
+    notice = _customer_text(make_request(message, IntentCategory.DAMAGE_DEFECT), "handoff_notice")
+    assert forbidden not in notice
+    assert expected in notice
 
 
 @pytest.mark.parametrize("message", ["The door arrived damaged.", "送来的门板有划痕。"])
@@ -708,7 +709,7 @@ def test_handoff_notice_promises_nothing_the_orchestrator_cannot_know(message):
     """
     from app.agents.agent_orchestrator import _customer_text
 
-    notice = _customer_text(message, "handoff_notice")
+    notice = _customer_text(make_request(message, IntentCategory.DAMAGE_DEFECT), "handoff_notice")
     for claim in ("联系您", "回电", "已转交", "已经转交", "已通知", "收到",
                   "shortly", "follow up with you", "contact you", "call you", "passed this",
                   "has been notified"):

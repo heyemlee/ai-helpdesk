@@ -498,6 +498,28 @@ async def test_a_dead_run_is_handed_to_a_person(monkeypatch, tmp_path):
         await _close(desk)
 
 
+@pytest.mark.parametrize("remembered,expected", [("zh", "人工"), (None, "member of our team")])
+async def test_a_dead_run_answers_in_the_language_of_the_conversation(monkeypatch, tmp_path, remembered, expected):
+    """客户最后只发了一个订单号：语言看会话里之前的话；记忆读不到时只看这一句，结局照样给得出来。"""
+    async def reply_language(user_id, conv_id, message):
+        assert (user_id, conv_id, message) == ("u1", "c-dead-lang", "J26-00038")
+        if remembered is None:
+            raise RedisConnectionError("Connection refused")
+        return remembered
+
+    desk = await _queued(monkeypatch, tmp_path, start_worker=False, max_attempts=1)
+    try:
+        monkeypatch.setattr(desk.memory, "reply_language", reply_language, raising=False)
+        submitted = await desk.main.submit_run(_ask(desk.main, message="J26-00038", conv_id="c-dead-lang"), None)
+        await desk.store.claim(submitted["run_id"], "crashed", 0.01)
+        await asyncio.sleep(0.02)
+        await desk.new_worker("w2").start()
+        done = await _until(desk.store, submitted["run_id"], DEAD)
+        assert expected in done.result["response"] and done.result["ticket_status"] == "open"
+    finally:
+        await _close(desk)
+
+
 async def test_a_run_is_marked_finished_only_after_its_turn_reached_the_event_log(monkeypatch, tmp_path):
     """
     worker 在 run 跑完、事件还在攒批的那一刻被杀：run 成功了，它那一轮在日志里却永远没有结束。
