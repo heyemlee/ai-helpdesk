@@ -396,7 +396,12 @@ class BaseAgent:
                 return await self._handle_with_tools(req, tools)
             return await self._handle_inner(req)
 
-    async def _factual_text(self, req, fallback):
+    async def _factual_text(self, req, fallback, declared=None):
+        """
+        发给客户的正文：核对过的模型原句在前（core/reply_check），程序排版的资料在后。
+
+        declared 是模型声明的转人工。要转人工时不发追问，否则同一条回复又要资料又说已经转交。
+        """
         if req.fact_evidence is None:
             return fallback
         from app.core.business_facts import (
@@ -405,13 +410,16 @@ class BaseAgent:
             render_draft,
             verified_cells,
         )
+        from app.core.reply_check import check_reply
         language = _response_language(req)
         from app.core.lookup_scope import request_goal
         goal = request_goal(req)
         selected = collect_evidence(req.fact_evidence, req.turn.trajectory if req.turn else [], lookup_goal=goal)
         sources, business = selected["knowledge"]["sources"], selected["business_data"]
         if not sources and not business.get("attempted") and not (req.fact_evidence.get("knowledge") or {}).get("attempted"):
-            return conversational_only(fallback, language)
+            checked = check_reply(fallback, customer=_customer_words(req), asks=declared is not True)
+            self._record_checked(checked)
+            return checked.text or conversational_only(fallback, language)
         if sources and (req.policy_ref_validator is None or not await req.policy_ref_validator(sources)):
             sources = []
         if business.get("evidence"):
@@ -419,7 +427,25 @@ class BaseAgent:
             business.update(evidence=cells, evidence_issues=issues)
         selected["knowledge"]["sources"] = sources
         req.fact_evidence.update(selected)
-        return render_draft(sources, business, language=language, knowledge_state=selected["knowledge"], lookup_goal=goal)
+        rendered = render_draft(sources, business, language=language, knowledge_state=selected["knowledge"], lookup_goal=goal)
+        # 和 render_draft 用同一份依据：政策版本冲突、业务证据有问题时，它们都不能给模型的话作证
+        conflict = selected["knowledge"].get("policy_lookup") and selected["knowledge"].get("lookup_status") == "conflict"
+        checked = check_reply(
+            fallback,
+            cells=[] if business.get("evidence_issues") else business.get("evidence") or [],
+            policies=[] if conflict else [s.get("content") or s.get("excerpt") or "" for s in sources if s.get("policy_revision")],
+            customer=_customer_words(req), asks=declared is not True)
+        self._record_checked(checked)
+        return f"{checked.text}\n\n{rendered}" if checked.text else rendered
+
+    def _record_checked(self, checked) -> None:
+        """模型的话留了几句、扣了几句、为什么。扣下的原句只进 body。"""
+        recorder = events()
+        if recorder.recording and (checked.kept or checked.withheld):
+            recorder.emit("reply_checked", {
+                "kept": len(checked.kept), "withheld": len(checked.withheld),
+                "reasons": sorted({why for why, _ in checked.withheld}),
+            }, {"withheld": [{"reason": why, "text": text} for why, text in checked.withheld]}, agent=self.key)
 
     async def _handle_inner(self, req: Request) -> AgentResponse:
         t0 = time.monotonic()
@@ -447,7 +473,7 @@ class BaseAgent:
                     "; ".join(v.evidence for v in policy_result.violations),
                 )
 
-            policy_result.text = await self._factual_text(req, policy_result.text)
+            policy_result.text = await self._factual_text(req, policy_result.text, declared)
             grounded = self._answer_grounded(req, policy_result.violations)
             escalate, inferred = self._escalation(policy_result.text, declared, grounded)
             response = AgentResponse(
@@ -532,7 +558,7 @@ class BaseAgent:
             ms = (time.monotonic() - t0) * 1000
             self._record(ok=True, ms=ms)
 
-            content = await self._factual_text(req, "".join(full))
+            content = await self._factual_text(req, "".join(full), declared)
             if req.fact_evidence is not None and content:
                 yield {"type": "delta", "text": content}
             grounded = self._answer_grounded(req, guard.violations)
@@ -816,7 +842,7 @@ class BaseAgent:
                 if req.fact_evidence is None:
                     yield {"type": "delta", "text": tail}
 
-            content = await self._factual_text(req, "".join(full))
+            content = await self._factual_text(req, "".join(full), declared)
             if req.fact_evidence is not None and content:
                 yield {"type": "delta", "text": content}
             if not content.strip():
@@ -1210,6 +1236,12 @@ def _response_language(req) -> str:
     """
     return getattr(req, "response_language", "") or reply_language(
         req.message, [m["content"] for m in getattr(req, "history", None) or [] if m.get("role") == "user"])
+
+
+def _customer_words(req) -> str:
+    """客户这一轮和之前说过的话。只用来认单号。"""
+    said = [m.get("content") or "" for m in getattr(req, "history", None) or [] if m.get("role") == "user"]
+    return "\n".join([*said, req.message])
 
 
 def _customer_text(req, key: str) -> str:

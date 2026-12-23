@@ -337,7 +337,8 @@ async def test_a_loop_turn_records_each_step_and_projects_to_the_response(monkey
     kinds = [e["type"] for e in recorded]
     start = kinds.index("agent_started")
     assert kinds[start:] == ["agent_started", "model_call", "preamble_discarded", "tool_started", "tool_started",
-                             "tool_call", "tool_call", "model_call", "loop_ended", "agent_answered", "turn_completed"]
+                             "tool_call", "tool_call", "model_call", "loop_ended", "reply_checked",
+                             "agent_answered", "turn_completed"]
     discarded = next(e for e in recorded if e["type"] == "preamble_discarded")
     assert (discarded["data"], discarded["body"], discarded["step"]) == ({"chars": 5}, {"text": "我先查一下"}, 1)
     assert _decisions(recorded) == ["execute", "execute"]

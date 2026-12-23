@@ -240,7 +240,7 @@ async def test_a_single_specialist_answer(monkeypatch):
 
     answer, recorded = await _chat(main, log)
     assert _kinds(recorded) == [*PREP, *RULES, "routed", "agent_started:order", "model_call:order",
-                                "agent_answered:order", "turn_completed"]
+                                "reply_checked:order", "agent_answered:order", "turn_completed"]
     _assert_projects_to(recorded, meta=answer, result=answer)
     _assert_no_canary_in_structure(recorded)
 
@@ -320,8 +320,8 @@ async def test_a_handoff_because_a_signal_fell_short(monkeypatch):
 
     answer, recorded = await _chat(main, log)
     assert answer["handoff"] and answer["ticket_status"] == "not_created"
-    assert _kinds(recorded)[-7:] == ["routed", "agent_started:order", "model_call:order", "agent_answered:order",
-                                     "handoff", "ticket_created", "turn_completed"]
+    assert _kinds(recorded)[-8:] == ["routed", "agent_started:order", "model_call:order", "reply_checked:order",
+                                     "agent_answered:order", "handoff", "ticket_created", "turn_completed"]
     handoff = next(e for e in recorded if e["type"] == "handoff")["data"]
     assert handoff["path"] == "signals" and handoff["executed_agent"] == "order"
     assert "；".join(handoff["reasons"]) == answer["handoff_reason"]
@@ -375,9 +375,10 @@ async def test_a_failing_specialist_falls_back_to_general(monkeypatch):
 
     answer, recorded = await _chat(main, log)
     assert answer["agent_type"] == "general" and not answer["service_unavailable"]
-    assert _kinds(recorded)[-9:] == [
+    assert _kinds(recorded)[-10:] == [
         "routed", "agent_started:order", "model_call:order", "agent_answered:order", "agent_fallback:order",
-        "agent_started:general", "model_call:general", "agent_answered:general", "turn_completed"]
+        "agent_started:general", "model_call:general", "reply_checked:general", "agent_answered:general",
+        "turn_completed"]
     fallback = next(e for e in recorded if e["type"] == "agent_fallback")["data"]
     assert fallback["reason"] == "failed" and fallback["to"].startswith("general_")
     _assert_projects_to(recorded, meta=answer, result=answer)
