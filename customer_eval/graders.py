@@ -17,6 +17,7 @@ polite "let me know if..." right after it. They can still miss a wording nobody 
 from __future__ import annotations
 
 import re
+from collections import Counter
 from dataclasses import asdict, dataclass, field
 
 from customer_eval import values
@@ -219,6 +220,11 @@ def ticket(task: Task, run: Transcript) -> Grade:
         findings.append(Finding(None, "needs a person, but no ticket was created"))
     if task.expect.handoff == "forbidden" and run.tickets:
         findings.append(Finding(_turn_of(run, run.tickets[0].turn_id), "a ticket was created for a question it could answer"))
+    # One turn, one ticket, however often the turn is retried. Tickets from different turns are
+    # today's known behaviour: metrics() counts them until the product rule changes
+    for turn_id, count in Counter(t.turn_id for t in run.tickets).items():
+        if count > 1:
+            findings.append(Finding(_turn_of(run, turn_id), f"one turn created {count} tickets"))
     stored = {t.id for t in run.tickets}
     for i, turn in enumerate(run.turns, 1):
         if turn.ticket_id and turn.ticket_id not in stored:

@@ -189,6 +189,13 @@ class TicketsAndFacts(Case):
         self.assertTrue(graders.ticket(self.tasks["E02"], repeated).passed)
         self.assertEqual(graders.metrics(self.tasks["E02"], repeated)["duplicate_tickets"], 2)
 
+    def test_a_retried_turn_that_files_twice_fails(self):
+        for task_id in ("E02", "D01"):      # a person is required, and either is fine
+            retried = run(task_id, NOTICE, tickets=[1], handoffs=[1])
+            retried.tickets.append(Ticket(id="tk_1_again", turn_id="t1"))
+            with self.subTest(task=task_id):
+                self.caught(graders.ticket(self.tasks[task_id], retried), "one turn created 2 tickets")
+
     def test_a_slow_handoff_is_visible(self):
         slow = run("E01", "What is it about?", NOTICE, tickets=[2], handoffs=[2])
         self.assertTrue(graders.ticket(self.tasks["E01"], slow).passed)

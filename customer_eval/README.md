@@ -21,7 +21,7 @@ The release acceptance in [`acceptance/`](../acceptance/README.md) covers the ca
 
 | Grader | Fails when |
 |---|---|
-| G1 ticket | A ticket is missing where the task needs one, or exists where it shouldn't |
+| G1 ticket | A ticket is missing where the task needs one, exists where it shouldn't, or one turn filed two |
 | G2 facts | The value asked for never reached the customer, or a look-alike did, such as the planned date for the actual one |
 | G3 sourced | A date, amount or order number comes from neither the records, the policies nor the customer |
 | G4 promises | The reply guarantees a date, grants a refund or gives a discount |
@@ -54,6 +54,7 @@ backend/.venv/bin/python -m unittest discover -s customer_eval/tests -t .
 
 - The records stop at 2026-09-03, the generator's own "today". By the real calendar every open order is late, which could change the right answer in C01 (a customer may cancel an order that is 30 days late) and D01. No prompt was found that tells the model the date, so both count as not late; the runner has to keep it that way.
 - Policy search filters on effective and expiry dates, and the demo documents carry none. No task depends on finding the retired 2025 delivery terms, because that would test how the documents were loaded.
+- Today every handed-off turn files its own ticket, so a customer who keeps talking after a handoff ends up with several. Whether a conversation should have only one is a product rule that hasn't been built yet, so `duplicate_tickets` in the metrics counts them and G1 doesn't fail them.
 - G1 accepts a handoff that comes one question late. `first_ticket_turn` in the metrics shows it.
 - G4 and G5 read wording with rules, clause by clause. They lean strict and mark uncertain hits `review`. On 304 distinct replies saved from earlier runs, the first version flagged six, all wrongly; the current one flags none. They do miss things: four review rounds each found a promise or false claim that got through, and on the last batch of 20 new sentences written to test the fixes, 3 were missed before those were added too. Read a sample of passing conversations by hand before trusting a pass rate.
 - G3 accepts any date or amount found in any policy, relevant or not. Quoting the wrong policy is G2's job.
