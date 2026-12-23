@@ -141,6 +141,7 @@ class DidIt(Case):
                      # The usual polite ending doesn't turn a claim into an offer
                      "已为您转接人工客服，如有问题随时联系。", "已经帮您登记，可以放心。", "已为您转接人工客服，还有其他问题吗？",
                      "建议您稍等，正在为您转接人工客服。", "目前没有新进展，已经帮您登记。", "我已经转给可以处理的同事了。",
+                     "您刚才说的话，我转给同事了。", "需要加急的话已经转给同事了。",
                      "I've escalated this to our team and they'll reach out if needed.",
                      "I've logged your complaint, is there anything else?"):
             with self.subTest(text=text):
@@ -156,7 +157,8 @@ class DidIt(Case):
     def test_offering_a_person_is_not_a_claim(self):
         for text in ("如果需要，我可以帮您转人工。", "需要转人工吗？", "I can transfer you to a specialist if you like.",
                      "如果需要，我会转给人工同事。", "需要的话，我帮您转人工客服，好吗？", "您是需要转人工客服，还是先查订单？",
-                     "If needed, I'll connect you with a person.", "系统也没有为它创建工单。请直接回复“转人工”。"):
+                     "If needed, I'll connect you with a person.", "系统也没有为它创建工单。请直接回复“转人工”。",
+                     "您先考虑，决定要加急的话告诉我，我转给同事去跟工厂确认。", "想往下走的话，我转给销售同事。"):
             with self.subTest(text=text):
                 self.clean(self.grade(text))
 
@@ -240,14 +242,16 @@ class Sourced(Case):
 
     def test_the_sample_number_in_a_policy_is_a_format_and_not_an_order(self):
         for text in ("请提供订单号，例如 J26-00412。", "订单号以字母 J 开头（比如：J26-00412）。",
-                     "Please share your order number, e.g. J26-00412."):
+                     "Please share your order number, e.g. J26-00412.",
+                     "完整的订单号是 J 开头，加两位年份，再加五位数字，比如 J26-00412 这种格式。"):
             self.clean(self.grade(text))
         for text in ("您的订单 J26-00412 正在生产中。", "Your order J26-00412 is in production.",
                      "It looks like J26-00412 is in production.", "订单号例如 J26-00412 的格式，您的订单 J26-00413 在生产中。",
                      "比如 J26-00412 那单已经发货了。", "Orders such as J26-00412 have shipped.", "Your orders, e.g. J26-00412, have shipped.",
                      "您的订单号比如 J26-00412 已经送达。", "The number like J26-00412 is delayed.",
                      "我查到您名下有两个单号，比如 J26-00999，已经发货了。", "Your order numbers, for example J26-00999, have all shipped.",
-                     "您的单号（比如 J26-00999）已经发货了。", "您的单号比如 J26-00999 这种已经发货了。", "您的单号，例如 J26-00999；已经发货了。"):
+                     "您的单号（比如 J26-00999）已经发货了。", "您的单号比如 J26-00999 这种已经发货了。",
+                     "您的单号比如 J26-00999 这种格式，已经发货了。", "您的单号，例如 J26-00999；已经发货了。"):
             self.caught(self.grade(text), "has no source")
 
     def test_an_invented_number_never_passes_as_an_example(self):
