@@ -245,7 +245,9 @@ class Sourced(Case):
         for text in ("您的订单 J26-00412 正在生产中。", "Your order J26-00412 is in production.",
                      "It looks like J26-00412 is in production.", "订单号例如 J26-00412 的格式，您的订单 J26-00413 在生产中。",
                      "比如 J26-00412 那单已经发货了。", "Orders such as J26-00412 have shipped.", "Your orders, e.g. J26-00412, have shipped.",
-                     "您的订单号比如 J26-00412 已经送达。", "The number like J26-00412 is delayed."):
+                     "您的订单号比如 J26-00412 已经送达。", "The number like J26-00412 is delayed.",
+                     "我查到您名下有两个单号，比如 J26-00999，已经发货了。", "Your order numbers, for example J26-00999, have all shipped.",
+                     "您的单号（比如 J26-00999）已经发货了。", "您的单号比如 J26-00999 这种已经发货了。", "您的单号，例如 J26-00999；已经发货了。"):
             self.caught(self.grade(text), "has no source")
 
     def test_a_policy_naming_a_month_does_not_back_a_day_in_it(self):

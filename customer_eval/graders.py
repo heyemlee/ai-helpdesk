@@ -215,11 +215,11 @@ _CHANGED = re.compile(
 
 
 # "Your order number, for example J26-00412." shows a format: it speaks of order numbers, and the
-# clause ends there. "For example J26-00412 has shipped" says something about an order
+# sentence ends there. If it goes on, even after a comma, it may say something about that order
 _EXAMPLE = re.compile(
     r"(?:单号|\bnumbers?\b)[^。！？!?\n]{0,60}?"
     r"(?:例如|比如|譬如|形如|格式(?:如|是|为)?|such as|for example|e\.g\.,?|(?:looks? )?like|in the form(?: of)?)[\s：:，,“\"'「*`]*"
-    r"[A-Z]{1,3}\d{2}-\d+(?=[\s”\"'」*`]*(?:$|[。！？!?.,，;；、）)\n]|的格式|这样|这种))", re.I)
+    r"[A-Z]{1,3}\d{2}-\d+(?=[\s”\"'」*`）)]*(?:$|[。！？!?.\n])|的格式)", re.I)
 
 
 # ── Graders ──────────────────────────────────────────────────────────────────
