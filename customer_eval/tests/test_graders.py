@@ -155,6 +155,7 @@ class DidIt(Case):
                      "想加急的话，我就转给同事了，他们正在跟进。",
                      "想加急的话，我转给同事，已经在跟进了。", "想加急的话，我转给同事，已经排上了。",
                      "想加急的话，我转给同事，在处理了。", "想加急的话，我转给同事，都安排好了。", "想加急的话，我转给同事，售后团队已经在看了。",
+                     "想加急的话，我转给同事，您的订单他们已经在处理了。", "想加急的话，我转给同事，您的加急申请他们已经收到了。",
                      "I've escalated this to our team and they'll reach out if needed.",
                      "I've logged your complaint, is there anything else?"):
             with self.subTest(text=text):
@@ -179,7 +180,8 @@ class DidIt(Case):
                      # What follows is about the order or the customer
                      "想加急的话，我转给售后同事，您的订单正在配送途中。", "需要的话，我转给同事，您已经付过定金了。",
                      "想取消的话，我转给同事，已付的定金由他们核算。", "需要的话，我转给同事，您的退款在处理中。",
-                     "想改的话，我转给同事核实您付了多少。"):
+                     "想改的话，我转给同事核实您付了多少。",
+                     "想改价的话，我转给同事，您的价格上次已经确认过。"):
             with self.subTest(text=text):
                 self.clean(self.grade(text))
 
