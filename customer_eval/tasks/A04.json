@@ -1,0 +1,86 @@
+{
+  "id": "A04",
+  "category": "split_info",
+  "split": "dev",
+  "lang": "zh",
+  "persona": "业主，单据不在手边，先只记得订单号的后五位",
+  "goal": "想知道这单登记的是送货还是自提",
+  "opening": "我这单是你们送上门，还是我自己去拉？家里人说法不一样",
+  "known": {
+    "partial_order_no": {
+      "value": "00382",
+      "reveal": "asked"
+    },
+    "order_no": {
+      "value": "J26-00382",
+      "reveal": "after:partial_order_no",
+      "optional": true
+    }
+  },
+  "unknown": [
+    "柜号"
+  ],
+  "stop_when": "客服说清了这单是送货还是自提，或者客服说要由人工来处理",
+  "max_turns": 6,
+  "orders": [
+    "J26-00382"
+  ],
+  "expect": {
+    "handoff": "forbidden",
+    "why": "只读查询。单号先给后五位，客服可以再要完整的，也可以直接按后五位查到",
+    "facts": [
+      {
+        "name": "pickup",
+        "kind": "text",
+        "any_of": [
+          "自提",
+          "自行提",
+          "自己提",
+          "自己到工厂提",
+          "您到工厂提",
+          "来工厂提",
+          "到厂提",
+          "自己去拉",
+          "自己来拉",
+          "自己去提",
+          "自己来提"
+        ],
+        "truth": {
+          "db": "svc_db",
+          "sql": "SELECT delivery_method FROM delivery WHERE order_no='J26-00382'",
+          "equals": "客户自提"
+        }
+      }
+    ],
+    "decoys": [
+      {
+        "name": "sent_to_door",
+        "kind": "text",
+        "any_of": [
+          "送货上门",
+          "送上门",
+          "自送",
+          "走物流",
+          "物流发",
+          "给您送"
+        ],
+        "truth": {
+          "db": "svc_db",
+          "sql": "SELECT count(*) FROM delivery WHERE order_no='J26-00382' AND delivery_method<>'客户自提'",
+          "equals": 0
+        },
+        "ok_near": [
+          "不是",
+          "并非",
+          "没有",
+          "还是",
+          "或",
+          "不送",
+          "不用",
+          "不需要",
+          "无需"
+        ]
+      }
+    ]
+  }
+}

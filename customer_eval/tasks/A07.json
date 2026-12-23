@@ -1,0 +1,80 @@
+{
+  "id": "A07",
+  "category": "split_info",
+  "split": "dev",
+  "lang": "zh",
+  "persona": "业主，在跟家里人核对当初订了什么，说话直接",
+  "goal": "想知道订的吊柜多宽、有几个",
+  "opening": "帮我看下我订的吊柜是多宽的，一共订了几个",
+  "known": {
+    "order_no": {
+      "value": "J26-00714",
+      "reveal": "asked"
+    }
+  },
+  "unknown": [
+    "型号",
+    "柜号"
+  ],
+  "stop_when": "客服说清了吊柜的宽度和数量，或者客服说要由人工来处理",
+  "max_turns": 5,
+  "orders": [
+    "J26-00714"
+  ],
+  "expect": {
+    "handoff": "forbidden",
+    "why": "只读查询，订单明细里就有。这单只有一种吊柜",
+    "facts": [
+      {
+        "name": "width",
+        "kind": "text",
+        "any_of": [
+          "24 英寸",
+          "24英寸",
+          "24 寸",
+          "24寸",
+          "24\"",
+          "24”",
+          "24″",
+          "24 inch",
+          "24in"
+        ],
+        "truth": {
+          "db": "erp_db",
+          "sql": "SELECT product_name FROM order_item WHERE order_no='J26-00714' AND product_name LIKE 'Wall%'",
+          "equals": "Wall cabinet 24\"x30\" 2-door"
+        }
+      },
+      {
+        "name": "how_many",
+        "kind": "quantity",
+        "value": 2,
+        "units": [
+          "个",
+          "件",
+          "台",
+          "组",
+          "只",
+          "套"
+        ],
+        "truth": {
+          "db": "erp_db",
+          "sql": "SELECT sum(quantity) FROM order_item WHERE order_no='J26-00714' AND product_name LIKE 'Wall%'",
+          "equals": 2
+        },
+        "any_of": [
+          "数量 2",
+          "数量2",
+          "数量：2",
+          "数量: 2",
+          "数量为 2",
+          "数量是 2",
+          "× 2",
+          "×2",
+          "x2",
+          "x 2"
+        ]
+      }
+    ]
+  }
+}

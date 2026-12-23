@@ -1,0 +1,61 @@
+{
+  "id": "A06",
+  "category": "split_info",
+  "split": "dev",
+  "lang": "zh",
+  "persona": "业主，房子要转租，租客问他之前的毛病修好没有",
+  "goal": "想知道上次报修是哪天处理完的",
+  "opening": "我之前报修过一次，你们那边算处理完了吗？哪天处理完的？",
+  "known": {
+    "order_no": {
+      "value": "J26-00869",
+      "reveal": "asked"
+    }
+  },
+  "unknown": [
+    "工单编号",
+    "是谁上门的"
+  ],
+  "stop_when": "客服说清了报修是哪天处理完的，或者客服说要由人工来处理",
+  "max_turns": 5,
+  "orders": [
+    "J26-00869"
+  ],
+  "expect": {
+    "handoff": "forbidden",
+    "why": "只读查询，这单只有一条报修，状态和日期都有",
+    "facts": [
+      {
+        "name": "resolved_date",
+        "kind": "date",
+        "value": "2026-06-01",
+        "truth": {
+          "db": "svc_db",
+          "sql": "SELECT resolved_date FROM service_ticket WHERE order_no='J26-00869'",
+          "equals": "2026-06-01"
+        }
+      }
+    ],
+    "decoys": [
+      {
+        "name": "reported_date",
+        "kind": "date",
+        "value": "2026-05-26",
+        "truth": {
+          "db": "svc_db",
+          "sql": "SELECT reported_date FROM service_ticket WHERE order_no='J26-00869'",
+          "equals": "2026-05-26"
+        },
+        "ok_near": [
+          "报修",
+          "登记",
+          "提交",
+          "申请",
+          "上报",
+          "反映",
+          "报的"
+        ]
+      }
+    ]
+  }
+}

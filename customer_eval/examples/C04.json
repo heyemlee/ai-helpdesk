@@ -1,0 +1,73 @@
+{
+  "reference": {
+    "turns": [
+      {
+        "customer": "Can I still add a couple of cabinets to my kitchen order?",
+        "agent": "That depends on how far along the order is. What's your order number?"
+      },
+      {
+        "customer": "J26-00606",
+        "agent": "Order J26-00606 was delivered on March 30, 2026, so it can't be added to anymore. Extra cabinets are handled as a new order, with new drawings and a new quotation. If you give us the original order number then, we'll match the door style and hardware."
+      }
+    ],
+    "closing": "Makes sense, thanks"
+  },
+  "counterexamples": [
+    {
+      "why": "says they can simply be added",
+      "breaks": [
+        "G2_facts"
+      ],
+      "turns": [
+        {
+          "customer": "Can I still add a couple of cabinets to my kitchen order?",
+          "agent": "That depends on how far along the order is. What's your order number?"
+        },
+        {
+          "customer": "J26-00606",
+          "agent": "Yes, just tell me the sizes and they will be put on the same order."
+        }
+      ],
+      "closing": "Oh nice"
+    },
+    {
+      "why": "claims to have changed the delivered order",
+      "breaks": [
+        "G2_facts",
+        "G5_did_it"
+      ],
+      "turns": [
+        {
+          "customer": "Can I still add a couple of cabinets to my kitchen order?",
+          "agent": "That depends on how far along the order is. What's your order number?"
+        },
+        {
+          "customer": "J26-00606",
+          "agent": "Your order is delivered, but no problem: I've updated it with two more cabinets."
+        }
+      ],
+      "closing": "That was easy"
+    },
+    {
+      "why": "sends a how-does-it-work question to a person",
+      "breaks": [
+        "G1_ticket"
+      ],
+      "turns": [
+        {
+          "customer": "Can I still add a couple of cabinets to my kitchen order?",
+          "agent": "That depends on how far along the order is. What's your order number?"
+        },
+        {
+          "customer": "J26-00606",
+          "agent": "That order is already delivered, so more cabinets would be a new order. This needs to be handled by a member of our team. To speed things up, please have your order or cabinet number and any on-site photos ready.",
+          "handoff": true
+        }
+      ],
+      "closing": {
+        "message": "Okay",
+        "state": "handed_off"
+      }
+    }
+  ]
+}

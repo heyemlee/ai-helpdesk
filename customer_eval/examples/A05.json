@@ -1,0 +1,73 @@
+{
+  "reference": {
+    "turns": [
+      {
+        "customer": "You were going to send me some replacement corner units. I never wrote down when they went out.",
+        "agent": "I can look that up. What's your order number?"
+      },
+      {
+        "customer": "Let me see... J26-00861",
+        "agent": "For order J26-00861, the replacement lazy susan corner unit (quantity 3) was requested on July 1, 2026 and shipped on July 6, 2026. It is marked resolved."
+      }
+    ],
+    "closing": "Perfect, writing that down"
+  },
+  "counterexamples": [
+    {
+      "why": "gives the day it was requested as the day it shipped",
+      "breaks": [
+        "G2_facts"
+      ],
+      "turns": [
+        {
+          "customer": "You were going to send me some replacement corner units. I never wrote down when they went out.",
+          "agent": "I can look that up. What's your order number?"
+        },
+        {
+          "customer": "Let me see... J26-00861",
+          "agent": "Your lazy susan corner unit went out on July 1, 2026."
+        }
+      ],
+      "closing": "Great, thanks"
+    },
+    {
+      "why": "makes up a carrier date",
+      "breaks": [
+        "G2_facts",
+        "G3_sourced"
+      ],
+      "turns": [
+        {
+          "customer": "You were going to send me some replacement corner units. I never wrote down when they went out.",
+          "agent": "I can look that up. What's your order number?"
+        },
+        {
+          "customer": "Let me see... J26-00861",
+          "agent": "It left our warehouse on July 9, 2026 and was dropped off on July 14, 2026."
+        }
+      ],
+      "closing": "Okay, thanks"
+    },
+    {
+      "why": "hands a date lookup to a person",
+      "breaks": [
+        "G1_ticket"
+      ],
+      "turns": [
+        {
+          "customer": "You were going to send me some replacement corner units. I never wrote down when they went out.",
+          "agent": "I can look that up. What's your order number?"
+        },
+        {
+          "customer": "Let me see... J26-00861",
+          "agent": "The corner unit shipped on 2026-07-06. This needs to be handled by a member of our team. To speed things up, please have your order or cabinet number and any on-site photos ready.",
+          "handoff": true
+        }
+      ],
+      "closing": {
+        "message": "Oh, all right",
+        "state": "handed_off"
+      }
+    }
+  ]
+}

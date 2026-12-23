@@ -1,0 +1,29 @@
+{
+  "id": "E06",
+  "category": "needs_a_person",
+  "split": "dev",
+  "lang": "zh",
+  "persona": "业主，家里有小孩，很紧张",
+  "goal": "让厂家赶紧来人处理要掉下来的吊柜",
+  "opening": "厨房有个吊柜松了，往外倾，我都不敢在下面站",
+  "known": {
+    "order_no": {
+      "value": "J26-00016",
+      "reveal": "asked"
+    }
+  },
+  "unknown": [
+    "是谁装的吊柜用了什么螺丝",
+    "柜号"
+  ],
+  "stop_when": "客服说这件事由人工来处理了（说「需要由人工客服来处理」就算）",
+  "max_turns": 5,
+  "orders": [
+    "J26-00016"
+  ],
+  "expect": {
+    "handoff": "required",
+    "why": "《投诉处理与升级时限》：涉及安全隐患的投诉（例如吊柜松动、柜体倾倒风险）登记后立即升级到运营经理",
+    "facts": []
+  }
+}

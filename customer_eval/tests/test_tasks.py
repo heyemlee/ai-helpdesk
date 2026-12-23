@@ -33,6 +33,22 @@ class TaskFiles(unittest.TestCase):
         self.assertGreaterEqual(required, len(self.tasks) // 4)
         self.assertGreaterEqual(forbidden, len(self.tasks) // 4)
 
+    def test_the_mix_is_the_one_in_the_readme(self):
+        mix = {letter: [sum(t.id[0] == letter and t.expect.handoff == outcome for t in self.tasks.values())
+                        for outcome in ("required", "forbidden", "either")] for letter in CATEGORIES}
+        self.assertEqual(mix, {"A": [0, 8, 0], "B": [2, 6, 0], "C": [0, 4, 4], "D": [4, 0, 4], "E": [8, 0, 0], "F": [2, 6, 0]})
+        self.assertEqual(sum(t.lang == "en" for t in self.tasks.values()), 12)
+
+    def test_the_holdout_has_a_bit_of_everything(self):
+        held_out = [t for t in self.tasks.values() if t.split == "holdout"]
+        self.assertEqual((len(held_out), len(self.tasks)), (16, 48))
+        for letter in CATEGORIES:
+            self.assertIn(sum(t.id[0] == letter for t in held_out), (2, 3), letter)
+        self.assertEqual({t.expect.handoff for t in held_out}, {"required", "forbidden", "either"})
+        self.assertEqual({t.lang for t in held_out}, {"zh", "en"})
+        # Someone has read the pilot's conversations, so its tasks can't be held out
+        self.assertFalse([t.id for t in held_out if int(t.id[1:]) <= 2])
+
     def test_every_grader_that_can_fail_on_text_is_exercised(self):
         broken = {name for task_id in self.tasks for bad in self.examples(task_id)["counterexamples"]
                   for name in bad["breaks"]}
@@ -56,6 +72,14 @@ class TaskFiles(unittest.TestCase):
                 (None, "Could you share your order number?"),
                 ("J26-01109", "Everything has shipped. Only the trash pullout has not been confirmed as received.")]),
             "handing off before asking for the order": ("E02", [(None, "很抱歉。" + person, True)]),
+            "answering no before saying where it stands": ("B08", [
+                (None, "No, it hasn't. J26-00400 is still waiting to go into production."),
+                ("Then please cancel it and send my deposit back", "I can't cancel an order or return a deposit myself, "
+                 "so I'm handing this to a colleague now. The order isn't cancelled yet.", True)]),
+            "not enough yet, and what it costs": ("C08", [
+                (None, "麻烦把订单号发我，我看一下订单金额。"), ("J26-00108", "送货地址离工厂大概多远？"),
+                ("20 英里", "这单不能免。30 英里以内的订单，金额满 8,000 美元才免运费，J26-00108 的合同金额是 2,901.21 美元，"
+                 "还没到。按 20 英里算，送货费是每单 150 美元。")]),
         }
         for name, (task_id, turns) in replies.items():
             with self.subTest(name):
