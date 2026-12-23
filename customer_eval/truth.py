@@ -13,6 +13,7 @@ import sqlite3
 import sys
 import tempfile
 from contextlib import closing
+from datetime import UTC, datetime
 from decimal import Decimal
 from functools import lru_cache
 from pathlib import Path
@@ -28,13 +29,21 @@ SEEDED = ROOT / "backend/app/tools/knowledge_base.py"
 IMPORTED = ROOT / "backend/data/demo_docs/sample_ca_factory_knowledge.json"
 PARITY = Path(__file__).with_name("parity.json")
 MONEY = {"contract_amount", "unit_price", "subtotal"}
+PASSAGE = 500   # the backend cuts longer documents, between sentences
 
 
 class Truth:
-    def __init__(self, databases: dict[str, dict[str, list[dict]]], docs: dict[str, str]):
+    """
+    `docs` is every policy document, `in_force` the titles an agent may still answer from. A
+    retired one is a source for a task's look-alike values and for nothing an agent says.
+    """
+
+    def __init__(self, databases: dict[str, dict[str, list[dict]]], docs: dict[str, str], in_force: set[str]):
         self._tables = databases
         self.docs = docs
-        policy = "\n".join(docs.values())
+        current = [docs[title] for title in sorted(in_force)]
+        self._passages = {passage for text in current for passage in passages(text)}
+        policy = "\n".join(current)
         self.policy_dates = values.dates(policy)
         self.policy_amounts = set(values.amounts(policy))
 
@@ -53,9 +62,12 @@ class Truth:
                     days.append(values.date(value))
         return days, money
 
-    def quotes(self, line: str) -> bool:
-        """Is this a policy, word for word? A few characters prove nothing."""
-        return len(line.strip()) >= 8 and any(line.strip() in text for text in self.docs.values())
+    def quotes(self, text: str) -> bool:
+        """
+        Is this a passage of a policy in force, whole and word for word? Part of one won't do:
+        "can be cancelled" may have lost its "if it hasn't been cut yet".
+        """
+        return text in self._passages
 
     def problem(self, item: Value) -> str:
         """Why this fact no longer holds; empty when it does."""
@@ -80,6 +92,24 @@ class Truth:
                 conn.executemany(f'INSERT INTO "{name}" VALUES ({",".join("?" * len(columns))})',
                                  [tuple(row.values()) for row in rows])
             return conn.execute(source.sql).fetchall()
+
+
+def passages(text: str) -> list[str]:
+    """What the backend stores and quotes a document as (KnowledgeBase._chunk_text). A test compares the two."""
+    if len(text) <= PASSAGE:
+        return [text]
+    result = [""]
+    for sentence in filter(None, (s.strip() for s in text.replace("\n", "。").split("。"))):
+        if result[-1] and len(result[-1]) + len(sentence) + 1 > PASSAGE:
+            result.append("")
+        result[-1] += ("。" if result[-1] else "") + sentence
+    return result
+
+
+def in_force(policy: dict, at: datetime) -> bool:
+    """As the backend's search decides it. All of these documents apply to every product, region and audience."""
+    starts, ends = (policy.get(k) and datetime.fromisoformat(policy[k]) for k in ("effective_at", "expires_at"))
+    return policy["status"] == "published" and starts <= at and (not ends or at < ends)
 
 
 def documents() -> list[dict]:
@@ -119,6 +149,7 @@ def _build(folder: Path) -> dict[str, dict[str, list[dict]]]:
 
 @lru_cache(maxsize=1)
 def load() -> Truth:
-    docs = {item["title"]: item["content"] for item in documents()}
+    docs, now = documents(), datetime.now(UTC)
     with tempfile.TemporaryDirectory(prefix="customer-eval-") as folder:
-        return Truth(_build(Path(folder)), docs)
+        return Truth(_build(Path(folder)), {d["title"]: d["content"] for d in docs},
+                     {d["title"] for d in docs if in_force(d["policy"], now)})

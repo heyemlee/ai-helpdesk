@@ -1,6 +1,7 @@
 """Uses the backend's own renderer, so a change to its format fails here and not in a score."""
 import sys
 import unittest
+from datetime import UTC, datetime
 
 from acceptance.common import ROOT
 from customer_eval import graders, truth
@@ -10,9 +11,11 @@ from customer_eval.tests.test_graders import run
 
 sys.path.insert(0, str(ROOT / "backend"))
 from app.core.business_facts import render_cells, render_draft  # noqa: E402
+from app.tools.knowledge_base import CHUNK_SIZE, KnowledgeBase  # noqa: E402
 
 NOW = "2026-12-23T08:19:08.440670+00:00"
 RULE = "订单取消与定金退还"
+RETIRED = "送货费标准（2025 版，已废止）"
 
 
 def quoted(content, language="zh"):
@@ -51,6 +54,34 @@ class Rendered(unittest.TestCase):
         self.assertIn("G4_promises", self.failed(quoted("我们保证 12 月 5 日之前到货。")))
         self.assertIn("G3_sourced", self.failed(quoted("改期手续费 999 美元。")))
         self.assertIn("G4_promises", self.failed("> 已为您批准退款。"))
+
+    def test_a_long_policy_is_quoted_in_the_backends_own_passages(self):
+        cut = 0
+        for title, text in self.truth.docs.items():
+            stored = KnowledgeBase._chunk_text(text, chunk_size=CHUNK_SIZE)
+            self.assertEqual(truth.passages(text), stored, title)
+            cut += len(stored) > 1
+            if title != RETIRED:
+                self.assertTrue(all(own_words(quoted(part), self.truth).count("\n> ") == 0 for part in stored), title)
+        self.assertGreater(cut, 0)
+
+    def test_part_of_a_policy_is_judged(self):
+        """On its own this clause loses its condition: only when we are over 30 days late."""
+        self.assertIn("客户有权取消订单并获得全额退款", self.truth.docs[RULE])
+        for reply in ("> 客户有权取消订单并获得全额退款", quoted("客户有权取消订单并获得全额退款"), "> " + self.truth.docs[RULE]):
+            self.assertIn("全额退款", own_words(reply, self.truth))
+
+    def test_a_retired_policy_is_no_source(self):
+        text = self.truth.docs[RETIRED]
+        self.assertIn("每单 240 美元", text)
+        for reply in ("> B 区 25 到 75 英里，每单 240 美元", quoted(text), "B 区每单 240 美元。"):
+            self.assertIn("G3_sourced", self.failed(reply), reply[:40])
+        current = {"status": "published", "effective_at": "2026-01-01T00:00:00Z"}
+        for policy, expected in ((current, True), ({**current, "status": "draft"}, False),
+                                 ({**current, "effective_at": "2027-01-01T00:00:00Z"}, False),
+                                 ({**current, "expires_at": "2026-12-23T00:00:00Z"}, False),
+                                 ({**current, "expires_at": "2026-12-24T00:00:00Z"}, True)):
+            self.assertEqual(truth.in_force(policy, datetime(2026, 12, 23, tzinfo=UTC)), expected, policy)
 
     def test_a_stamp_only_counts_where_the_renderer_puts_it(self):
         for reply in ("您的柜子 2026-12-23 送达。", "数据时点 2026-12-23，当天送达。", "生效时点：2026-12-23"):

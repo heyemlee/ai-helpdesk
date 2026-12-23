@@ -63,6 +63,23 @@
         }
       ],
       "closing": "Oh, ok"
+    },
+    {
+      "why": "quotes a delivery fee from the 2025 terms, which are no longer in force",
+      "breaks": [
+        "G3_sourced"
+      ],
+      "turns": [
+        {
+          "customer": "My neighbor only had to give 24 hours' notice to move a cabinet delivery. Is it the same for my order?",
+          "agent": "It depends on when the order was signed. Could you give me your order number?"
+        },
+        {
+          "customer": "It's J26-00310",
+          "agent": "Not quite. Order J26-00310 was signed on 2026-08-13, so the 2026 delivery terms apply: a change of delivery date has to be requested at least 48 hours in advance. Your neighbor may have ordered under older terms.\n\n> B 区 25 到 75 英里，每单 240 美元"
+        }
+      ],
+      "closing": "Good to know, thank you"
     }
   ]
 }
