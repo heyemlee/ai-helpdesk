@@ -85,7 +85,11 @@ def disconnected(result: dict, trials: list[Trial]) -> list[str]:
         logged = {e["turn_id"] for e in trial.events if e["type"] == "turn_completed"}
         if logged != {turn.turn_id for turn in run.turns}:
             found.append(f"{name}: {len(run.turns)} turns answered, {len(logged)} completed in the event log")
-        if [(t.ticket_id, t.turn_id) for t in run.turns if t.handoff] != [(t.id, t.turn_id) for t in run.tickets]:
+        named: dict = {}      # a later handoff keeps the ticket the first one filed
+        for t in run.turns:
+            if t.handoff:
+                named.setdefault(t.ticket_id, t.turn_id)
+        if list(named.items()) != [(t.id, t.turn_id) for t in run.tickets]:
             found.append(f"{name}: the tickets in the database aren't the ones the replies named")
     totals = {key: sum(row["effort"][key] for row in result["trials"]) for key in ("model_calls", "lookups_found", "loops")}
     if not any(trial.run.tickets for trial in trials):

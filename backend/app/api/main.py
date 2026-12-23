@@ -912,7 +912,9 @@ async def _create_handoff_ticket(
     result, user_id: str, conv_id: str, message: str, turn_id: str = "",
 ) -> str | None:
     """
-    转人工时落工单。工单创建失败不能影响用户拿到回复，只记录错误。
+    转人工时落工单；会话里已有没关闭的工单就沿用它，不新建。
+
+    工单创建失败不能影响用户拿到回复，只记录错误。
 
     判了转人工就发一条 ticket_created，没建成也发（status=not_created）：和响应里报给
     工作台的那三个字段同一份（_ticket_fields）。
@@ -934,6 +936,7 @@ async def _create_handoff_ticket(
                 answer_confidence=result.answer_confidence,
                 last_message=message,
                 turn_id=turn_id,
+                reuse_open=True,
                 **once,
             )
         except Exception:
@@ -942,12 +945,30 @@ async def _create_handoff_ticket(
         # **先落待发送记录再发**（TicketNotifier.enqueue 内部做的第一件事）。
         # 反过来的话，发送与落记录之间进程挂掉，这次通知就没有任何痕迹——
         # 那正是原来的形态：一个 fire-and-forget task，连 HTTP 状态都不看。
+        # 沿用的工单也走一遍：一张工单只入队一次，上次没来得及落的这次补上。
         _spawn_background(_ticket_notifier.enqueue(ticket))
     ticket_id = ticket.id if ticket is not None else None
     fields = _ticket_fields(result, ticket_id)
     events().emit("ticket_created", {"ticket_id": fields["ticket_id"], "status": fields["ticket_status"],
-                                     "notification": fields["ticket_notification"]})
+                                     "notification": fields["ticket_notification"],
+                                     **({"reused": True} if ticket is not None and ticket.reused else {})})
     return ticket_id
+
+
+def _tell_ticket(result, ticket_id: str | None, language: str) -> str:
+    """
+    工单落了库，才在回答末尾告诉客户已经转人工和工单号；返回加上去的那一段（没加是空串）。
+
+    编排器写转人工文案时工单还没建，那时说"已经转了"没有依据。会话里早有工单的，
+    编排器已经报过同一个号，这里不再说第二遍。
+    """
+    from app.agents.agent_orchestrator import customer_text
+
+    if not result.handoff or not ticket_id or ticket_id in result.response:
+        return ""
+    told = "\n\n" + customer_text(language, "handoff_filed").format(ticket=ticket_id)
+    result.response += told
+    return told
 
 
 def _notifications_enabled() -> bool:
@@ -958,7 +979,7 @@ def _ticket_fields(result, ticket_id: str | None) -> dict[str, Any]:
     """
     响应里和工单有关的三个字段。**落库和通知分开报**，工作台照着显示：
 
-    - `ticket_status`：`open` 表示工单真的建出来了；`not_created` 表示这一轮
+    - `ticket_status`：`open` 表示工单真的有（这一轮新建的，或者沿用会话里没关闭的那一张）；`not_created` 表示这一轮
       判了转人工但工单没建成（存储故障），需要有人手工跟进；没转人工为空。
     - `ticket_notification`：`queued` 表示通知已进待发送队列——**不等于送达**，
       送没送到要看工单详情里的投递记录；`not_configured` 表示这个部署没配
@@ -1309,6 +1330,13 @@ async def _prepare_request(req: "ChatRequest", conv_id: str, user_id: str, progr
         progress_cb=progress_cb,
         case_context=case_context,
     )
+    if _ticket_store is not None:
+        try:
+            found = await _ticket_store.unfinished(conv_id, user_id)
+            prepared.request.open_ticket = found.id if found else ""
+        except Exception:
+            # 查不到只影响措辞：真转人工时，沿用还是新建由落工单那一步决定
+            logger.warning("查会话里没关闭的工单失败", exc_info=True)
     prepared.request.policy_ref_validator = _knowledge_base.validate_policy_refs if _knowledge_base else None
     return prepared
 
@@ -1501,6 +1529,7 @@ async def chat(
             stage = "after"
             ticket_id = await _create_handoff_ticket(result, user_id, conv_id, req.message,
                                                      turn.turn_id)
+            _tell_ticket(result, ticket_id, orch_req.response_language)
 
             # 5. 写入记忆 + 审计留档（审计写入不阻塞响应）
             await _remember_turn(user_id, conv_id, req.message, result.response)
@@ -1766,11 +1795,15 @@ async def _turn_frames(
                     "turn_id": turn.turn_id, "meta": meta, "routing": state.routing,
                     "shown": "".join(state.shown), "final": encode_result(final),
                     "policy_scope": req.policy_scope.model_dump(mode="json"),
-                    "lookup_goal": orch_req.lookup_goal,
+                    "lookup_goal": orch_req.lookup_goal, "language": orch_req.response_language,
                 }):
                     raise _LeaseLost()
                 state.committed = True
-            result = await _finish_turn(turn, state, req, conv_id, user_id, final, degrade=degrade, evidence=orch_req.fact_evidence)
+            sent = len(state.shown)
+            result = await _finish_turn(turn, state, req, conv_id, user_id, final, degrade=degrade,
+                                        language=orch_req.response_language, evidence=orch_req.fact_evidence)
+            for text in state.shown[sent:]:
+                yield _sse("delta", {"text": text})
             _shadow_check(turn, meta=meta, routing=state.routing, result=result)
             yield _sse("result", result)
         except _LeaseLost:
@@ -1802,16 +1835,21 @@ async def _finish_turn(
     *,
     degrade: Degrade | None = None,
     resumed_from: str = "",
+    language: str = "",
     evidence=None,
 ) -> dict[str, Any]:
     """
     回答定下来之后：落工单、写记忆和审计、提炼画像、记 turn_completed，返回 result 帧的载荷。
 
     直接跑完的一轮和按提交点收尾的一轮（_resume_frames）都走这里，副作用只有这一份写法。
+    建了工单会在回答后面补一句（_tell_ticket），补的那段记进 state.shown，由调用方发成 delta。
     """
     state.stage = "after"
     await _check_staff_work(req.policy_scope)
     ticket_id = await _create_handoff_ticket(final, user_id, conv_id, req.message, turn.turn_id)
+    from app.core.text_lang import reply_language
+    if told := _tell_ticket(final, ticket_id, language or reply_language(req.message)):
+        state.shown.append(told)
     await _remember_turn(user_id, conv_id, req.message, final.response)
     _spawn_background(_log_turn(conv_id, user_id, req.message, final.response,
                                 final.agent_type.value, current_request_id(), turn.turn_id))
@@ -1915,10 +1953,13 @@ async def _resume_frames(req: ChatRequest, conv_id: str, user_id: str, checkpoin
             if shown:
                 yield _sse("delta", {"text": shown})
             final = decode_result(checkpoint["final"])
+            sent = len(state.shown)
             result = await _finish_turn(turn, state, req, conv_id, user_id, final, degrade=degrade,
-                                        resumed_from=resumed_from,
+                                        resumed_from=resumed_from, language=str(checkpoint.get("language") or ""),
                                         evidence={"knowledge": {**meta.get("knowledge", {}), "sources": meta.get("knowledge_sources", [])},
                                                   "business_data": meta.get("business_data", {})})
+            for text in state.shown[sent:]:
+                yield _sse("delta", {"text": text})
             yield _sse("result", result)
         except (asyncio.CancelledError, GeneratorExit):
             state.cancelled = True
@@ -2287,7 +2328,7 @@ async def _handoff_dead_run(run, reason: str) -> dict[str, Any]:
                         conv_id=run.conv_id, user_id=run.user_id,
                         reason=f"系统处理失败，转人工：{reason}", request_id=run.request_id,
                         answer_confidence=0.0, last_message=run.message, turn_id=run.turn_id,
-                        ticket_id=deterministic_id("tk_", scope, "handoff"),
+                        ticket_id=deterministic_id("tk_", scope, "handoff"), reuse_open=True,
                     )
                 except Exception:
                     logger.exception("死信 run %s 的转人工工单没建成", run.run_id)
@@ -2304,8 +2345,11 @@ async def _handoff_dead_run(run, reason: str) -> dict[str, Any]:
         # 进死信往往就是因为 Redis 不通：读不到之前的话就只看这一句，不能连结局都给不出来
         logger.warning("死信 run %s 读不到会话记忆，回复语言只按这一句判", run.run_id, exc_info=True)
         language = reply_language(run.message)
+    answer = customer_text(language, "run_failed")
+    if ticket_id:
+        answer += "\n\n" + customer_text(language, "handoff_filed").format(ticket=ticket_id)
     body = ChatResponse(
-        conv_id=run.conv_id, response=customer_text(language, "run_failed"), intent="other",
+        conv_id=run.conv_id, response=answer, intent="other",
         agent_type="system", primary_agent="system", escalated=True, latency_ms=0.0,
         handoff=True, handoff_reason=reason, answer_confidence=0.0,
         request_id=run.request_id, turn_id=run.turn_id, ticket_id=ticket_id,

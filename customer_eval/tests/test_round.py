@@ -1,5 +1,6 @@
 """Holding a conversation, putting a round together, and what the report owns up to."""
 import contextlib
+import copy
 import io
 import json
 import unittest
@@ -248,6 +249,19 @@ class Reports(unittest.TestCase):
         self.assertIn("- on purpose: sql.chat_model: differs", shown)
         self.assertIn("played by the same model as support.**", shown)
         self.assertEqual(report.disconnected(result, trials), [])
+
+    def test_a_later_handoff_may_name_the_ticket_the_first_one_filed(self):
+        trials = [self.trial("A01"), self.trial("E01")]
+        run = trials[1].run
+        first = next(turn for turn in run.turns if turn.handoff)
+        again = copy.deepcopy(first)
+        again.turn_id = "turn_again"
+        run.turns.append(again)
+        trials[1].events.append({**next(e for e in trials[1].events if e["type"] == "turn_completed"), "turn_id": "turn_again"})
+        named = "aren't the ones the replies named"
+        self.assertNotIn(named, " / ".join(report.disconnected(self.build(trials), trials)))
+        again.ticket_id = "tk_never_filed"
+        self.assertIn(named, " / ".join(report.disconnected(self.build(trials), trials)))
 
     def test_each_broken_pipe_is_named(self):
         def broken(change, **header):

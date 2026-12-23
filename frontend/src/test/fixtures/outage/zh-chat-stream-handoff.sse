@@ -10,6 +10,9 @@ data: {"primary_agent": "handoff", "supporting_agents": [], "reason": "意图为
 event: delta
 data: {"text": "这个问题需要由人工客服来处理。为了加快处理，请准备好订单号或柜号、以及现场照片等相关资料。"}
 
+event: delta
+data: {"text": "\n\n已经为您转人工，工单编号 tk_000000000001，等人工客服处理。不用重复提交；有新的情况，直接在这里补充就行。"}
+
 event: result
-data: {"conv_id": "conv-outage", "request_id": "0a1b2c3d4e03", "turn_id": "00000000000000000000000003", "ticket_id": "tk_000000000001", "ticket_status": "open", "ticket_notification": "not_configured", "response": "这个问题需要由人工客服来处理。为了加快处理，请准备好订单号或柜号、以及现场照片等相关资料。", "agent_type": "handoff", "agent_types": ["handoff"], "primary_agent": "handoff", "supporting_agents": [], "routing_reason": "意图为 human_handoff，用户明确要求人工", "routing_confidence": 0.82, "escalated": true, "handoff": true, "handoff_reason": "意图为 human_handoff，用户明确要求人工", "needs_clarification": false, "answer_confidence": 0.0, "policy_violations": [], "service_unavailable": false, "unavailable_reason": "", "latency_ms": 0.0, "trajectory": [], "answer_usage": {}}
+data: {"conv_id": "conv-outage", "request_id": "0a1b2c3d4e03", "turn_id": "00000000000000000000000003", "ticket_id": "tk_000000000001", "ticket_status": "open", "ticket_notification": "not_configured", "response": "这个问题需要由人工客服来处理。为了加快处理，请准备好订单号或柜号、以及现场照片等相关资料。\n\n已经为您转人工，工单编号 tk_000000000001，等人工客服处理。不用重复提交；有新的情况，直接在这里补充就行。", "agent_type": "handoff", "agent_types": ["handoff"], "primary_agent": "handoff", "supporting_agents": [], "routing_reason": "意图为 human_handoff，用户明确要求人工", "routing_confidence": 0.82, "escalated": true, "handoff": true, "handoff_reason": "意图为 human_handoff，用户明确要求人工", "needs_clarification": false, "answer_confidence": 0.0, "policy_violations": [], "service_unavailable": false, "unavailable_reason": "", "latency_ms": 0.0, "trajectory": [], "answer_usage": {}}
 

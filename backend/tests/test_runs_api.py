@@ -21,7 +21,7 @@ from conftest import ScriptedModel, text_step
 from fastapi import HTTPException
 from redis.exceptions import ConnectionError as RedisConnectionError
 
-from app.agents.agent_orchestrator import AgentOrchestrator, AgentType
+from app.agents.agent_orchestrator import AgentOrchestrator, AgentType, customer_text
 from app.core.intent_recognizer import IntentCategory, UrgencyLevel
 from app.events import EventLog, EventLogConfig
 from app.events.ops import check_turns
@@ -493,7 +493,7 @@ async def test_a_dead_run_is_handed_to_a_person(monkeypatch, tmp_path):
         [ticket] = await desk.tickets.list()
         assert ticket.id == done.result["ticket_id"] and "失联" in ticket.reason
         assert await _audit(desk, "c-dead") == [("user", "补件到哪了")]
-        assert "人工" in done.result["response"]
+        assert done.result["response"].endswith(customer_text("zh", "handoff_filed").format(ticket=ticket.id))
     finally:
         await _close(desk)
 

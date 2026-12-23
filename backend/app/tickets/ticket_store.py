@@ -21,7 +21,7 @@ import sqlite3
 import threading
 import time
 import uuid
-from dataclasses import dataclass, field, fields
+from dataclasses import dataclass, field, fields, replace
 from pathlib import Path
 from typing import Any
 
@@ -36,6 +36,10 @@ _TRANSITIONS: dict[str, set[str]] = {
     "resolved": set(),
     "cancelled": set(),
 }
+
+
+# 还没处理完的工单。同一个会话里有这样一张，再转人工就沿用它，不新建
+_UNFINISHED = ("open", "assigned")
 
 
 def allowed_transitions(status: str) -> list[str]:
@@ -123,6 +127,8 @@ class Ticket:
     updated_at:        float = field(default_factory=time.time)
     # 转人工的那一轮。工单详情据此打开"这一轮的经过"；request_id 可能由客户端决定，对不上
     turn_id:           str = ""
+    # create 沿用了会话里已有的工单，这次没有新建。不落库
+    reused:            bool = False
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -142,7 +148,7 @@ class Ticket:
         }
 
 
-_TICKET_FIELDS = tuple(f.name for f in fields(Ticket))
+_TICKET_FIELDS = tuple(f.name for f in fields(Ticket) if f.name != "reused")
 
 
 def _ticket(row: Any) -> Ticket:
@@ -188,12 +194,16 @@ class TicketStore:
         last_message: str = "",
         turn_id: str = "",
         ticket_id: str | None = None,
+        reuse_open: bool = False,
     ) -> Ticket:
         """
         建一张工单。ticket_id 不给就随机生成。
 
         给了 ticket_id（排队模式下由 run 推出来，app/runs/memo.deterministic_id）时插入是幂等的：
         同一个 run 重跑多少遍都只有这一张，已经有了就把那一张原样返回。
+
+        reuse_open：同一个客户在同一个会话里已有没关闭的工单时返回那一张（reused=True），不新建。
+        查和建在一把锁里，两条消息同时转人工也只有一张。新消息不用抄进工单：详情里看得到整个会话。
         """
         ticket = Ticket(
             id=ticket_id or f"tk_{uuid.uuid4().hex[:12]}",
@@ -207,10 +217,10 @@ class TicketStore:
             last_message=last_message[:500],
             turn_id=turn_id,
         )
-        if ticket_id:
-            existing = await asyncio.to_thread(self._insert_once, ticket)
+        if ticket_id or reuse_open:
+            existing = await asyncio.to_thread(self._insert_once, ticket, reuse_open)
             if existing is not None:
-                logger.info(f"工单已存在（同一个 run 重跑）: {existing.id} conv={conv_id}")
+                logger.info(f"沿用已有工单: {existing.id} conv={conv_id}")
                 return existing
         else:
             await asyncio.to_thread(self._insert, ticket)
@@ -221,10 +231,28 @@ class TicketStore:
         with self._lock:
             self._insert_locked(t)
 
-    def _insert_once(self, t: Ticket) -> Ticket | None:
-        """插入；同一个 id 已经有了就不插，返回已有的那一张（插进去了返回 None）。"""
+    async def unfinished(self, conv_id: str, user_id: str) -> Ticket | None:
+        """这个客户在这个会话里还没关闭的工单，有几张时取最新的。"""
+        return await asyncio.to_thread(self._unfinished, conv_id, user_id)
+
+    def _unfinished(self, conv_id: str, user_id: str) -> Ticket | None:
+        with self._lock:
+            return self._unfinished_locked(conv_id, user_id)
+
+    def _unfinished_locked(self, conv_id: str, user_id: str) -> Ticket | None:
+        # 会话号可能由客户端给，只按它找会把别人的工单号报出去，所以连客户一起对
+        row = self._conn().execute(
+            "SELECT * FROM tickets WHERE conv_id = ? AND user_id = ? AND status IN (?, ?)"
+            " ORDER BY created_at DESC LIMIT 1", (conv_id, user_id, *_UNFINISHED),
+        ).fetchone()
+        return _ticket(row) if row else None
+
+    def _insert_once(self, t: Ticket, reuse_open: bool = False) -> Ticket | None:
+        """插入；已经有该用的那一张就不插，返回它（插进去了返回 None）。"""
         with self._lock:
             existing = self._get_locked(t.id)
+            if existing is None and reuse_open and (found := self._unfinished_locked(t.conv_id, t.user_id)):
+                existing = replace(found, reused=True)
             if existing is not None:
                 return existing
             self._insert_locked(t)
@@ -418,6 +446,10 @@ _PG_SELECT = (
 )
 
 
+_PG_UNFINISHED = (f"{_PG_SELECT} WHERE t.conv_id = $1 AND t.user_id = $2 AND t.status = ANY($3::text[])"
+                  " ORDER BY t.created_at DESC LIMIT 1")
+
+
 class PgTicketStore:
     """
     Postgres 版工单存储，接口与 TicketStore 完全一致。建表由 storage/pg.py 完成。
@@ -441,8 +473,9 @@ class PgTicketStore:
         last_message: str = "",
         turn_id: str = "",
         ticket_id: str | None = None,
+        reuse_open: bool = False,
     ) -> Ticket:
-        """和 TicketStore.create 一样：给了 ticket_id 时插入是幂等的，已经有了就返回那一张。"""
+        """和 TicketStore.create 一样：ticket_id 幂等，reuse_open 沿用会话里没关闭的工单。"""
         ticket = Ticket(
             id=ticket_id or f"tk_{uuid.uuid4().hex[:12]}",
             conv_id=conv_id,
@@ -456,6 +489,14 @@ class PgTicketStore:
             turn_id=turn_id,
         )
         async with self._db.transaction() as conn:
+            if reuse_open:
+                # 按会话排队：两条消息同时转人工时，后一个等前一个提交，再看得到它那一张
+                await conn.execute("SELECT pg_advisory_xact_lock(hashtextextended($1,0))", "ticket-conv:" + conv_id)
+                row = (await conn.fetchrow(f"{_PG_SELECT} WHERE t.id = $1", ticket.id)
+                       or await conn.fetchrow(_PG_UNFINISHED, conv_id, user_id, list(_UNFINISHED)))
+                if row:
+                    logger.info(f"沿用已有工单: {row['id']} conv={conv_id}")
+                    return replace(_ticket(row), reused=row["id"] != ticket.id)
             inserted = await conn.fetchval(
                 "INSERT INTO tickets (id, conv_id, user_id, request_id, reason, intent,"
                 " urgency, answer_confidence, last_message, status, created_at, updated_at)"
@@ -479,6 +520,11 @@ class PgTicketStore:
             return existing if existing is not None else ticket
         logger.info(f"工单已创建: {ticket.id} conv={conv_id} reason={reason[:60]}")
         return ticket
+
+    async def unfinished(self, conv_id: str, user_id: str) -> Ticket | None:
+        """这个客户在这个会话里还没关闭的工单，有几张时取最新的。"""
+        row = await self._db.fetchrow(_PG_UNFINISHED, conv_id, user_id, list(_UNFINISHED))
+        return _ticket(row) if row else None
 
     async def update_status(self, ticket_id: str, status: str) -> Ticket:
         if status not in VALID_STATUSES:

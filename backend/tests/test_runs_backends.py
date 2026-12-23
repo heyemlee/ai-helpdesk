@@ -353,6 +353,33 @@ async def test_postgres_audit_and_tickets_are_written_once_per_run():
         await db.close()
 
 
+@needs_pg
+async def test_postgres_keeps_one_open_ticket_per_conversation():
+    """和 SQLite 版（test_ticket_store.py）同一条规则，这里多验一件事：同时来也只有一张。"""
+    from app.core.embedder import Embedder
+    from app.storage.pg import Database
+    from app.tickets.ticket_store import PgTicketStore
+
+    db = Database(TEST_PG_DSN)
+    await db.connect(embedding_dim=Embedder().dim)
+    try:
+        tickets, conv = PgTicketStore(db), f"conv-{uuid.uuid4().hex[:8]}"
+        made = await asyncio.gather(*(tickets.create(conv_id=conv, user_id="u", reason=f"r{i}", turn_id=f"t{i}",
+                                                     reuse_open=True) for i in range(8)))
+        assert len({t.id for t in made}) == 1 and sum(not t.reused for t in made) == 1
+        first = made[0].id
+        assert (await tickets.unfinished(conv, "u")).id == first
+        assert await tickets.unfinished(conv, "someone-else") is None
+
+        await tickets.update_status(first, "resolved")
+        fixed = f"tk_{uuid.uuid4().hex[:12]}"
+        later = await tickets.create(conv_id=conv, user_id="u", reason="又来了", ticket_id=fixed, reuse_open=True)
+        rerun = await tickets.create(conv_id=conv, user_id="u", reason="重跑", ticket_id=fixed, reuse_open=True)
+        assert (later.id, later.reused, rerun.id, rerun.reused) == (fixed, False, fixed, False)
+    finally:
+        await db.close()
+
+
 async def test_sqlite_audit_and_tickets_are_written_once_per_run(tmp_path):
     from app.storage.conversation_log import ConversationLog
     from app.tickets.ticket_store import TicketStore
