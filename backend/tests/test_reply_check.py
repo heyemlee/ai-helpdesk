@@ -11,7 +11,7 @@ from unittest.mock import AsyncMock
 import pytest
 from conftest import ScriptedModel, text_step
 from test_stage4_evidence import evidence_payload
-from test_turn_projection import _desk, _Intent, _stream
+from test_turn_projection import _chat, _desk, _Intent, _stream
 
 from app.agents.agent_orchestrator import AgentType, BaseAgent
 from app.core.business_facts import verified_cells
@@ -138,6 +138,14 @@ def test_a_value_from_a_policy_passes_in_either_language(text):
     ("You get the $95 back with 48 hours' notice.", "policy_consequence"),
     ("48 小时内改期，定金不退。", "policy_consequence"),
     ("48 小时内改期视为取消订单。", "policy_consequence"),
+    # 政策里的数被拿来当交期
+    ("您的柜子 48 小时内送到。", "policy_as_schedule"),
+    ("48 小时内能到。", "policy_as_schedule"),
+    ("送货大概 48 小时。", "policy_as_schedule"),
+    ("Your cabinets will be delivered on 2026-01-01.", "policy_as_schedule"),
+    ("Your order ships within 48 hours.", "policy_as_schedule"),
+    ("Expect delivery within 48 hours.", "policy_as_schedule"),
+    ("Delivery takes 48 hours.", "policy_as_schedule"),
     # 查询时间只免标记后面那一个日期
     ("We checked on 2026-12-23: J26-00163 was delivered on 2026-12-23.", "no_source"),
     ("截至 2026-12-23 查询，J26-00163 已于 2026-12-23 送达。", "no_source"),
@@ -272,6 +280,23 @@ async def test_a_policy_that_failed_validation_backs_nothing():
     # 两个版本冲突时，哪一版都不能作证
     req = _request(sources=[ref], policy_lookup=True, lookup_status="conflict")
     assert said not in await BaseAgent(None, "unused")._factual_text(req, said)
+
+
+@pytest.mark.parametrize("ask", [
+    "请发一下订单号。", "请给一下订单号。", "劳烦告诉我柜号。", "请把订单号发给我们。", "Please tell me your order number.",
+    "Please give me the cabinet number.",
+])
+async def test_a_request_goes_away_when_a_signal_hands_the_turn_over(monkeypatch, ask):
+    """模型没声明转人工，是编排器按信号转的：没发出去的追问摘掉，已经流出去的明说不用回。"""
+    assert check_reply(ask).text == ask
+    model = {AgentType.ORDER: ScriptedModel(text_step(ask), text_step(ask))}
+    main, log = await _desk(monkeypatch, _Intent(IntentCategory.MISSING_PART, confidence=0.3), models=model)
+    answer, _ = await _chat(main, log)
+    assert answer["handoff"] and ask not in answer["response"]
+    frames, _ = await _stream(main, log)
+    assert frames["result"]["handoff"] and ask in frames["shown"]
+    from app.agents.agent_orchestrator import _CUSTOMER_TEXT
+    assert any(text["handoff_after_ask"] in frames["shown"] for text in _CUSTOMER_TEXT.values())
 
 
 @pytest.mark.parametrize("trailer,shown", [("no", True), ("yes", False)])

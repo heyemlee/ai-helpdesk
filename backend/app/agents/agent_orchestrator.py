@@ -65,6 +65,7 @@ from app.core.metrics import (
     record_loop_tool,
 )
 from app.core.openai_compat import ToolsUnsupportedError
+from app.core.reply_check import check_reply, is_ask
 from app.core.telemetry import span
 from app.core.text_lang import reply_language
 from app.events import events
@@ -410,7 +411,6 @@ class BaseAgent:
             render_draft,
             verified_cells,
         )
-        from app.core.reply_check import check_reply
         language = _response_language(req)
         from app.core.lookup_scope import request_goal
         goal = request_goal(req)
@@ -1340,6 +1340,11 @@ def _drop_dangling_lead_in(kept_lines: list[str], dropped: list[str]) -> None:
         dropped.append(kept_lines.pop().strip())
 
 
+def _asks_customer(text: str) -> bool:
+    """这段话在向客户要东西。is_ask 放得出去的追问，这里必须都认得，否则转人工时摘不掉。"""
+    return bool(_ASK_RE.search(text)) or is_ask(text)
+
+
 def _strip_customer_asks(text: str) -> tuple[str, list[str]]:
     """
     从待发出的回答里摘掉"要用户补充信息"的表述。
@@ -1371,14 +1376,14 @@ def _strip_customer_asks(text: str) -> tuple[str, list[str]]:
 
         i += 1
         stripped = line.strip()
-        if not stripped or not _ASK_RE.search(stripped):
+        if not stripped or not any(_asks_customer(part) for part in _LINE_SENTENCE_RE.split(stripped)):
             kept_lines.append(line)
             continue
 
         # 一行里可能只有半句是追问，另外半句仍然有信息量，逐句筛而不是整行扔。
         kept_parts, dropped_parts = [], []
         for part in _LINE_SENTENCE_RE.split(line):
-            (dropped_parts if _ASK_RE.search(part) else kept_parts).append(part)
+            (dropped_parts if _asks_customer(part) else kept_parts).append(part)
         dropped.extend(p.strip() for p in dropped_parts if p.strip())
 
         remainder = "".join(kept_parts).rstrip()

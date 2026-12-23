@@ -149,6 +149,13 @@ _AROUND_ASK = re.compile(
     r"|^(?:目前|现在|暂时|这边)?(?:还|暂时)?(?:无法|不能|没法)(?:确认|查到|核实|查询)[^。但会后我给换所因]{0,30}$"
     r"|^(?:以便|方便)?(?:我|我们)(?:才能|好|可以|再)?(?:帮您|为您|给您)?(?:查询?|核对|核实|确认)(?:一下|这单|订单|送货|签收|送达|到货|实际|日期|进度|状态|情况|记录|的|和)*$"
     r"|^(?:以及|和)?(?:付款日期|付款方式|退款原因|问题描述)[^。]{0,10}$", re.I)
+# 政策只能说规矩。拿它的数去说货什么时候到、哪天装好，就是编了一个交期
+_FULFILMENT = re.compile(
+    r"(?:您|你)的(?:柜|订单|货|门|台面|补件|配件|五金|包裹)|送到|送达|到货|到家|上门|发货|发出|出货|出厂|交付|交货|装好|做好|完工|生产|排产|开料"
+    r"|(?:内|后|能|会|就)(?:可以?|能|会|就)*(?:送|到|发|安装|装|做)|(?:送货|配送|安装|生产)(?:只?需要?|只?要|大概|大约|约|是|在|为)"
+    r"|\byour\s+(?:\w+\s+){0,2}(?:cabinets?|orders?|doors?|panels?|parts?|countertops?|replacements?|shipments?|packages?|items?)\b"
+    r"|\bdeliver(?:ed|s)\b|\bship(?:s|ped|ping)?\b|\barriv\w*|\binstalled\b|\bready\b|\bcomplet\w*|\bfinish\w*|\breplaced\b|\bsent\b"
+    r"|\bexpect\w*|\btakes?\b|\b(?:reach|get to) you\b|\b(?:delivery|installation|production)\s+(?:is|will|would|should|can|in|within|on|by)\b", re.I)
 _CLAUSE = re.compile(r"[，,；;：:]|\s[—–-]\s")
 
 _DONE = re.compile(r"已|过了|(?<!不)了[，。！]?$|\b(?:has|have)\s+(?:been|already|\w+(?:ed|nt|ne)\b)|\b(?:was|were|is|been|already)\b|['’]ve\b", re.I)
@@ -205,7 +212,8 @@ def _splits(run: str, words: Container[str]) -> bool:
     return len(run) in reached
 
 
-def _is_ask(sentence: str) -> bool:
+def is_ask(sentence: str) -> bool:
+    """整句只是向客户要资料。转人工时编排器也用它认出要摘掉的追问，两边口径一致。"""
     clauses = [c.strip() for c in _CLAUSE.split(sentence.strip().rstrip("。.！!？?")) if c.strip()]
 
     def only_asks(clause: str) -> bool:
@@ -341,7 +349,7 @@ def _why_not(sentence: str, records: _Records, evidence: list[_Evidence], codes:
     if said.codes - codes:
         return "unknown_code"
     if not said.dates and not said.numbers:
-        if not _is_ask(sentence):
+        if not is_ask(sentence):
             return "nothing_to_check"
         return "" if asks else "ask_before_handoff"
     if _GRANTS.search(sentence) or _PROMISES.search(sentence):
@@ -353,5 +361,7 @@ def _why_not(sentence: str, records: _Records, evidence: list[_Evidence], codes:
         return "no_source"
     # 点了单号的也是在说这位客户的事，政策里碰巧有同一个数不算
     if not said.codes and any(e is not records for e in backing) and not _ABOUT_THIS_CASE.search(_CONDITION.sub(" ", sentence)):
+        if _FULFILMENT.search(_CONDITION.sub(" ", sentence)):
+            return "policy_as_schedule"
         return "policy_consequence" if _CONSEQUENCE.search(sentence) else ""
     return records.why_not(sentence, said) if records in backing else "unverified_wording"
