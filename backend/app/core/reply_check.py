@@ -157,7 +157,14 @@ _ABOUT_THIS_CASE = re.compile(
     r"已|过了|(?<!不)了[，。！]?$|(?:您|你)的[^，。]*(?:正在|在路上)"
     r"|\b(?:has|have|had|was|were|been|already)\b|['’]ve\b|\byour\b[^.]*\b(?:is|are)\b", re.I)
 # 「如果是 1 月 1 日以后签的、在加州境内配送，……」说的是适用条件，不是这张单发生了什么
-_CONDITION = re.compile(r"(?:如果|若是|若|要是|假如)[^，,；;]*[，,；;]|\b(?:if|unless|once|when)\b[^,;]*,?\s*(?:20\d\d\s*,)?(?:\s*(?:and|or)\s[^,;]*,)*", re.I)
+# 从句要有逗号收尾才去得掉；once / when 说的常是已经发生的事，不算条件
+_CONDITION = re.compile(r"(?:如果|若是|若|要是|假如)[^，,；;]*[，,；;]|\b(?:if|unless)\b[^,;]*[,;](?:\s*20\d\d\s*,)?(?:\s*(?:and|or)\s[^,;]*,)*", re.I)
+# 政策常是中文、回复是英文，没法像记录那样逐词对。退钱、没收、取消这类后果说偏了代价最大，
+# 不管政策里有没有，都不用模型的话转述，客户看下面的原文
+_CONSEQUENCE = re.compile(
+    r"退款|退还|退回|退钱|返还|定金|订金|押金|没收|作废|取消|赔|补偿|违约|罚|抵扣|减免"
+    r"|\b(?:non-?)?refund\w*|\bforfeit\w*|\bcancel\w*|\bdeposits?\b|\breimburs\w*|\bcompensat\w*|\bpenalt\w*"
+    r"|\bcredit(?:s|ed)?\b|\bvoid(?:s|ed)?\b|\bmoney back\b|\b(?:get|give|pay|return)\w*\b[^.]{0,20}\bback\b", re.I)
 # 给钱、免费、打折、转人工：这几样不由一句回复决定，有没有数字都不发
 _GRANTS = re.compile(
     r"(?:会|将|可以|能|给您|为您|帮您|我们).{0,12}(?:退款|退还|退给|赔|补偿|免费|免收|减免|打折|优惠)"
@@ -346,5 +353,5 @@ def _why_not(sentence: str, records: _Records, evidence: list[_Evidence], codes:
         return "no_source"
     # 点了单号的也是在说这位客户的事，政策里碰巧有同一个数不算
     if not said.codes and any(e is not records for e in backing) and not _ABOUT_THIS_CASE.search(_CONDITION.sub(" ", sentence)):
-        return ""
+        return "policy_consequence" if _CONSEQUENCE.search(sentence) else ""
     return records.why_not(sentence, said) if records in backing else "unverified_wording"

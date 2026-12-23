@@ -129,6 +129,15 @@ def test_a_value_from_a_policy_passes_in_either_language(text):
     ("Your $95 fee has been settled.", "unverified_wording"),
     ("您的 95 美元二次送货费已处理。", "unverified_wording"),
     ("2026-08-20 送达的是别人的单。", "unverified_wording"),
+    ("Once you gave 48 hours' notice your $95 fee was refunded.", "unverified_wording"),
+    ("Once your $95 fee was settled, 48 hours is enough.", "unverified_wording"),
+    ("If you gave 48 hours' notice your $95 fee was settled.", "unverified_wording"),
+    # 政策里的数对得上，后果是编的
+    ("The $95 fee is refundable within 48 hours.", "policy_consequence"),
+    ("Rescheduling within 48 hours means the deposit is forfeited.", "policy_consequence"),
+    ("You get the $95 back with 48 hours' notice.", "policy_consequence"),
+    ("48 小时内改期，定金不退。", "policy_consequence"),
+    ("48 小时内改期视为取消订单。", "policy_consequence"),
     # 查询时间只免标记后面那一个日期
     ("We checked on 2026-12-23: J26-00163 was delivered on 2026-12-23.", "no_source"),
     ("截至 2026-12-23 查询，J26-00163 已于 2026-12-23 送达。", "no_source"),
