@@ -109,7 +109,7 @@ backend/.venv/bin/python -m customer_eval.run --real KEYFILE --budget pilot --re
 
 Both agents use production's chat models unless you add `--model NAME`, which replaces the chat model of both. The report lists that under "Not production's configuration"; any other difference still stops the round.
 
-Start with one task (`--task A01`) under the same budget, to see that the relay accepts the requests before a whole round depends on it. Ask for a number that fits: the pilot took 277 chat requests for 12 conversations, which makes about 740 for the 32 development tasks held once.
+Start with one task (`--task A01`) under the same budget, to see that the relay accepts the requests before a whole round depends on it. Ask for a number that fits: the pilot took 228 chat requests for 12 conversations, which makes about 610 for the 32 development tasks held once.
 
 ## Is it still production's configuration?
 
