@@ -91,13 +91,14 @@ def create_app(books: dict[str, Ledger], tokens: dict[str, str], models: dict[st
     replaces the network in offline runs and tests; the rest is the same code either way.
     """
     app = FastAPI()
-    closed, failed = "", 0
+    closed = ""
+    failed = dict.fromkeys(KINDS, 0)     # one each: chat can be down while embeddings answer
 
-    def came_back(well: bool):
-        nonlocal closed, failed
-        failed = 0 if well else failed + 1
-        if failed >= FAILURES_IN_A_ROW:
-            closed = closed or f"the model service failed {failed} times in a row"
+    def came_back(kind: str, well: bool):
+        nonlocal closed
+        failed[kind] = 0 if well else failed[kind] + 1
+        if failed[kind] >= FAILURES_IN_A_ROW:
+            closed = closed or f"the service for {kind} requests failed {failed[kind]} times in a row"
 
     @app.get("/health")
     async def health():
@@ -133,10 +134,10 @@ def create_app(books: dict[str, Ledger], tokens: dict[str, str], models: dict[st
                 headers={"Authorization": "Bearer " + upstream["api_key"]}), stream=True)
         except Exception as exc:
             books[kind].finish(attempt, error=type(exc).__name__)
-            came_back(False)
+            came_back(kind, False)
             await client.aclose()
             raise HTTPException(502, "The model service could not be reached") from None
-        came_back(response.status_code < 400)
+        came_back(kind, response.status_code < 400)
 
         async def relay():
             """Bytes go straight through; usage and model name are picked up on the way."""

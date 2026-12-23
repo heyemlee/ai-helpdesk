@@ -80,7 +80,7 @@ backend/.venv/bin/python -m customer_eval.run --real KEYFILE --budget pilot --re
 
 - **It starts only if the result could be used:** no uncommitted changes, and settings that are still production's. It reads the production containers to check that, and changes nothing there.
 - **The budget is a total.** `--budget pilot` names a ledger under `private/customer-eval/budgets/`. Running the command again spends what is left, and asking for another limit under the same name is refused. Failed requests and retries count too.
-- **It stops by itself** when the budget is spent or the model service fails 10 times in a row. The report says which, and only finished conversations count.
+- **It stops by itself** when the budget is spent or either service, chat or embeddings, fails 10 times in a row. The report says which, and only finished conversations count.
 
 Both agents use production's chat models unless you add `--model NAME`, which replaces the chat model of both. The report lists that under "Not production's configuration"; any other difference still stops the round.
 

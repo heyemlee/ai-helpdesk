@@ -102,6 +102,23 @@ class Gateway(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((await self.ask()).status_code, 402)
         self.assertEqual(self.books()["requests"], len(answers))
 
+    async def test_one_service_answering_does_not_hide_that_the_other_is_down(self):
+        for down, up in (("chat", "embeddings"), ("embeddings", "chat")):
+            with self.subTest(down=down):
+                self.config["limits"] = {"chat": 100, "embeddings": 100}
+                for path in self.folder.glob("ledger-*"):
+                    path.unlink()
+                self.start(httpx.MockTransport(lambda request, down=down: httpx.Response(
+                    503 if ("embeddings" in request.url.path) == (down == "embeddings") else 200, json={})))
+                calls = {"chat": {}, "embeddings": {"model": "e1", "path": "embeddings"}}
+                for _ in range(10):
+                    self.assertEqual((await self.client.get("/health")).json(), {"closed": ""})
+                    self.assertEqual((await self.ask(**calls[up])).status_code, 200)
+                    self.assertEqual((await self.ask(**calls[down])).status_code, 503)
+                self.assertEqual((await self.client.get("/health")).json(),
+                                 {"closed": f"the service for {down} requests failed 10 times in a row"})
+                self.assertEqual((await self.ask()).status_code, 402)
+
     async def test_a_streamed_answer_arrives_whole_and_its_usage_is_booked(self):
         self.start(httpx.ASGITransport(app=offline_model.app))
         got = await self.ask(stream=True, messages=[{"role": "user", "content": "我要找真人"}])
