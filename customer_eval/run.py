@@ -75,6 +75,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--offline", action="store_true", required=True, help="the only mode there is until S2")
     parser.add_argument("--task", action="append", help="only this task; can be repeated")
     parser.add_argument("--trials", type=int, default=1)
+    parser.add_argument("--compare-production", action="store_true",
+                        help="also read the settings of the production containers on this machine (read-only)")
     parser.add_argument("--requests", type=int, default=LIMITS["chat"], help="chat requests this round may send")
     args = parser.parse_args(argv)
     everything = load_tasks()
@@ -82,7 +84,8 @@ def main(argv: list[str] | None = None) -> int:
         parser.error(f"no such task: {', '.join(sorted(unknown))}")
     tasks = [task for name, task in everything.items() if not args.task or name in args.task]
     header = {"started": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "mode": "offline", **revision(),
-              "production": parity.compare_with_production()}
+              "production": parity.compare_with_production() if args.compare_production else
+              {"checked": False, "why": "not asked to, see --compare-production", "differences": []}}
     folder = OUTPUT / time.strftime("%Y%m%dT%H%M%SZ", time.gmtime())
 
     stack = Stack({**LIMITS, "chat": args.requests})

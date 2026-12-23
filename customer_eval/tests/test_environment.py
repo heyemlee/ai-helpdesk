@@ -92,6 +92,15 @@ class Environment(unittest.TestCase):
             shown = str(value).lower() if isinstance(value, bool) else value if value is None else str(value)
             self.assertEqual(sql.get(f"AI_SQL_{name.upper()}"), shown, name)
 
+    def test_the_models_are_the_ones_the_running_backend_reports(self):
+        answer = {"chat": {"provider": "openai", "model": "saved-in-the-console", "api_mode": "chat"},
+                  "embedding": {"backend": "remote", "model": "e", "dim": 1024, "query_prefix": ""}}
+        want = {"support": {"OPENAI_MODEL": "gpt-6-luna", "EMBEDDING_MODEL": "e", "EMBEDDING_DIM": "1024"}, "sql": {}}
+        self.assertEqual(parity.differences(want, {"support": stack.in_use(answer)}),
+                         ["support.OPENAI_MODEL: parity.json has 'gpt-6-luna', found 'saved-in-the-console'"])
+        answer["embedding"]["backend"] = "local"
+        self.assertEqual(len(parity.differences(want, {"support": stack.in_use(answer)})), 3)
+
     def test_closing_deletes_it_and_keeps_the_logs(self):
         made = self.make()
         (made.root / "backend.log").write_text("why it stopped")

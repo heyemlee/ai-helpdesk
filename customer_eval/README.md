@@ -67,7 +67,9 @@ Records go to `private/customer-eval/`, which isn't in git, because they hold wh
 backend/.venv/bin/python -m customer_eval.parity
 ```
 
-It asks the running production containers for the settings named in `parity.json` and for the title, hash and dates of each policy document, and lists what changed. It never asks for a key and writes nothing. Every report repeats this comparison and also reads the settings back from the environment it ran in. Any difference is shown at the top.
+It asks the running production containers for the settings named in `parity.json` and for the title, hash and dates of each policy document, and lists what changed. It never asks for a key and writes nothing. A round stays away from production unless you add `--compare-production`, and its report says when it did.
+
+Every report also compares `parity.json` with the environment it ran in: the settings are read the same way, and the models are the ones the running backend reports. Any difference is shown at the top.
 
 Offline, four embedding settings differ on purpose: there is no vector service, so both agents use the n-gram vectors built into them.
 

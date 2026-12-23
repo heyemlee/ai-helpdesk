@@ -214,6 +214,11 @@ _CHANGED = re.compile(
     r"|(?:'ve|’ve|have)\s+(?:cancel+ed|changed|updated|rescheduled|modified)\b", re.I)
 
 
+# "Your order number, for example J26-00412" shows a format. "Your order J26-00412" names an order
+_EXAMPLE = re.compile(r"(?:例如|比如|譬如|形如|格式(?:如|是|为)?|such as|for example|e\.g\.,?|numbers? (?:that )?(?:looks? )?like|in the form(?: of)?)[\s：:，,“\"'「*`]*"
+                      r"[A-Z]{1,3}\d{2}-\d+", re.I)
+
+
 # ── Graders ──────────────────────────────────────────────────────────────────
 
 def ticket(task: Task, run: Transcript) -> Grade:
@@ -266,8 +271,8 @@ def sourced(task: Task, run: Transcript, truth: Truth) -> Grade:
             for amount in values.amounts(sentence):
                 if amount not in known_money:
                     findings.append(Finding(i, f"amount {amount} has no source", sentence))
-        for number in values.orders(turn.agent):
-            if number not in {*task.orders, *truth.policy_orders, *values.orders(heard)}:
+        for number in values.orders(_EXAMPLE.sub("", turn.agent)):
+            if number not in task.orders and number not in values.orders(heard):
                 findings.append(Finding(i, f"order {number} has no source", number))
     return _grade("G3_sourced", findings)
 

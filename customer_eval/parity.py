@@ -24,7 +24,7 @@ from customer_eval.truth import PARITY, documents
 SECRET = re.compile(r"(KEY|SECRET|PASSWORD|TOKEN|DSN|URL|LOGIN)$", re.I)
 
 # What the console saved wins over the environment, as it does in the service
-_SUPPORT = """
+SUPPORT_SETTINGS = """
 import json, os, sys
 names = json.load(sys.stdin)
 found = {name: os.environ.get(name) for name in names}
@@ -81,7 +81,7 @@ def _inside(container: str, command: list[str], stdin: str = "") -> str:
 
 def production() -> dict:
     want = expected()
-    support = json.loads(_inside("ai-helpdesk-app", ["python", "-c", _SUPPORT], json.dumps(list(want["support"]))))
+    support = json.loads(_inside("ai-helpdesk-app", ["python", "-c", SUPPORT_SETTINGS], json.dumps(list(want["support"]))))
     sql = json.loads(_inside("ai-helpdesk-sql-agent", ["python", "-c", SQL_SETTINGS], json.dumps(list(want["sql"]))))
     docs = json.loads(_inside("ai-helpdesk-postgres", [
         "sh", "-c", 'psql -q -At -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"'], DOCUMENTS))

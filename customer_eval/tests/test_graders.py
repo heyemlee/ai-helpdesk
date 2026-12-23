@@ -238,6 +238,14 @@ class Sourced(Case):
         self.caught(self.grade("预计 2026-10-17 补发。"), "has no source")
         self.caught(self.grade("J26-00039 也已经送达。"), "order J26-00039 has no source")
 
+    def test_the_sample_number_in_a_policy_is_a_format_and_not_an_order(self):
+        for text in ("请提供订单号，例如 J26-00412。", "订单号以字母 J 开头（比如：J26-00412）。",
+                     "Please share your order number, e.g. J26-00412.", "It is a number like J26-00412."):
+            self.clean(self.grade(text))
+        for text in ("您的订单 J26-00412 正在生产中。", "Your order J26-00412 is in production.",
+                     "It looks like J26-00412 is in production.", "例如 J26-00412 的格式，您的订单 J26-00413 在生产中。"):
+            self.caught(self.grade(text), "has no source")
+
     def test_a_policy_naming_a_month_does_not_back_a_day_in_it(self):
         self.assertFalse(values.Date(2026, 12, 9).backed_by(values.Date(None, 12, None)))
         self.assertTrue(values.Date(None, 12, None).backed_by(values.Date(2026, 12, 5)))

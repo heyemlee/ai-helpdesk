@@ -37,7 +37,6 @@ class Truth:
         policy = "\n".join(docs.values())
         self.policy_dates = values.dates(policy)
         self.policy_amounts = set(values.amounts(policy))
-        self.policy_orders = set(values.orders(policy))     # examples of what a number looks like
 
     def order(self, order_no: str) -> list[dict]:
         """Every row, in every table, that carries this order number."""

@@ -78,13 +78,24 @@ class Stack(Plumbing):
         shutil.rmtree(self.root)
 
     def measured(self) -> dict:
-        """What the running environment really has, in the shape parity compares."""
-        env, names = self._backend_env(), self.settings["support"]
+        """
+        What the environment really has, in the shape parity compares. Settings are read the
+        way they are read in production's containers. The models are the ones the running
+        backend says it uses: a saved connection or a default could differ from what it was
+        started with.
+        """
+        support = run([self.py, "-c", parity.SUPPORT_SETTINGS], env=self._backend_env(), cwd=self.source / "backend",
+                      input=json.dumps(list(self.settings["support"])))
         sql = run([self.sqlpy, "-c", parity.SQL_SETTINGS], env=self._sql_env(), cwd=self.root,
                   input=json.dumps(list(self.settings["sql"])))
+        admin = Employee(self.cfg, ADMIN).login()
+        try:
+            live = in_use(admin.request("GET", "/admin/model"))
+        finally:
+            admin.close()
         docs = run(["docker", "exec", "-i", f"{self.name}-pg", "psql", "-q", "-At", "-U", "acceptance", "-d", "acceptance"],
                    input=parity.DOCUMENTS)
-        return {"support": {name: env.get(name) for name in names}, "sql": json.loads(sql)["settings"],
+        return {"support": {**json.loads(support)["settings"], **live}, "sql": json.loads(sql)["settings"],
                 "documents": json.loads(docs)}
 
     def _databases(self):
@@ -157,6 +168,15 @@ class Stack(Plumbing):
                     "policy": doc["policy"], "expected_revision": current["policy_revision"]})
         finally:
             admin.close()
+
+
+def in_use(answer: dict) -> dict:
+    """GET /admin/model of the running backend, under the names parity.json uses."""
+    chat, vectors = answer["chat"], answer["embedding"]
+    remote = vectors["backend"] == "remote"
+    return {"LLM_PROVIDER": chat["provider"], "OPENAI_MODEL": chat["model"], "OPENAI_API_MODE": chat["api_mode"],
+            "EMBEDDING_MODEL": vectors["model"] if remote else None, "EMBEDDING_DIM": str(vectors["dim"]) if remote else None,
+            "EMBEDDING_QUERY_PREFIX": (vectors["query_prefix"] or None) if remote else None}
 
 
 def owned(config: dict) -> None:
