@@ -46,6 +46,7 @@ class Truth:
         policy = "\n".join(current)
         self.policy_dates = values.dates(policy)
         self.policy_amounts = set(values.amounts(policy))
+        self.sample_orders = set(values.orders(policy))     # what an order number looks like, not an order
 
     def order(self, order_no: str) -> list[dict]:
         """Every row, in every table, that carries this order number."""

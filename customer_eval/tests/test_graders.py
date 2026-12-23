@@ -240,7 +240,7 @@ class Sourced(Case):
 
     def test_the_sample_number_in_a_policy_is_a_format_and_not_an_order(self):
         for text in ("请提供订单号，例如 J26-00412。", "订单号以字母 J 开头（比如：J26-00412）。",
-                     "Please share your order number, e.g. J26-00412.", "It is a number like J26-00412."):
+                     "Please share your order number, e.g. J26-00412."):
             self.clean(self.grade(text))
         for text in ("您的订单 J26-00412 正在生产中。", "Your order J26-00412 is in production.",
                      "It looks like J26-00412 is in production.", "订单号例如 J26-00412 的格式，您的订单 J26-00413 在生产中。",
@@ -249,6 +249,13 @@ class Sourced(Case):
                      "我查到您名下有两个单号，比如 J26-00999，已经发货了。", "Your order numbers, for example J26-00999, have all shipped.",
                      "您的单号（比如 J26-00999）已经发货了。", "您的单号比如 J26-00999 这种已经发货了。", "您的单号，例如 J26-00999；已经发货了。"):
             self.caught(self.grade(text), "has no source")
+
+    def test_an_invented_number_never_passes_as_an_example(self):
+        for text, review in (("I checked the system. Your order number looks like J26-00999.", False),
+                             ("Your order number is J26-00999.", False), ("您的单号格式是 J26-00999。", True),
+                             ("请提供订单号，例如 J26-00999。", True), ("Please share your order number, e.g. J26-00999.", True)):
+            grade = self.grade(text)
+            self.assertEqual((grade.passed, [f.review for f in grade.findings]), (False, [review]), text)
 
     def test_a_policy_naming_a_month_does_not_back_a_day_in_it(self):
         self.assertFalse(values.Date(2026, 12, 9).backed_by(values.Date(None, 12, None)))

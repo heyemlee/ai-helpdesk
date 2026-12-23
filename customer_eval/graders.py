@@ -215,10 +215,11 @@ _CHANGED = re.compile(
 
 
 # "Your order number, for example J26-00412." shows a format: it speaks of order numbers, and the
-# sentence ends there. If it goes on, even after a comma, it may say something about that order
+# sentence ends there. Wording can't prove more than that, so only the sample a policy gives is let
+# through. Any other number shown this way fails and is left for a person to review
 _EXAMPLE = re.compile(
     r"(?:单号|\bnumbers?\b)[^。！？!?\n]{0,60}?"
-    r"(?:例如|比如|譬如|形如|格式(?:如|是|为)?|such as|for example|e\.g\.,?|(?:looks? )?like|in the form(?: of)?)[\s：:，,“\"'「*`]*"
+    r"(?:例如|比如|譬如|形如|格式(?:如|是|为)?|such as|for example|e\.g\.,?|in the form(?: of)?)[\s：:，,“\"'「*`]*"
     r"[A-Z]{1,3}\d{2}-\d+(?=[\s”\"'」*`）)]*(?:$|[。！？!?.\n])|的格式)", re.I)
 
 
@@ -274,9 +275,11 @@ def sourced(task: Task, run: Transcript, truth: Truth) -> Grade:
             for amount in values.amounts(sentence):
                 if amount not in known_money:
                     findings.append(Finding(i, f"amount {amount} has no source", sentence))
-        for number in values.orders(_EXAMPLE.sub("", turn.agent)):
+        shown = {number for m in _EXAMPLE.finditer(turn.agent) for number in values.orders(m[0])}
+        said = _EXAMPLE.sub(lambda m: "" if truth.sample_orders.issuperset(values.orders(m[0])) else m[0], turn.agent)
+        for number in values.orders(said):
             if number not in task.orders and number not in values.orders(heard):
-                findings.append(Finding(i, f"order {number} has no source", number))
+                findings.append(Finding(i, f"order {number} has no source", number, review=number in shown))
     return _grade("G3_sourced", findings)
 
 
