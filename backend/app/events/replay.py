@@ -245,7 +245,7 @@ def replay_guard(events, policy: AnswerPolicy | None = None) -> list[GuardReplay
     出处照当时的：预取的知识和业务数据（重建的请求），加上当时注入的 SOP（从 agent_started
     记下的 system 里取，不读现在的 Skills 目录），循环里每一步之后再加这一步工具查回来的。
     """
-    from app.agents.agent_orchestrator import BaseAgent
+    from app.agents.agent_orchestrator import _Trailers
 
     policy = policy or AnswerPolicy()
     evs = _decoded(events)
@@ -266,8 +266,8 @@ def replay_guard(events, policy: AnswerPolicy | None = None) -> list[GuardReplay
         texts = ["".join(b.get("text", "") for b in (_needs_body(s, "model_call").get("output") or [])
                          if b.get("type") == "text") for s in steps]
         if started["data"].get("mode") == "single" and not started["data"].get("stream"):
-            # 非流式单次生成是整段 enforce（先摘掉转人工标记），和线上 _handle_inner 一样
-            content, _ = BaseAgent._split_handoff_trailer("".join(texts))
+            # 非流式单次生成是整段 enforce（先摘掉末尾的标记），和线上 _handle_inner 一样
+            content = _Trailers().strip("".join(texts))
             replayed = policy.enforce(content, sources, reference_times=rebuilt.request.reference_times).violations
         else:
             guard = PolicyStreamGuard(policy, sources, reference_times=rebuilt.request.reference_times)

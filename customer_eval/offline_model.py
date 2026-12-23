@@ -4,10 +4,11 @@ of such a run mean nothing.
 
 It knows the few prompts that have to come back in a set shape for the chain to go on:
 the SQL agent's steps get a plan and a query for the order named in the question, and an
-answer asks for a handoff when the customer asked for a person. The customer says the
-lines of the task's reference conversation, whatever the agent answers. Embeddings are
-character n-grams hashed into 1024 numbers. Everything else gets a fixed line, or the
-smallest value that fits the requested schema.
+answer asks for a handoff when the customer asked for a person, and for an order number
+when the conversation has none. The customer says the lines of the task's reference
+conversation, whatever the agent answers. Embeddings are character n-grams hashed into
+1024 numbers. Everything else gets a fixed line, or the smallest value that fits the
+requested schema.
 """
 from __future__ import annotations
 
@@ -53,7 +54,8 @@ def answer(body: dict) -> str:
         return "结论：一致\n理由：离线替身，不判断语义。"
     if messages and PERSON.search(_text(messages[-1])):   # the customer's own words, nothing added
         return "已经为您转接人工同事处理。\n[[handoff:yes]]"
-    return "您说的情况我看过了，以系统里的记录为准。\n[[handoff:no]]"
+    ask = "" if ORDER.search(prompt) else "[[ask:order_no]]\n"
+    return f"您说的情况我看过了，以系统里的记录为准。\n{ask}[[handoff:no]]"
 
 
 def _customer(messages: list[dict]) -> str:

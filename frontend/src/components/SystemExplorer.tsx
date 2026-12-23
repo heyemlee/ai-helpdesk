@@ -27,7 +27,6 @@ const titles: Record<string, [string, string]> = {
   agent_started: ['Start agent', '启动专家'], agent_fallback: ['Switch agent', '专家降级'],
   preamble_discarded: ['Discard preamble', '丢弃前言'], loop_ended: ['End tool loop', '结束工具循环'],
   loop_fallback: ['Tool loop fallback', '工具循环降级'], guard_replaced: ['Guardrails', '策略拦截'],
-  reply_checked: ['Check reply wording', '核对回复文字'],
   agent_answered: ['Agent reply', '专家答复'], handoff: ['Request human review', '请求人工处理'],
   ticket_created: ['Create ticket', '创建工单'], turn_completed: ['Build reply', '生成答复'],
   turn_failed: ['Request failed', '请求失败'], turn_aborted: ['Cancelled', '已取消'], turn_abandoned: ['Interrupted', '执行中断'],

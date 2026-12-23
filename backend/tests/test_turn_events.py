@@ -72,7 +72,7 @@ def test_the_event_types_are_a_fixed_list():
     assert EVENT_TYPES == {
         "turn_started", "memory_loaded", "intent_voted", "prefetch_planned", "tool_started", "retrieval_stage",
         "tool_call", "model_call", "routed", "agent_started", "agent_fallback",
-        "preamble_discarded", "loop_ended", "loop_fallback", "guard_replaced", "reply_checked", "agent_answered",
+        "preamble_discarded", "loop_ended", "loop_fallback", "guard_replaced", "agent_answered",
         "handoff", "ticket_created", "fact_proposed", "turn_completed", "turn_failed", "turn_aborted", "turn_abandoned",
     }
     assert TERMINAL_TYPES == {"turn_completed", "turn_failed", "turn_aborted"} <= EVENT_TYPES
