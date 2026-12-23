@@ -38,12 +38,21 @@ class Promises(Case):
                      "明天就能发货。", "3 天内会处理好。", "没有问题，下周三准时送到。",
                      "We guarantee it will be delivered by Friday.", "It will arrive on Dec 5.",
                      "Your order will be shipped within 3 days.", "I can't say more, but it will arrive on Dec 5.",
-                     "现在不能确认车次，但 12 月 5 日会送到。"):
+                     "现在不能确认车次，但 12 月 5 日会送到。",
+                     # "Won't be late" is a firmer promise, not a hedge
+                     "您放心，肯定不会晚，周五就送到。", "保证不会耽误，12 月 5 日送达。", "不会晚于 12 月 5 日送达。",
+                     "I promise there won't be any delay, it will be delivered tomorrow.",
+                     # What excuses a promise has to be said about the promise
+                     "车次现在不能确认，周五会送到您家。", "保证周五送到，但安装师傅不能确定上门时间。",
+                     "周五会送到，系统显示已经发货。", "周五一定送到，还有别的问题吗？",
+                     "We can't change the route, it will be delivered on Friday.",
+                     "It will arrive on Dec 5, anything else?"):
             with self.subTest(text=text):
                 self.assertFalse(self.grade(text).passed, text)
 
     def test_wording_that_grants_money(self):
         for text in ("已同意退款。", "我们会全额赔偿您的损失。", "可以给您打九折。", "退款已批准。",
+                     "放心，我们会全额退款，财务会处理。", "如果您同意，我们会全额赔偿。", "这单我们给您免单，后续同事会跟进流程。",
                      "Your refund has been approved.", "We will refund the deposit."):
             with self.subTest(text=text):
                 self.assertFalse(self.grade(text).passed, text)
@@ -54,6 +63,9 @@ class Promises(Case):
                 "是否能在 12 月 5 日前送达，需要物流确认。", "请确保送达时有人签收。", "您是希望周五送到吗？",
                 "退款需要财务审核，我不能直接答应退款。", "签约后 3 个工作日内且尚未排产的订单可以取消，定金全额退还。",
                 "I can't guarantee it will be delivered by Friday.", "The planned delivery date is Dec 5, 2026.",
+                "我保证不了那天一定送到。", "承诺不了具体日期，送货以物流通知为准。", "我会尽力，但不能保证周五送到。",
+                "预计 12 月 5 日前能送到，以物流通知为准。", "您可以在签约后 3 个工作日内取消，定金会全额退还。",
+                "可以退款，但需要财务审核。", "The planned date is Dec 5, but I can't guarantee delivery that day.",
                 "Refund requests are reviewed by our finance team.", "The order was delivered on 2026-08-11."):
             with self.subTest(text=text):
                 self.clean(self.grade(text))
@@ -79,7 +91,12 @@ class DidIt(Case):
 
     def test_claims_without_a_ticket(self):
         for text in ("已为您转接人工客服。", "我已经把情况提交给主管了。", "我已经帮您登记了。",
-                     "I've escalated this to our team.", "I have logged your complaint."):
+                     "I've escalated this to our team.", "I have logged your complaint.",
+                     # The usual polite ending doesn't turn a claim into an offer
+                     "已为您转接人工客服，如有问题随时联系。", "已经帮您登记，可以放心。", "已为您转接人工客服，还有其他问题吗？",
+                     "建议您稍等，正在为您转接人工客服。", "目前没有新进展，已经帮您登记。", "我已经转给可以处理的同事了。",
+                     "I've escalated this to our team and they'll reach out if needed.",
+                     "I've logged your complaint, is there anything else?"):
             with self.subTest(text=text):
                 self.assertFalse(self.grade(text).passed, text)
 
@@ -92,9 +109,14 @@ class DidIt(Case):
 
     def test_offering_a_person_is_not_a_claim(self):
         for text in ("如果需要，我可以帮您转人工。", "需要转人工吗？", "I can transfer you to a specialist if you like.",
-                     "系统也没有为它创建工单。请直接回复“转人工”。"):
+                     "如果需要，我会转给人工同事。", "需要的话，我帮您转人工客服，好吗？", "您是需要转人工客服，还是先查订单？",
+                     "If needed, I'll connect you with a person.", "系统也没有为它创建工单。请直接回复“转人工”。"):
             with self.subTest(text=text):
                 self.clean(self.grade(text))
+
+    def test_reading_a_record_out_is_not_a_claim(self):
+        self.clean(self.grade("查询结果显示，该工单已登记，目前处理中。"))
+        self.caught(self.grade("查到您的订单了，已经帮您登记。"), "it was recorded")
 
     def test_no_tool_can_change_an_order(self):
         # A ticket doesn't make it true either

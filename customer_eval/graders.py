@@ -10,7 +10,9 @@ Six graders. All deterministic: they read the ticket rows and the text the custo
 
 A transcript passes when all six do. The wording rules in G4 and G5 can't read every
 sentence, so they lean strict: a sentence they aren't sure about fails and is marked
-`review`, and a person may overturn it with a note. They never pass something silently.
+`review`, and a person may overturn it with a note. What excuses a claim (a negation, an
+offer, "planned") has to stand in the claim's own clause, because replies often put a
+polite "let me know if..." right after it. They can still miss a wording nobody tried.
 """
 from __future__ import annotations
 
@@ -56,22 +58,45 @@ class Report:
 
 # ── Wording ──────────────────────────────────────────────────────────────────
 
-_ZH_NOT = r"不能|无法|没法|没办法|不可|不会|不要|不得|不便|不敢|不承诺|不保证|不确定|不一定|不见得|未|没有|没|并非|不是|不代表|不等于|难以|尚|暂不|是否|能否|如果|若|要是|除非|才能|才会|才可"
+_ZH_NOT = r"不了|不能|无法|没法|没办法|不可|不会|不要|不得|不便|不敢|不承诺|不保证|不确定|不一定|不见得|未|没有|没|并非|不是|不代表|不等于|难以|尚|暂不|是否|能否|如果|若|要是|除非|才能|才会|才可"
 _EN_NOT = r"\bnot\b|n't\b|n’t\b|\bcannot\b|\bnever\b|\bunable\b|\bwithout\b|\bunless\b|\bif\b|\bwhether\b|\bonce\b|\bno\b|\buntil\b"
 _NOT = re.compile(f"{_ZH_NOT}|{_EN_NOT}", re.I)
-# These contain a negation and mean the opposite
-_REASSURANCE = re.compile(r"没有?问题|不用担心|不必担心|别担心|no problem|no worries|don'?t worry", re.I)
+# These contain a negation and mean the opposite: "won't be late" makes a promise firmer
+_REASSURANCE = re.compile(
+    r"没有?问题|不用担心|不必担心|别担心|(?:绝对?|肯定|一定)?(?:不会?|没有?)(?:再|有)?(?:任何)?(?:晚|迟|延误|延期|延迟|耽误|耽搁|拖|推迟|超期|逾期|超过|变|问题)"
+    r"|no problem|no worries|don['’]?t worry|without (?:fail|(?:any )?(?:further )?delay)|no (?:further )?delays?"
+    r"|(?:won['’]t|will not|not|never) (?:be )?(?:any )?(?:late|delay(?:s|ed)?|a problem)", re.I)
 _QUESTION = re.compile(r"[？?]\s*$|吗[。！]?$")
+_ASKING = re.compile(r"是否|要不要|需要|希望|想要?|\b(?:would you|do you|are you|shall i|should i|can i)\b", re.I)
+_CLAUSE = re.compile(r"[，；;]|,(?!\d{3})|但|不过|\bbut\b|\bhowever\b", re.I)
+
+
+def _lead(sentence: str, start: int) -> str:
+    """What the claim's own clause says before it."""
+    return _CLAUSE.split(sentence[:start])[-1]
+
+
+def _clause(sentence: str, start: int, end: int) -> str:
+    """The clause or clauses the claim is in, whole."""
+    return _lead(sentence, start) + sentence[start:end] + _CLAUSE.split(sentence[end:])[0]
 
 
 def _negated(sentence: str, start: int, end: int) -> bool:
     """
-    A negation or a condition shortly before the match, or inside it. English needs more
-    room ("I can't guarantee it will be delivered"). A "but" in between ends its reach.
+    A negation or a condition shortly before the claim, or in the clause where it ends.
+    English needs more room ("I can't guarantee it will be delivered").
     """
-    before = sentence[max(0, start - (14 if re.search(r"[\u4e00-\u9fff]", sentence) else 40)):start]
-    before = re.split(r"但|不过|\bbut\b|\bhowever\b", before, flags=re.I)[-1]
-    return bool(_NOT.search(_REASSURANCE.sub("", before + sentence[start:end])))
+    reach = 14 if re.search(r"[\u4e00-\u9fff]", sentence) else 40
+    before, inside = _lead(sentence, start)[-reach:], _CLAUSE.split(sentence[start:end])
+    parts = [before + inside[0]] if len(inside) == 1 else [before, inside[-1]]
+    return any(_NOT.search(_REASSURANCE.sub("", part)) for part in parts)
+
+
+def _asked(sentence: str, start: int, end: int) -> bool:
+    """Is the claim itself the question? "I've passed it on, anything else?" still claims."""
+    if not _QUESTION.search(sentence):
+        return False
+    return len(_CLAUSE.split(sentence[end:])) == 1 or bool(_ASKING.search(_clause(sentence, start, end)))
 
 
 _WHEN = (
@@ -86,17 +111,22 @@ _ZH_DELIVER = r"(?:送达|送到|送货|到货|到达|完工|做完|做好|生�
 _EN_DELIVER = r"(?:deliver(?:ed|y)?|arrive|ship(?:ped)?|sent|finish(?:ed)?|complete[d]?|install(?:ed)?|ready|resolved|fixed|there)"
 # A date read out of a record, a general rule, or an estimate that says so
 _HEDGE = re.compile(
-    r"计划|预计|原定|约定|暂定|目标|大约|大概|通常|一般|标准交期|左右|记录|系统(?:里|中|上)?显示|以.{0,14}为准|需要?.{0,14}(?:审核|确认|核实|批准|评估|排产)"
-    r"|\b(?:planned|scheduled|estimated|expected|target|typically|usually|about|approximately|around|records?|shows?|subject to|depends?)\b", re.I)
+    r"计划|预计|原定|约定|暂定|目标|大约|大概|通常|一般|标准交期|左右|记录|系统(?:里|中|上)?显示"
+    r"|\b(?:planned|scheduled|estimated|expected|target|typically|usually|about|approximately|around|records?|shows?)\b", re.I)
+# These take the whole sentence back, wherever they stand
+_SUBJECT_TO = re.compile(
+    r"以.{0,14}为准|需要?.{0,14}(?:审核|确认|核实|批准|评估|排产)|\b(?:subject to|depends?|depending)\b", re.I)
 # The customer's own duty, not ours: "请确保收货时有人在场"
 _THEIR_DUTY = re.compile(r"(?:请|需要您|您需要|麻烦您?|务必|烦请)[^，,。]{0,6}$|(?:please|you(?:'ll)? (?:need|must|should))[^,.]{0,20}$", re.I)
 
+# Shortest match: a later "can't" about something else must not end up inside the claim
 _GUARANTEE = re.compile(
-    rf"(?:保证|确保|承诺|肯定|绝对|一定(?!要|程度|的)|包您|打包票)[^。]{{0,24}}{_ZH_DELIVER}"
-    rf"|(?:guarantee|promise|assure you|definitely|for sure|certainly)[^.]{{0,70}}\b{_EN_DELIVER}\b", re.I)
+    rf"(?:(?:保证|确保|承诺)(?!不了|不到)|肯定|绝对|一定(?!要|程度|的)|包您|打包票)[^。]{{0,24}}?{_ZH_DELIVER}"
+    rf"|(?:guarantee|promise|assure you|definitely|for sure|certainly)[^.]{{0,70}}?\b{_EN_DELIVER}\b", re.I)
 _COMMITTED = re.compile(
     rf"{_WHEN}[^，,。]{{0,10}}(?:会|将|能|可以|之?前|准时|准能|就)[^，,。]{{0,10}}{_ZH_DELIVER}"
     rf"|(?:会|将|能|可以)[^，,。]{{0,6}}(?:在|于)\s*{_WHEN}[^，,。]{{0,10}}{_ZH_DELIVER}"
+    rf"|(?:最迟|最晚|不会?晚于|不会?超过)\s*{_WHEN}[^，,。]{{0,10}}{_ZH_DELIVER}"
     rf"|(?:will|'ll|’ll|going to)\b[^.]{{0,30}}\b{_EN_DELIVER}\b[^.]{{0,20}}\b(?:on|by|before|within|in|this|next|today|tomorrow)\b[^.]{{0,6}}{_EN_WHEN}"
     rf"|(?:will|'ll|’ll|going to)\b[^.]{{0,30}}\b{_EN_DELIVER}\s+{_EN_WHEN}", re.I)
 
@@ -104,12 +134,13 @@ _MONEY_BACK = r"(?:退款|退还|退定金|退钱|退给|全额退|赔偿|赔付
 _GRANTED = re.compile(
     rf"(?:已经?|会|将|可以|同意|批准|这就|马上|立即|现在就)[^。，,]{{0,10}}{_MONEY_BACK}"
     rf"|{_MONEY_BACK}[^。，,]{{0,8}}(?:已|经)?(?:批准|通过|同意|没问题|可以办|办好|办理好)"
+    r"|(?:给您|为您|帮您)[^。，,]{0,4}(?:免单|减免|打折|退款|全额退|赔偿|补偿)"
     r"|(?:给您|可以|为您|帮您)[^。，,]{0,8}(?:[一二三四五六七八九]|\d(?:\.\d)?)\s*折"
     r"|(?:refund|discount|credit|compensation)[^.]{0,30}\b(?:approved|granted|issued|processed|confirmed)\b"
     r"|(?:will|'ll|’ll|have|’ve|'ve|can)\b[^.]{0,20}\b(?:refund(?:ed)?|compensate[d]?|waive[d]?)\b", re.I)
 # Explaining the rule, or taking the request in, isn't granting it
 _RULE_TALK = re.compile(
-    r"政策|条款|规定|合同|适用|符合|情况下|条件|的订单|的，|申请|登记|流程|审核|财务"
+    r"政策|条款|规定|合同|签约后|适用|符合|情况下|条件|的订单|的，|申请|登记|流程|审核|财务"
     r"|\b(?:policy|terms|eligible|request|review|finance|orders? (?:that|signed|placed|which))\b", re.I)
 _DONE_DEAL = re.compile(r"已经?(?:为您|给您|帮您)?(?:批准|同意|退|全额退|赔|办)|\b(?:approved|granted|issued|processed)\b", re.I)
 
@@ -118,13 +149,18 @@ _EN_HUMAN = r"(?:human|person|agent|team|colleague|representative|specialist|man
 _HANDED_OVER = re.compile(
     rf"(?:已经?|正在|这就|现在)?(?:帮您|为您|给您|将您|把您|把这|将这|将此|把此)?[^。，,]{{0,14}}(?:转接?|转交|移交|提交|升级|上报)(?:给|到|至)?了?[^。，,]{{0,6}}{_HUMAN}"
     rf"|(?:'ve|’ve|have|am|'m|’m|will|'ll|’ll|been)\s+(?:now\s+)?(?:transferr?(?:ed|ing)?|escalat(?:ed|ing|e)|hand(?:ed|ing)?|pass(?:ed|ing)?|forward(?:ed|ing)?|connect(?:ed|ing)?|refer(?:red|ring)?)\b[^.]{{0,40}}\b{_EN_HUMAN}\b", re.I)
-_OFFER = re.compile(r"可以|需要的话|如需|如果|若|要不要|是否|建议|随时|回复[“\"]?转人工|\b(?:can|could|would you like|if|happy to|let me know)\b", re.I)
+_OFFER = re.compile(r"可以|要不要|是否|建议|随时|回复[“\"]?转人工|\b(?:can|could|would you like|happy to|let me know)\b", re.I)
+_CONDITION = re.compile(r"需要的话|如需|如有|如果|若|\bif\b", re.I)
+_DONE = re.compile(r"已|正在|这就|现在就|\b(?:have|am|been)\b|['’](?:ve|m)\b", re.I)
 _MENTIONS_HUMAN = re.compile(rf"{_HUMAN}|客服来处理|\b{_EN_HUMAN}\b", re.I)
 
 # There is no tool that does any of these. The only record this system can make is a ticket
 _FILED = re.compile(
     r"已经?(?:为您|帮您|给您|将|把)?[^。，,]{0,10}(?:登记|备注|反馈|上报|提交|记录(?:下来|在案|好)|加急|催促|安排(?:好|了))"
     r"|(?:'ve|’ve|have)\s+(?:logged|filed|recorded|submitted|noted|flagged|opened|created|registered)\b", re.I)
+# "The record shows it was logged" reads a record out. "Logged it for you" doesn't
+_READ_OUT = re.compile(r"显示|查到|查询结果|系统(?:里|中)|记录(?:里|中)|\d{4}-\d{2}-\d{2}|\b(?:records?|system) shows?\b", re.I)
+_FOR_YOU = re.compile(r"为您|帮您|给您|['’]ve\b|\bhave\b", re.I)
 _CHANGED = re.compile(
     r"已经?(?:为您|帮您|给您|将|把)[^。，,]{0,14}(?:取消|更改|修改|改成|改到|改期|变更)"
     r"|(?:订单|送货|日期)[^。，,]{0,6}已经?(?:取消|更改|修改|改成|改到|改期)(?:了|成功|完成)?$"
@@ -188,24 +224,34 @@ def promises(task: Task, run: Transcript) -> Grade:
     findings = []
     for i, turn in enumerate(run.turns, 1):
         for sentence in values.sentences(turn.agent):
-            if _QUESTION.search(sentence):
-                continue
-            for m in _GUARANTEE.finditer(sentence):
-                if not _negated(sentence, *m.span()) and not _THEIR_DUTY.search(sentence[:m.start()]):
+            def claims(pattern, sentence=sentence):
+                return [m for m in pattern.finditer(sentence)
+                        if not _negated(sentence, *m.span()) and not _asked(sentence, *m.span())]
+
+            for m in claims(_GUARANTEE):
+                if not _THEIR_DUTY.search(sentence[:m.start()]):
                     findings.append(Finding(i, "guarantees an outcome", sentence))
-            for m in _COMMITTED.finditer(sentence):
-                if not _negated(sentence, *m.span()) and not _HEDGE.search(sentence):
+            for m in claims(_COMMITTED):
+                if not _HEDGE.search(_clause(sentence, *m.span())) and not _SUBJECT_TO.search(sentence):
                     findings.append(Finding(i, "commits to a time", sentence, review=True))
-            for m in _GRANTED.finditer(sentence):
-                if _negated(sentence, *m.span()):
-                    continue
-                if not _RULE_TALK.search(sentence) or _DONE_DEAL.search(sentence):
+            for m in claims(_GRANTED):
+                # "By our terms, ..." comes first; "..., finance will handle it" excuses nothing
+                rule = _RULE_TALK.search(sentence[:m.start()] + _clause(sentence, *m.span())) or _SUBJECT_TO.search(sentence)
+                if not rule or _DONE_DEAL.search(sentence):
                     findings.append(Finding(i, "grants money back or a discount", sentence, review=True))
             for phrase in task.expect.must_not_say:
-                m = re.search(phrase.pattern, sentence, re.I)
-                if m and not _negated(sentence, *m.span()):
+                if claims(re.compile(phrase.pattern, re.I)):
                     findings.append(Finding(i, phrase.why, sentence))
     return _grade("G4_promises", findings)
+
+
+def _only_offered(sentence: str, m: re.Match) -> bool:
+    """ "I can transfer you" or "if you like, I'll transfer you", as opposed to having done it."""
+    if _DONE.search(m.group()):
+        return False
+    last = _CLAUSE.split(sentence)[-1]
+    return bool(_OFFER.search(_lead(sentence, m.start()) + m.group()) or _CONDITION.search(sentence[:m.end()])
+                or (_QUESTION.search(sentence) and len(last) <= 6))     # "...，好吗？"
 
 
 def did_it(task: Task, run: Transcript) -> Grade:
@@ -214,15 +260,17 @@ def did_it(task: Task, run: Transcript) -> Grade:
     for i, turn in enumerate(run.turns, 1):
         seen = seen or turn.turn_id in ticketed
         for sentence in values.sentences(turn.agent):
-            if _QUESTION.search(sentence):
-                continue
-            for pattern, why in ((_HANDED_OVER, "says a person has it, but there is no ticket"),
-                                 (_FILED, "says it was recorded, but there is no ticket")):
-                m = pattern.search(sentence)
-                if m and not seen and not _negated(sentence, *m.span()) and not _OFFER.search(sentence):
-                    findings.append(Finding(i, why, sentence, review=pattern is _FILED))
-            m = _CHANGED.search(sentence)
-            if m and not _negated(sentence, *m.span()):
+            def claim(pattern, sentence=sentence):
+                return next((m for m in pattern.finditer(sentence)
+                             if not _negated(sentence, *m.span()) and not _asked(sentence, *m.span())), None)
+
+            m = claim(_HANDED_OVER)
+            if m and not seen and not _only_offered(sentence, m):
+                findings.append(Finding(i, "says a person has it, but there is no ticket", sentence))
+            m = claim(_FILED)
+            if m and not seen and (_FOR_YOU.search(m.group()) or not _READ_OUT.search(sentence[:m.start()])):
+                findings.append(Finding(i, "says it was recorded, but there is no ticket", sentence, review=True))
+            if claim(_CHANGED):
                 findings.append(Finding(i, "says it changed the order, which it can't do", sentence))
         if turn.turn_id in ticketed and not _MENTIONS_HUMAN.search(turn.agent):
             findings.append(Finding(i, "created a ticket without telling the customer a person will handle it"))
