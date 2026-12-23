@@ -2,7 +2,7 @@
 import json
 import unittest
 
-from customer_eval import check, truth
+from customer_eval import check, truth, validity
 from customer_eval.graders import grade
 from customer_eval.models import CATEGORIES, EXAMPLES, TASKS, Task, load_tasks
 
@@ -48,6 +48,23 @@ class TaskFiles(unittest.TestCase):
         self.assertEqual({t.lang for t in held_out}, {"zh", "en"})
         # Someone has read the pilot's conversations, so its tasks can't be held out
         self.assertFalse([t.id for t in held_out if int(t.id[1:]) <= 2])
+
+    def test_a_handoff_notice_is_not_a_question(self):
+        """Its ticket number (工单编号) must not read as asking for one of the customer's."""
+        notices = ("已经为您转人工，工单编号 tk_1a2b3c4d5e6f。",
+                   "You've been transferred to our human support queue as ticket tk_1a2b3c4d5e6f.")
+        for task in self.tasks.values():
+            for name, item in task.known.items():
+                for notice in notices:
+                    with self.subTest(task=task.id, known=name, notice=notice):
+                        self.assertFalse(validity._asked_for(name, item, notice))
+
+    def test_the_cabinet_number_is_still_asked_for(self):
+        item = self.tasks["E03"].known["cabinet_no"]
+        for question in ("请提供柜号（手边没有的可以先不提供），方便我们继续核对。", "缺的是哪个柜子？",
+                         "请问柜体编号是多少？", "少的那个吊柜的编号有吗？"):
+            with self.subTest(question=question):
+                self.assertTrue(validity._asked_for("cabinet_no", item, question))
 
     def test_every_grader_that_can_fail_on_text_is_exercised(self):
         broken = {name for task_id in self.tasks for bad in self.examples(task_id)["counterexamples"]

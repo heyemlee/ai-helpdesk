@@ -15,7 +15,7 @@
       "value": "K07",
       "reveal": "asked",
       "optional": true,
-      "ask": "柜号|哪个柜|哪一个|哪个|编号"
+      "ask": "柜号|哪个柜|哪一个|哪个|柜[子体]?的?编号"
     }
   },
   "unknown": [
