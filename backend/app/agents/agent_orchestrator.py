@@ -1343,6 +1343,12 @@ def _asks_customer(text: str) -> bool:
     return bool(_ASK_RE.search(text)) or is_ask(text)
 
 
+def _line_sentences(line: str) -> list[str]:
+    """一行拆成句，和 check_reply 同一套断法（英文按句点），再按分号细分。拼回去就是原来那行。"""
+    sentences, tail = split_sentences(line, final=True)
+    return [part for sentence in [*sentences, tail] for part in _LINE_SENTENCE_RE.split(sentence) if part]
+
+
 def _strip_customer_asks(text: str) -> tuple[str, list[str]]:
     """
     从待发出的回答里摘掉"要用户补充信息"的表述。
@@ -1374,13 +1380,13 @@ def _strip_customer_asks(text: str) -> tuple[str, list[str]]:
 
         i += 1
         stripped = line.strip()
-        if not stripped or not any(_asks_customer(part) for part in _LINE_SENTENCE_RE.split(stripped)):
+        if not stripped or not any(_asks_customer(part) for part in _line_sentences(stripped)):
             kept_lines.append(line)
             continue
 
         # 一行里可能只有半句是追问，另外半句仍然有信息量，逐句筛而不是整行扔。
         kept_parts, dropped_parts = [], []
-        for part in _LINE_SENTENCE_RE.split(line):
+        for part in _line_sentences(line):
             (dropped_parts if _asks_customer(part) else kept_parts).append(part)
         dropped.extend(p.strip() for p in dropped_parts if p.strip())
 

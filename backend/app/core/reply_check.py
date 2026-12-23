@@ -179,6 +179,9 @@ _LINKING_ZH = frozenset(
 _LINKING_EN = frozenset(
     "hi hello the a an your this it its s is are was were has have been on in at for of to and with by as according "
     "order number system record records show shows checked queried current currently actual date".split())
+# 剩下的字符也只认这些：「-$150」「>150」「150~200」里的符号会改变数的意思
+_PLAIN_TEXT = re.compile(r"[a-z\u4e00-\u9fff\s,.:;!()'\"，。：；！（）、’“”]*", re.I)
+_BULLET = re.compile(r"^\s*[-•·]\s+")
 _NEGATED_EN = re.compile(r"\b(?:not|no|never|non|un|without|pending|awaiting|outstanding|unpaid|yet|to be)\b", re.I)
 _NEGATED_ZH = "未不没无待应尚非"
 
@@ -241,7 +244,8 @@ class _Cell:
                 chinese.add(run)
                 if not any(c in run for c in _NEGATED_ZH):
                     chinese.update(run[i:j] for i in range(len(run)) for j in range(i + 2, len(run) + 1))
-        return _made_of(words, chinese | _LINKING_ZH, english | _LINKING_EN)
+        words = _BULLET.sub("", words)
+        return bool(_PLAIN_TEXT.fullmatch(words)) and _made_of(words, chinese | _LINKING_ZH, english | _LINKING_EN)
 
 
 class _Records:

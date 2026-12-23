@@ -13,7 +13,7 @@ from conftest import ScriptedModel, text_step
 from test_stage4_evidence import evidence_payload
 from test_turn_projection import _chat, _desk, _Intent, _stream
 
-from app.agents.agent_orchestrator import AgentType, BaseAgent
+from app.agents.agent_orchestrator import AgentType, BaseAgent, _strip_customer_asks
 from app.core.business_facts import verified_cells
 from app.core.intent_recognizer import IntentCategory
 from app.core.reply_check import check_reply, values_in
@@ -259,6 +259,12 @@ def test_one_paragraph_keeps_what_passes_and_the_order_of_it():
     assert [why for why, _ in checked.withheld] == ["nothing_to_check", "nothing_to_check"]
 
 
+@pytest.mark.parametrize("amount", ["-$150", "−$150", "- $150", "$-150", "+$150", ">$150", "≥ $150", "~$150", "±$150", "$150+", "$150-$150", "<$150"])
+def test_a_symbol_that_changes_the_number_is_not_ignored(amount):
+    assert reasons(f"Your balance due is {amount}.", cells=BALANCE)      # reasons 里断言了一句都没发
+    assert check_reply("- Your balance due is $150.", cells=BALANCE).text
+
+
 def test_amounts_are_compared_to_the_last_digit():
     def total(value, unit="USD"):
         return [cell("total_amount", value, "总金额", unit=unit)]
@@ -315,6 +321,14 @@ async def test_a_request_goes_away_when_a_signal_hands_the_turn_over(monkeypatch
     assert frames["result"]["handoff"] and ask in frames["shown"]
     from app.agents.agent_orchestrator import _CUSTOMER_TEXT
     assert any(text["handoff_after_ask"] in frames["shown"] for text in _CUSTOMER_TEXT.values())
+
+
+def test_the_handoff_step_finds_a_request_behind_another_english_sentence():
+    record, ask = "Order J26-00163 was delivered on 2026-08-20.", "Please tell me the cabinet number of the missing part."
+    line = f"{record} {ask}"
+    assert check_reply(line, cells=row("J26-00163", 0, cell(name="delivered"))).text == line
+    body, asks = _strip_customer_asks(line)
+    assert (body.strip(), asks) == (record, [ask])
 
 
 @pytest.mark.parametrize("trailer,shown", [("no", True), ("yes", False)])
