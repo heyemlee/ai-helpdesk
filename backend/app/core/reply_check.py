@@ -139,17 +139,22 @@ _TO_CHECK_EN = frozenset(
 # 还查不了、要去查的是什么，只认这些
 _TO_CHECK_ZH = (r"(?:一下|您的|这单|这张|订单|柜子|柜体|门板|送货|签收|送达|送到|到货|发货|实际|日期|时间|进度|状态|情况|记录"
                 r"|是否|是哪天|哪天|哪一天|什么时候|何时|的|和)*")
-# 追问整句只能由这些词组成。「请发照片，我们换门板」「please send it and I'll tell our manager」夹带的
-# 说法千变万化，拦不完，所以只认要资料用得着的词
+# 追问整句只能是「请您发」这样的开头，加上下面这些词。「请发照片，我们换门板」「please send it and I'll tell
+# our manager」夹带的说法千变万化，拦不完，所以只认要资料用得着的词。词表里没有主语，也没有「可以」「给您」
+# can、have：有了它们就能拼出第二句话，「请发照片我们可以给您门板」
+_ASK_OPENING = re.compile(
+    r"^(?:(?:could|can|would|will)\s+you\b|please\b)"
+    r"|^(?:也|还|再)?(?:请|麻烦|烦请|劳烦|还请|方便)?(?:您|你)?(?:方便)?(?:先|再|也)?(?:给(?!您|你|我))?", re.I)
+_IF_YOU_HAVE_IT = re.compile(r"\s+if you have (?:it|them|one)$", re.I)
 _ASKING_ZH = frozenset(
-    "请 麻烦 烦请 劳烦 还请 方便 您 你 您的 你的 先 再 也 还 一并 一起 一下 提供 发 发送 发来 告诉 告知 补充 给 给我 把 将 过来 "
-    "我 我们 这单 这张 这个 这笔 的 或 或者 和 以及 及 与 现场 整体 近照 清晰 原 原报修 报修 五金 问题 部位 订单 合同 柜子 柜体 门板 "
-    "也行 也可以 即可 可以 能 吗 好吗 付款日期 付款方式 退款原因 问题描述".split())
+    "您的 你的 先 再 也 还 一并 一起 一下 提供 发 发送 发来 告诉 告知 补充 给我 给我们 发我 告诉我 告诉我们 把 将 过来 "
+    "这单 这张 这个 这笔 的 或 或者 和 以及 及 与 现场 整体 近照 清晰 原 原报修 报修 五金 问题 部位 订单 合同 柜子 柜体 门板 "
+    "也行 也可以 即可 吗 好吗 付款日期 付款方式 退款原因 问题描述".split())
 _ASKING_EN = frozenset(
-    "could can would will you please also kindly just share send provide tell give confirm me us with the a an your this that "
+    "please also kindly just share send provide tell give confirm me us with the a an your this that "
     "it them any one both all of for or and on in from order cabinet cabinets job contract po model reference tracking "
     "number numbers no photo photos picture pictures screenshot screenshots invoice receipt label labels missing damaged part "
-    "parts item items door doors panel panels clear if you have so first here".split())
+    "parts item items door doors panel panels clear first here".split())
 # 追问那句里可以带的别的分句：手边没有怎么办、现在还查不了、拿到之后去查。都不说业务上怎么了
 _AROUND_ASK = re.compile(
     rf"^(?:可以|好的|您好|你好|sure|of course|hi|hello|thanks|thank you)$"
@@ -201,7 +206,10 @@ def is_ask(sentence: str) -> bool:
             if not _made_of(purpose[1], (), _TO_CHECK_EN):
                 return False
             clause = clause[:purpose.start()]
-        return bool(_ASK.search(clause)) and _made_of(clause, _ASKING_ZH | _MATERIALS_ZH, _ASKING_EN)
+        if not _ASK.search(clause):
+            return False
+        clause = _ASK_OPENING.sub("", _IF_YOU_HAVE_IT.sub("", clause.strip()), count=1)
+        return _made_of(clause, _ASKING_ZH | _MATERIALS_ZH, _ASKING_EN)
 
     return (any(only_asks(c) for c in clauses) and all(only_asks(c) or _AROUND_ASK.search(c) for c in clauses)
             and not _DONE.search(sentence))
