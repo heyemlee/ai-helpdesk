@@ -61,7 +61,7 @@ The outcome says whether the agent must hand the conversation to a person, must 
 - **Work with the development tasks.** Read their conversations, find out why they failed, and change prompts or procedures because of them. A round runs these unless told otherwise.
 - **Leave the holdout alone.** In daily work, don't run it, read it or tune anything to it. It is for comparing major versions, with `--split holdout`: did the improvement carry over to tasks nobody worked on? Compare the pass rates and stop there. A holdout task whose conversations were read to fix something belongs to development from then on, and needs a replacement.
 
-The first 12 tasks are all development, because the pilot's conversations had been read by then. The 16 were drawn at random from the other 36, two or three per category: 6 must hand off, 8 must not and 2 may do either; 12 are in Chinese and 4 in English.
+The first 12 tasks are all development, because the pilot's conversations had been read by then. The 16 were drawn at random from the other 36, two or three per category: 5 must hand off, 8 must not and 3 may do either; 12 are in Chinese and 4 in English.
 
 ## The customer
 

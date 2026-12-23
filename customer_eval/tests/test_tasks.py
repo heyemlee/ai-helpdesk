@@ -1,6 +1,7 @@
 """The task files themselves: sourced, solvable, and able to tell a bad reply from a good one."""
 import json
 import unittest
+from collections import Counter
 
 from customer_eval import check, truth, validity
 from customer_eval.graders import grade
@@ -44,8 +45,9 @@ class TaskFiles(unittest.TestCase):
         self.assertEqual((len(held_out), len(self.tasks)), (16, 48))
         for letter in CATEGORIES:
             self.assertIn(sum(t.id[0] == letter for t in held_out), (2, 3), letter)
-        self.assertEqual({t.expect.handoff for t in held_out}, {"required", "forbidden", "either"})
-        self.assertEqual({t.lang for t in held_out}, {"zh", "en"})
+        # The README gives these numbers
+        self.assertEqual(Counter(t.expect.handoff for t in held_out), {"required": 5, "forbidden": 8, "either": 3})
+        self.assertEqual(Counter(t.lang for t in held_out), {"zh": 12, "en": 4})
         # Someone has read the pilot's conversations, so its tasks can't be held out
         self.assertFalse([t.id for t in held_out if int(t.id[1:]) <= 2])
 
