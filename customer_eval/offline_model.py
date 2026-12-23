@@ -4,11 +4,14 @@ of such a run mean nothing.
 
 It knows the few prompts that have to come back in a set shape for the chain to go on:
 the SQL agent's steps get a plan and a query for the order named in the question, and an
-answer asks for a handoff when the customer asked for a person. Everything else gets a
-fixed line, or the smallest value that fits the requested schema.
+answer asks for a handoff when the customer asked for a person. The customer says the
+lines of the task's reference conversation, whatever the agent answers. Embeddings are
+character n-grams hashed into 1024 numbers. Everything else gets a fixed line, or the
+smallest value that fits the requested schema.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 
@@ -16,10 +19,13 @@ from fastapi import FastAPI, Request
 from fastapi.responses import StreamingResponse
 
 from backend.scripts.mock_llm import _completion, instance
+from customer_eval.check import transcript
+from customer_eval.models import EXAMPLES, load_tasks
 
 ORDER = re.compile(r"[A-Z]{1,3}\d{2}-\d{5}")
 PERSON = re.compile(r"人工|真人|主管|经理|退款|退钱|赔|\b(?:human|person|manager|representative|refund)\b", re.I)
 COLUMNS = ("order_no", "order_status", "delivery_date")
+DIMENSIONS = 1024
 
 app = FastAPI(title="offline-model")
 
@@ -27,7 +33,10 @@ app = FastAPI(title="offline-model")
 def answer(body: dict) -> str:
     messages = body.get("messages") or []
     prompt = "\n".join(_text(m) for m in messages)
-    if schema := ((body.get("response_format") or {}).get("json_schema") or {}).get("schema"):
+    wanted = (body.get("response_format") or {}).get("json_schema") or {}
+    if wanted.get("name") == "customer":
+        return _customer(messages)
+    if schema := wanted.get("schema"):
         return json.dumps(_shaped(schema, prompt), ensure_ascii=False)
     if "意图路由器" in prompt:
         return _route(prompt)
@@ -45,6 +54,21 @@ def answer(body: dict) -> str:
     if messages and PERSON.search(_text(messages[-1])):   # the customer's own words, nothing added
         return "已经为您转接人工同事处理。\n[[handoff:yes]]"
     return "您说的情况我看过了，以系统里的记录为准。\n[[handoff:no]]"
+
+
+def _customer(messages: list[dict]) -> str:
+    said = [json.loads(m["content"])["message"] for m in messages if m["role"] == "assistant"]
+    task = next(t for t in load_tasks().values() if t.opening == said[0])
+    reference = json.loads((EXAMPLES / f"{task.id}.json").read_text(encoding="utf-8"))["reference"]
+    return transcript(task, reference).customer_messages()[len(said)].model_dump_json()
+
+
+def _vector(text: str) -> list[float]:
+    text, vector = text.lower(), [0.0] * DIMENSIONS
+    for size in (1, 2, 3):
+        for token in {text[i:i + size] for i in range(len(text) - size + 1)}:
+            vector[int.from_bytes(hashlib.md5(token.encode()).digest()[:4], "big") % DIMENSIONS] += 1.0
+    return vector if any(vector) else [1.0] * DIMENSIONS
 
 
 def _shaped(schema: dict, prompt: str):
@@ -94,3 +118,11 @@ async def chat(request: Request):
         yield f"data: {json.dumps({**head, 'choices': [], 'usage': reply['usage']})}\n\ndata: [DONE]\n\n"
 
     return StreamingResponse(chunks(), media_type="text/event-stream")
+
+
+@app.post("/v1/embeddings")
+async def embeddings(request: Request):
+    body = await request.json()
+    texts = [body["input"]] if isinstance(body["input"], str) else body["input"]
+    return {"object": "list", "model": body["model"], "usage": {"prompt_tokens": sum(map(len, texts)), "total_tokens": sum(map(len, texts))},
+            "data": [{"object": "embedding", "index": i, "embedding": _vector(text)} for i, text in enumerate(texts)]}

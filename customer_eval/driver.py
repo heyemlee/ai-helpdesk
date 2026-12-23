@@ -24,8 +24,8 @@ _LOGIN = threading.Lock()   # the backend checks few passwords at once and turns
 ENDED = ("turn_completed", "turn_failed", "turn_aborted", "turn_abandoned")
 
 
-class BudgetSpent(RuntimeError):
-    """The gateway refused a request, so what was said since then proves nothing."""
+class Stopped(RuntimeError):
+    """The gateway closed during this conversation, so what was said since then proves nothing."""
 
 
 @dataclass
@@ -33,6 +33,7 @@ class Trial:
     """One conversation and what it took. `run` is what the graders get."""
     run: Transcript
     login: str
+    attempt: int = 0    # 0, or which re-run this is after an invalid customer
     timings: list[dict] = field(default_factory=list)   # first_ms and total_ms of each turn
     events: list[dict] = field(default_factory=list)
     error: str = ""     # why it was aborted
@@ -80,7 +81,7 @@ def say(staff: Employee, conv_id: str, message: str) -> tuple[dict, dict]:
             {"first_ms": round(((first or ended) - started) * 1000), "total_ms": round((ended - started) * 1000)})
 
 
-def converse(staff: Employee, task: Task, player: Player, trial: int, spent: Callable[[], bool]) -> Trial:
+def converse(staff: Employee, task: Task, player: Player, trial: int, stopped: Callable[[], str]) -> Trial:
     """Turn by turn until the customer leaves, the task's limit is reached, or something breaks."""
     done = Trial(Transcript(task_id=task.id, trial=trial, conv_id="", ended="aborted", turns=[]), staff.login_name)
     try:
@@ -92,8 +93,8 @@ def converse(staff: Employee, task: Task, player: Player, trial: int, spent: Cal
             turn, timing = say(staff, done.run.conv_id, customer.message)
             done.run.turns.append(Turn(customer=customer, **turn))
             done.timings.append(timing)
-            if spent():
-                raise BudgetSpent("the request budget ran out during this conversation")
+            if why := stopped():
+                raise Stopped(why)
             customer = player.reply(turn["agent"])
             if customer.state != "ongoing":
                 done.run.closing, done.run.ended = customer, "customer"

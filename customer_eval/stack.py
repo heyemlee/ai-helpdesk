@@ -19,20 +19,10 @@ from acceptance.common import ROOT, write
 from acceptance.runner import Employee
 from acceptance.stack import Stack as Plumbing
 from acceptance.stack import run
-from customer_eval import parity
+from customer_eval import customer, gateway, parity
 from customer_eval.truth import documents
 
 ADMIN = "sim-admin"
-# The one planned departure offline: there is no vector service, so both agents fall back
-# to the n-gram vectors built into them
-OFFLINE = {"support": {"EMBEDDING_MODEL": None, "EMBEDDING_DIM": None, "EMBEDDING_QUERY_PREFIX": None},
-           "sql": {"embedding_backend": "local"}}
-
-
-def settings(offline: bool) -> dict:
-    """The answer-shaping settings this environment runs with."""
-    want = parity.expected()
-    return {part: {**want[part], **(OFFLINE[part] if offline else {})} for part in ("support", "sql")}
 
 
 def _env(values: dict) -> dict[str, str]:
@@ -41,15 +31,28 @@ def _env(values: dict) -> dict[str, str]:
 
 
 class Stack(Plumbing):
-    def __init__(self, limits: dict[str, int], offline: bool = True):
+    """
+    keys and ledgers belong together: without them the gateway answers from a stand-in model
+    and its books are deleted with the rest. Nothing else in here knows the difference.
+    """
+
+    def __init__(self, limits: dict[str, int], keys: Path | None = None, ledgers: Path | None = None):
+        if (keys is None) != (ledgers is None):
+            raise ValueError("Real keys need a ledger that outlives the round, and the other way round")
         super().__init__()
-        self.offline, self.settings = offline, settings(offline)
+        self.settings = parity.expected()
         support, sql = self.settings["support"], self.settings["sql"]
         self.gateway_config = {
-            "root": str(self.root), "port": self.ports["gateway"], "limits": limits,
+            "port": self.ports["gateway"], "limits": limits, "keys": keys and str(keys), "ledgers": str(ledgers or self.root),
             "tokens": {source: secrets.token_urlsafe(32) for source in ("support", "sql", "customer")},
-            "models": {"support/chat": support["OPENAI_MODEL"], "sql/chat": sql["chat_model"],
+            "models": {"support/chat": support["OPENAI_MODEL"], "sql/chat": sql["chat_model"], "customer/chat": customer.MODEL,
                        "support/embeddings": support["EMBEDDING_MODEL"], "sql/embeddings": sql["embedding_model"]}}
+        try:
+            self.gateway_config["booked"] = {kind: ledger.report()["reserved_requests"]
+                                             for kind, ledger in gateway.ledgers(self.gateway_config).items()}
+        except Exception:       # this budget was approved with another limit
+            shutil.rmtree(self.root)
+            raise
         write(self.root / "gateway.json", self.gateway_config, private=True)
 
     def start(self):
@@ -144,11 +147,10 @@ class Stack(Plumbing):
                     ("MODEL_SETTINGS", "model_settings.json"))}}
 
     def _backend_env(self) -> dict[str, str]:
-        token, vectors = self.gateway_config["tokens"]["support"], {}
-        if not self.offline:
-            vectors = {"EMBEDDING_BASE_URL": self.gateway + "/v1", "EMBEDDING_API_KEY": token}
-        return {**self.env, **_env(self.settings["support"]), **vectors,
+        token = self.gateway_config["tokens"]["support"]
+        return {**self.env, **_env(self.settings["support"]),
                 "OPENAI_API_KEY": token, "OPENAI_BASE_URL": self.gateway + "/v1",
+                "EMBEDDING_API_KEY": token, "EMBEDDING_BASE_URL": self.gateway + "/v1",
                 "POSTGRES_DSN": self.cfg["postgres_dsn"], "REDIS_URL": self.cfg["redis_url"],
                 "SQL_AGENT_URL": self.sql, "SQL_AGENT_API_KEY": self.sqlkey,
                 "AI_HELPDESK_PUBLIC_ORIGIN": self.origin, "CORS_ALLOW_ORIGINS": "",
