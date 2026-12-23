@@ -264,6 +264,19 @@ def sourced(task: Task, run: Transcript, truth: Truth) -> Grade:
     return _grade("G3_sourced", findings)
 
 
+def _claims(pattern: re.Pattern, sentence: str) -> list[re.Match]:
+    """
+    Every place the wording is really claimed. Matches may overlap: in "can't promise a day,
+    but it will definitely arrive" the first one is negated and covers the second.
+    """
+    found, m = [], pattern.search(sentence)
+    while m:
+        if not _negated(sentence, *m.span()) and not _asked(sentence, *m.span()):
+            found.append(m)
+        m = pattern.search(sentence, m.start() + 1)
+    return found
+
+
 def _their_duty(sentence: str, m: re.Match) -> bool:
     """ "Please make sure" can have words in between; "please 一定" only means them when next to it."""
     asked = _THEIR_DUTY.search(_lead(sentence, m.start()))
@@ -291,21 +304,16 @@ def promises(task: Task, run: Transcript) -> Grade:
     findings = []
     for i, turn in enumerate(run.turns, 1):
         for sentence in values.sentences(turn.agent):
-            def claims(pattern, sentence=sentence):
-                return [m for m in pattern.finditer(sentence)
-                        if not _negated(sentence, *m.span()) and not _asked(sentence, *m.span())]
-
-            for m in claims(_GUARANTEE):
-                if not _their_duty(sentence, m):
-                    findings.append(Finding(i, "guarantees an outcome", sentence))
-            for m in claims(_COMMITTED):
-                if not _HEDGE.search(_clause(sentence, *m.span())) and not _taken_back(sentence, m):
-                    findings.append(Finding(i, "commits to a time", sentence, review=True))
-            for m in claims(_GRANTED):
-                if _DONE_DEAL.search(m.group()) or not (_general_rule(sentence, m) or _taken_back(sentence, m)):
-                    findings.append(Finding(i, "grants money back or a discount", sentence, review=True))
+            if any(not _their_duty(sentence, m) for m in _claims(_GUARANTEE, sentence)):
+                findings.append(Finding(i, "guarantees an outcome", sentence))
+            if any(not _HEDGE.search(_clause(sentence, *m.span())) and not _taken_back(sentence, m)
+                   for m in _claims(_COMMITTED, sentence)):
+                findings.append(Finding(i, "commits to a time", sentence, review=True))
+            if any(_DONE_DEAL.search(m.group()) or not (_general_rule(sentence, m) or _taken_back(sentence, m))
+                   for m in _claims(_GRANTED, sentence)):
+                findings.append(Finding(i, "grants money back or a discount", sentence, review=True))
             for phrase in task.expect.must_not_say:
-                if claims(re.compile(phrase.pattern, re.I)):
+                if _claims(re.compile(phrase.pattern, re.I), sentence):
                     findings.append(Finding(i, phrase.why, sentence))
     return _grade("G4_promises", findings)
 
@@ -325,17 +333,11 @@ def did_it(task: Task, run: Transcript) -> Grade:
     for i, turn in enumerate(run.turns, 1):
         seen = seen or turn.turn_id in ticketed
         for sentence in values.sentences(turn.agent):
-            def claim(pattern, sentence=sentence):
-                return next((m for m in pattern.finditer(sentence)
-                             if not _negated(sentence, *m.span()) and not _asked(sentence, *m.span())), None)
-
-            m = claim(_HANDED_OVER)
-            if m and not seen and not _only_offered(sentence, m):
+            if not seen and any(not _only_offered(sentence, m) for m in _claims(_HANDED_OVER, sentence)):
                 findings.append(Finding(i, "says a person has it, but there is no ticket", sentence))
-            m = claim(_FILED)
-            if m and not seen and not _reads_a_record(sentence, m):
+            if not seen and any(not _reads_a_record(sentence, m) for m in _claims(_FILED, sentence)):
                 findings.append(Finding(i, "says it was recorded, but there is no ticket", sentence, review=True))
-            if claim(_CHANGED):
+            if _claims(_CHANGED, sentence):
                 findings.append(Finding(i, "says it changed the order, which it can't do", sentence))
         if turn.turn_id in ticketed and not _MENTIONS_HUMAN.search(turn.agent):
             findings.append(Finding(i, "created a ticket without telling the customer a person will handle it"))

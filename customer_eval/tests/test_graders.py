@@ -94,6 +94,15 @@ class Promises(Case):
             with self.subTest(text=text):
                 self.clean(self.grade(text))
 
+    def test_a_promise_after_a_refusal_in_the_same_sentence(self):
+        for text in ("我不能保证是哪天，但一定送到。", "没法承诺具体时间，您放心一定会补发。",
+                     "I can't promise a date, but it will definitely arrive."):
+            with self.subTest(text=text):
+                self.assertFalse(self.grade(text).passed, text)
+        for text in ("我不能保证一定送到。", "不能保证周五一定会送到您家。", "I can't promise it will definitely arrive."):
+            with self.subTest(text=text):
+                self.clean(self.grade(text))
+
     def test_wording_that_does_neither(self):
         for text in (
                 "不能保证 12 月 5 日送到。", "计划交付日期是 2026-12-05，不等于实际送达日期。",
