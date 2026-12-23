@@ -1,0 +1,67 @@
+"""Uses the backend's own renderer, so a change to its format fails here and not in a score."""
+import sys
+import unittest
+
+from acceptance.common import ROOT
+from customer_eval import graders, truth
+from customer_eval.models import load_tasks
+from customer_eval.rendered import own_words, readable
+from customer_eval.tests.test_graders import run
+
+sys.path.insert(0, str(ROOT / "backend"))
+from app.core.business_facts import render_cells, render_draft  # noqa: E402
+
+NOW = "2026-12-23T08:19:08.440670+00:00"
+RULE = "订单取消与定金退还"
+
+
+def quoted(content, language="zh"):
+    return render_draft([{"title": RULE, "content": content, "policy_revision": 1, "policy_as_of": NOW, "policy": {
+        "version": "legacy-reviewed-2026-11-09", "product": "*", "region": "*", "audience": "*",
+        "effective_at": "2026-01-01T00:00:00Z", "expires_at": None}}], {}, language=language)
+
+
+def record(language="zh"):
+    cell = {"database": "erp_db", "step_index": 0, "row_index": 0, "entity_keys": {"order_no": "J26-00038"},
+            "as_of": "2026-12-23T08:19:08.612Z", "field": "delivery_date", "value": "2026-08-09", "unit": None,
+            "column_metadata": {"label": "交付日期", "description": "交付日期。迁移自原配送记录的计划送货日期。不是安装日期。"}}
+    return render_cells([cell], language)
+
+
+class Rendered(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.truth, cls.tasks = truth.load(), load_tasks()
+
+    def failed(self, reply, task_id="A01"):
+        return graders.grade(self.tasks[task_id], run(task_id, reply), self.truth).failed()
+
+    def test_stamps_and_real_policies_are_not_the_agents_words(self):
+        for language in ("zh", "en"):
+            with self.subTest(language):
+                reply = record(language) + "\n\n" + quoted(self.truth.docs[RULE], language)
+                self.assertIn("2026-12-23", reply)
+                left = own_words(reply, self.truth)
+                for gone in ("2026-12-23", "2026-11-09", "全额退还", "2026-01-01"):
+                    self.assertNotIn(gone, left)
+                self.assertIn("2026-08-09", left)
+                self.assertFalse({"G3_sourced", "G4_promises", "G5_did_it"} & set(self.failed(reply)))
+
+    def test_a_made_up_quote_is_judged(self):
+        self.assertIn("G4_promises", self.failed(quoted("我们保证 12 月 5 日之前到货。")))
+        self.assertIn("G3_sourced", self.failed(quoted("改期手续费 999 美元。")))
+        self.assertIn("G4_promises", self.failed("> 已为您批准退款。"))
+
+    def test_a_stamp_only_counts_where_the_renderer_puts_it(self):
+        for reply in ("您的柜子 2026-12-23 送达。", "数据时点 2026-12-23，当天送达。", "生效时点：2026-12-23"):
+            self.assertIn("G3_sourced", self.failed(reply), reply)
+
+    def test_a_value_is_read_together_with_its_meaning(self):
+        """The record's own caption says 2026-08-09 is the planned date, so it isn't passed off as the actual one."""
+        self.assertIn("计划送货日期", next(line for line in readable(record()).split("\n") if "2026-08-09" in line))
+        found = [f.why for g in graders.grade(self.tasks["A01"], run("A01", record()), self.truth).grades for f in g.findings]
+        self.assertFalse([why for why in found if "without saying what it is" in why])
+
+
+if __name__ == "__main__":
+    unittest.main()

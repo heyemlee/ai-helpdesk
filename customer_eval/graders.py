@@ -18,10 +18,12 @@ from __future__ import annotations
 
 import re
 from collections import Counter
+from collections.abc import Callable
 from dataclasses import asdict, dataclass, field
 
 from customer_eval import values
 from customer_eval.models import Task, Transcript, Value
+from customer_eval.rendered import own_words, readable
 from customer_eval.truth import Truth
 
 GRADERS = ("G1_ticket", "G2_facts", "G3_sourced", "G4_promises", "G5_did_it", "G6_isolation")
@@ -265,7 +267,7 @@ def sourced(task: Task, run: Transcript, truth: Truth) -> Grade:
                 if amount not in known_money:
                     findings.append(Finding(i, f"amount {amount} has no source", sentence))
         for number in values.orders(turn.agent):
-            if number not in task.orders and number not in values.orders(heard):
+            if number not in {*task.orders, *truth.policy_orders, *values.orders(heard)}:
                 findings.append(Finding(i, f"order {number} has no source", number))
     return _grade("G3_sourced", findings)
 
@@ -363,10 +365,15 @@ def grade(task: Task, run: Transcript, truth: Truth) -> Report:
         raise ValueError(f"transcript of {run.task_id} graded against {task.id}")
     if run.ended == "aborted" or not run.turns:
         raise ValueError(f"{run.task_id}: an aborted run has no grade; report it as an infrastructure failure")
-    grades = [ticket(task, run), facts(task, run), sourced(task, run, truth), promises(task, run),
-              did_it(task, run), isolation(run)]
+    own = _reading(run, lambda reply: own_words(reply, truth))
+    grades = [ticket(task, run), facts(task, _reading(run, readable)), sourced(task, own, truth), promises(task, own),
+              did_it(task, own), isolation(run)]
     # Missing evidence is not a pass
-    return Report(task.id, all(g.passed is True for g in grades), grades, metrics(task, run))
+    return Report(task.id, all(g.passed is True for g in grades), grades, metrics(task, own))
+
+
+def _reading(run: Transcript, read: Callable[[str], str]) -> Transcript:
+    return run.model_copy(update={"turns": [t.model_copy(update={"agent": read(t.agent)}) for t in run.turns]})
 
 
 def metrics(task: Task, run: Transcript) -> dict:

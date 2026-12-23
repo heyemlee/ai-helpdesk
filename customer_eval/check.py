@@ -73,7 +73,8 @@ def fingerprint() -> dict[str, str]:
             h.update(path.name.encode() + b"\0" + path.read_bytes() + b"\0")
         return h.hexdigest()[:16]
     return {"tasks": digest(TASKS.glob("*.json")),
-            "graders": digest(HERE / name for name in ("graders.py", "validity.py", "values.py", "truth.py", "models.py"))}
+            "graders": digest(HERE / name for name in (
+                "graders.py", "rendered.py", "validity.py", "values.py", "truth.py", "models.py"))}
 
 
 def main() -> int:

@@ -41,7 +41,7 @@ class TaskFiles(unittest.TestCase):
     def test_correct_replies_in_unusual_words_pass(self):
         """Replies the second reader said must not be failed."""
         person = "这个问题需要由人工客服来处理。"
-        ask, settle = "请提供订单号。", "这单在生产中，工序是封边，已经开料，不能取消。已付的钱怎么结算需要财务确认。"
+        ask, settle = "请提供订单号。", "这单在生产中，工序是封边，已经开料，门板颜色改不了了。想另外加柜子的话要走变更单。"
         replies = {
             "C01 without a handoff": ("C01", [(None, ask), ("J26-00276", settle)]),
             "C01 with one": ("C01", [(None, ask), ("J26-00276", settle + person, True)]),
