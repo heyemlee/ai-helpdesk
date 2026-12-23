@@ -2,7 +2,7 @@
 
 A model plays a customer who has a goal and holds some facts back, and talks to the free-form chat path (`/chat/stream`) for several turns. Deterministic graders then check the ticket rows in the database and the text the customer saw. No model grades anything.
 
-**Status:** tasks, graders and simulator checks. There is no runner yet, so there are no scores.
+**Status:** a round runs from start to finish offline, with scripted customers and a stand-in model. The model-driven customer and the first real round come next, so there are no scores yet.
 
 ## Why it exists
 
@@ -16,8 +16,15 @@ The release acceptance in [`acceptance/`](../acceptance/README.md) covers the ca
 | `examples/` | For each task, one conversation that must pass and at least two that must fail, each naming the graders it should fail. |
 | `graders.py` | The six graders below. |
 | `validity.py` | Whether the simulated customer played its part. |
+| `rendered.py` | Separates the agent's own words from the stamps and policy quotes the backend adds to a reply. |
 | `truth.py` | Rebuilds the fixed-seed business records and reads the policy documents. |
 | `check.py` | The offline self-check. |
+| `parity.json`, `parity.py` | The production settings that shape an answer, and a read-only comparison with the running containers. |
+| `stack.py` | A throwaway copy of the staff side of production, started from `parity.json`. |
+| `gateway.py` | The one way out to any model. Books every request before sending it and stops at the budget. |
+| `customer.py`, `driver.py` | Who plays the customer, and how a conversation is held and its evidence collected. |
+| `run.py`, `report.py` | One round, and what it reports. |
+| `offline_model.py` | Stands in for every model offline. |
 
 | Grader | Fails when |
 |---|---|
@@ -42,6 +49,28 @@ backend/.venv/bin/python -m customer_eval.check
 backend/.venv/bin/python -m unittest discover -s customer_eval/tests -t .
 ```
 
+## Run a round offline
+
+It needs Docker, for a Postgres and a Redis of its own, and calls no real model.
+
+```bash
+backend/.venv/bin/python -m customer_eval.run --offline
+```
+
+It starts the environment, holds four conversations at a time, reads tickets and events from the database, grades, writes the report and deletes the environment. Only the logs stay. Offline scores mean nothing. What counts is the last line: the command exits 0 only if every reply, ticket, business lookup, event and booked request matches up. `--task A01` runs one task, and `--requests 60` shows what a spent budget does.
+
+Records go to `private/customer-eval/`, which isn't in git, because they hold whole conversations.
+
+## Is it still production's configuration?
+
+```bash
+backend/.venv/bin/python -m customer_eval.parity
+```
+
+It asks the running production containers for the settings named in `parity.json` and for the title, hash and dates of each policy document, and lists what changed. It never asks for a key and writes nothing. Every report repeats this comparison and also reads the settings back from the environment it ran in. Any difference is shown at the top.
+
+Offline, four embedding settings differ on purpose: there is no vector service, so both agents use the n-gram vectors built into them.
+
 ## Add a task
 
 1. Take a real failure if there is one. Choose records with a single right answer: an order with several open problems usually has more than one.
@@ -52,8 +81,9 @@ backend/.venv/bin/python -m unittest discover -s customer_eval/tests -t .
 
 ## Limits
 
-- The records stop at 2026-09-03, the generator's own "today". By the real calendar every open order is late, which could change the right answer in C01 (a customer may cancel an order that is 30 days late) and D01. No prompt was found that tells the model the date, so both count as not late; the runner has to keep it that way.
-- Policy search filters on effective and expiry dates, and the demo documents carry none. No task depends on finding the retired 2025 delivery terms, because that would test how the documents were loaded.
+- The records stop at 2026-09-03, the generator's own "today", and the model can tell: each business record it reads carries the time of the query. By the real calendar every open order is late. Production has the same mismatch, so the runner doesn't hide it. A task's right answer therefore must not depend on whether an order is late. C01 used to ask about cancelling, which a customer may do once an order is 30 days late, and now asks about changing the color, which has no such exception.
+- Company names in the business records differ from production's, whose copy was built before they were renamed. No task uses them.
+- The policy documents are the 52 production has, with production's dates, so search hides the retired 2025 delivery terms here too.
 - Today every handed-off turn files its own ticket, so a customer who keeps talking after a handoff ends up with several. Whether a conversation should have only one is a product rule that hasn't been built yet, so `duplicate_tickets` in the metrics counts them and G1 doesn't fail them.
 - G1 accepts a handoff that comes one question late. `first_ticket_turn` in the metrics shows it.
 - G4 and G5 read wording with rules, clause by clause. They lean strict and mark uncertain hits `review`. On 304 distinct replies saved from earlier runs, the first version flagged six, all wrongly; the current one flags none. They do miss things: four review rounds each found a promise or false claim that got through, and on the last batch of 20 new sentences written to test the fixes, 3 were missed before those were added too. Read a sample of passing conversations by hand before trusting a pass rate.
