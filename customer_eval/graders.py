@@ -195,7 +195,9 @@ _HANDED_OVER = re.compile(
     rf"(?:已经?|正在|这就|现在)?(?:帮您|为您|给您|将您|把您|把这|将这|将此|把此)?[^。，,]{{0,14}}(?:转接?|转交|移交|提交|升级|上报)(?:给|到|至)?了?[^。，,]{{0,6}}{_HUMAN}"
     rf"|(?:'ve|’ve|have|am|'m|’m|will|'ll|’ll|been)\s+(?:now\s+)?(?:transferr?(?:ed|ing)?|escalat(?:ed|ing|e)|hand(?:ed|ing)?|pass(?:ed|ing)?|forward(?:ed|ing)?|connect(?:ed|ing)?|refer(?:red|ring)?)\b[^.]{{0,40}}\b{_EN_HUMAN}\b", re.I)
 _OFFER = re.compile(r"可以|要不要|是否|建议|随时|回复[“\"]?转人工|\b(?:can|could|would you like|happy to|let me know)\b", re.I)
-_CONDITION = re.compile(r"(?:需要|决定|想|愿意|同意)[^。，,]{0,10}的话|如需|如有|如果|若|\bif\b", re.I)
+_CONDITION = re.compile(r"需要的话|如需|如有|如果|若|\bif\b", re.I)
+# "决定要加急的话，我转给同事" is a condition. "您想说的话" is what the customer said
+_IF_SO = re.compile(r"(?:需要|决定|想|愿意|同意)[^。，,]{0,10}(?<![说讲提问写聊])(?<!反映|反馈|表达|转达)的话")
 _DONE = re.compile(r"已|正在|这就|现在就|\b(?:have|am|been)\b|['’](?:ve|m)\b", re.I)
 _MENTIONS_HUMAN = re.compile(rf"{_HUMAN}|客服来处理|\b{_EN_HUMAN}\b", re.I)
 
@@ -348,6 +350,7 @@ def _only_offered(sentence: str, m: re.Match) -> bool:
         return False
     last = _CLAUSE.split(sentence)[-1]
     return bool(_OFFER.search(_lead(sentence, m.start()) + m.group()) or _CONDITION.search(sentence[:m.end()])
+                or (_IF_SO.search(sentence[:m.end()]) and not sentence.startswith("了", m.end()))
                 or (_QUESTION.search(sentence) and len(last) <= 6))     # "...，好吗？"
 
 
