@@ -7,7 +7,7 @@ tag a2a-contract/v1.13 / commit eff9e0e）。这里实现的是契约里「调�
 - **唯一的成功判据**（§5.1）：收到 `final:true` 且 `state:"completed"` 的终态事件。
   只收到 artifact 没收到终态、流正常结束但没终态、终态是 failed 或 canceled
   （v1.13 新增）、连接断了——一律不算成功。「半个结果被当成成功」这条路要彻底堵死。
-- **超时按路径分档**（§1）：stream 收到任何事件就续命、静默 20s 判死、总长 90s 硬顶；
+- **超时按路径分档**（§1）：stream 收到任何事件就续命、静默 30s 判死、总长 90s 硬顶；
   send 固定预算、**没有静默规则**——send 全程零事件是设计不是故障。
 - **`-32004` 降级**（§6.2）：服务端流式没开时在**流打开之前**返回 -32004，这时改发
   send 不构成配额放大（一个令牌都还没扣）。**流中途**的任何失败都不得重发 send
@@ -39,8 +39,8 @@ ProgressCallback = Callable[[dict[str, Any]], None | Awaitable[None]]
 # SQL Agent 的 ai_sql_agent.a2a.server.CONTRACT_VERSION、index.json
 CONTRACT_VERSION = "v1.18"
 
-# 契约 §1 A：流式的自适应预算
-STREAM_SILENCE_S = 20.0
+# 契约 §1 A：流式的自适应预算。单次模型调用偶尔要 20 多秒，30 秒才不会因为一次慢调用放弃整个查询
+STREAM_SILENCE_S = 30.0
 STREAM_HARD_S = 90.0
 # 契约 §5.4：Agent Card 发现是唯一的 backoff
 CARD_TTL_S = 30.0

@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 588" width="960" height="588" role="img" aria-labelledby="title desc">
   <title id="title">A2A Contract architecture</title>
-  <desc id="desc">ai-helpdesk, the support agent, reads ai-sql-agent's Agent Card and calls POST /a2a with message/stream. While the SQL agent's loop calls the model and runs read-only SQL on four databases, it streams back over JSON-RPC 2.0 and SSE a task, a status update for each stage, one artifact with the data part and exactly one final event. The helpdesk's A2A client watches for 20 s of silence and a 90 s cap, judges the data part with assess() and streams progress and the answer to the console. The a2a-contract directory, version 1.13, defines every frame with the contract, five JSON Schemas, 30 golden fixtures and a self-check, and both agents' tests read it from the same commit in one CI. Pulses travel each connection in that order.</desc>
+  <desc id="desc">ai-helpdesk, the support agent, reads ai-sql-agent's Agent Card and calls POST /a2a with message/stream. While the SQL agent's loop calls the model and runs read-only SQL on four databases, it streams back over JSON-RPC 2.0 and SSE a task, a status update for each stage, one artifact with the data part and exactly one final event. The helpdesk's A2A client watches for 30 s of silence and a 90 s cap, judges the data part with assess() and streams progress and the answer to the console. The a2a-contract directory, version 1.13, defines every frame with the contract, five JSON Schemas, 30 golden fixtures and a self-check, and both agents' tests read it from the same commit in one CI. Pulses travel each connection in that order.</desc>
   <style>
     text { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Helvetica Neue", Helvetica, Arial, sans-serif; }
     .eyebrow { font-size: 10.5px; font-weight: 600; letter-spacing: 0.08em; fill: #8e8e93; }
@@ -134,7 +134,7 @@
   <circle cx="57" cy="266" r="2" fill="#0d9488" />
   <text class="sub" x="66" y="270">Agent Card cached 30 s</text>
   <circle cx="57" cy="286" r="2" fill="#0d9488" />
-  <text class="sub" x="66" y="290">20 s silence · 90 s hard cap</text>
+  <text class="sub" x="66" y="290">30 s silence · 90 s hard cap</text>
   <circle cx="57" cy="306" r="2" fill="#0d9488" />
   <text class="sub" x="66" y="310">no retry once the stream opens</text>
   <rect x="48" y="324" width="224" height="58" rx="9" fill="#e3f4f2" />

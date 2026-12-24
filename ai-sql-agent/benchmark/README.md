@@ -571,7 +571,7 @@ not routing.
 | `duration_s` | wall clock |
 | `max_progress_gap_s` | the longest stretch with no progress message an A2A client would see. The points are the start, the entry time of every stage A2A forwards (`_STAGE_MAP` in `a2a/server.py`, referenced rather than copied) and the end, so start → first and last → end count. `max_progress_gap_after` says where it began; `progress` is the timeline |
 
-When the helpdesk delegates over A2A streaming it gives up after 20 s without a message,
+When the helpdesk delegates over A2A streaming it gives up after 30 s without a message,
 and every delegation is capped by its outer timeout (`SQL_AGENT_TIMEOUT_S`, 45 s by
 default), so the longest gap and the p95 duration are what those margins are checked
 against. The gap covers `pipeline.run()` only; in production, routing runs before it.

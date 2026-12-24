@@ -111,7 +111,7 @@ async def test_other_json_errors_are_not_downgradeable():
     assert not isinstance(ei.value, StreamUnsupported)
 
 
-# ── §1 A：静默 20s 判死；总长硬上限 ─────────────────────────────────────────
+# ── §1 A：静默 30s 判死；总长硬上限 ─────────────────────────────────────────
 
 async def test_silence_timeout_kills_the_stream():
     async def slow_body():
