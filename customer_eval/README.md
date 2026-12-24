@@ -107,7 +107,7 @@ backend/.venv/bin/python -m customer_eval.run --real KEYFILE --budget pilot --re
 - **The budget is a total.** `--budget pilot` names a ledger under `private/customer-eval/budgets/`. Running the command again spends what is left, and asking for another limit under the same name is refused. Failed requests and retries count too.
 - **It stops by itself** when the budget is spent or either service, chat or embeddings, fails 10 times in a row. The report says which, and only finished conversations count.
 
-Both agents use production's chat models unless you add `--model NAME`, which replaces the chat model of both. The report lists that under "Not production's configuration"; any other difference still stops the round.
+Both agents use production's chat models unless you add `--model NAME`, which replaces the chat model of both. To try a support setting before it is deployed, add `--support NAME=VALUE`, for example `--support SQL_AGENT_A2A_SILENCE_S=30`; leave `parity.json` as production has it. The report lists both under "Not production's configuration"; any other difference still stops the round.
 
 Start with one task (`--task A01`) under the same budget, to see that the relay accepts the requests before a whole round depends on it. Ask for a number that fits: the pilot took 228 chat requests for 12 conversations, which makes about 610 for the 32 development tasks held once.
 

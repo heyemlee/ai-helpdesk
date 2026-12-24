@@ -34,11 +34,12 @@ class Stack(Plumbing):
     """
     keys and ledgers belong together: without them the gateway answers from a stand-in model
     and its books are deleted with the rest. Nothing else in here knows the difference.
-    model replaces the chat model of both agents; everything else stays production's.
+    model replaces the chat model of both agents, changed replaces settings of the support
+    agent; everything else stays production's.
     """
 
     def __init__(self, limits: dict[str, int], keys: Path | None = None, ledgers: Path | None = None,
-                 model: str | None = None):
+                 model: str | None = None, changed: dict[str, str] | None = None):
         if (keys is None) != (ledgers is None):
             raise ValueError("Real keys need a ledger that outlives the round, and the other way round")
         super().__init__()
@@ -46,6 +47,7 @@ class Stack(Plumbing):
         support, sql = self.settings["support"], self.settings["sql"]
         if model:
             support["OPENAI_MODEL"] = sql["chat_model"] = sql["coder_model"] = model
+        support.update(changed or {})
         self.gateway_config = {
             "port": self.ports["gateway"], "limits": limits, "keys": keys and str(keys), "ledgers": str(ledgers or self.root),
             "tokens": {source: secrets.token_urlsafe(32) for source in ("support", "sql", "customer")},

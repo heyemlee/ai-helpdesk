@@ -156,6 +156,13 @@ class Starting(unittest.TestCase):
         self.assertIn("no such task", self.refused("--offline", "--task", "Z99"))
         self.assertEqual(run.arguments(["--real", "k", "--budget", "pilot", "--requests", "700"]).requests, 700)
 
+    def test_only_a_known_support_setting_can_be_changed_on_purpose(self):
+        changed = run.arguments(["--offline", "--support", "SQL_AGENT_A2A_SILENCE_S=30"]).support
+        self.assertEqual(changed, {"SQL_AGENT_A2A_SILENCE_S": "30"})
+        for pair in ("NOT_THERE=1", "OPENAI_API_KEY=x", "OPENAI_MODEL=m", "SQL_AGENT_A2A_SILENCE_S"):
+            with self.subTest(pair), self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
+                run.arguments(["--offline", "--support", pair])
+
     def test_the_holdout_tasks_run_only_when_asked_for(self):
         def splits(*argv):
             return {task.split for task in run.chosen(run.arguments(["--offline", *argv]))}
