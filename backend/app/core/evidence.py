@@ -130,6 +130,9 @@ class Verdict:
     例：截断结果禁止任何"共有 N 条 / 全部 / 一共"的说法（§4.6.3）。
     """
 
+    unanswered: tuple[str, ...] = ()
+    """`steps[].unanswered`（§4.6.2）：数据是对的，但没覆盖所问的哪一部分。下游模型写的说明，不是依据。"""
+
 
 def _steps_of(data: Mapping) -> list[Mapping] | None:
     """
@@ -218,6 +221,11 @@ def _is_truncated(data: Mapping, steps: list[Mapping] | None) -> bool:
     return any(strict_bool(s.get("truncated"), missing=True) for s in steps)
 
 
+def _note_or_absent(value: object) -> bool:
+    """`unanswered` 要么没有，要么是一句话。写坏了就不知道缺的是什么，不能当成没缺。"""
+    return value is None or (isinstance(value, str) and bool(value.strip()))
+
+
 def assess(data: Mapping | None) -> Verdict:
     """
     对一份归一后的委派结果给出信任结论。
@@ -251,6 +259,7 @@ def assess(data: Mapping | None) -> Verdict:
                                    for k, v in s.get("column_units", {}).items())
                             or not isinstance(s.get("source_records", []), list)
                             or any(not isinstance(record, Mapping) for record in s.get("source_records", []))
+                            or not _note_or_absent(s.get("unanswered"))
                             or (s.get("truncated") is True and (_strict_int(s.get("row_limit")) or 0) < 1)
                             or (s.get("success") is True and (s.get("error") or s.get("risk_findings"))) for s in steps or []):
         inconsistent = True
@@ -305,6 +314,8 @@ def assess(data: Mapping | None) -> Verdict:
         truncated=truncated,
         reasons=tuple(reasons),
         caveats=tuple(caveats),
+        unanswered=tuple(" ".join(s["unanswered"].split())[:300] for s in steps or []
+                         if isinstance(s.get("unanswered"), str)),
     )
 
 

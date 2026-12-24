@@ -216,11 +216,15 @@ def test_summary_pairs_the_two_arms_and_checks_the_gates():
 # ── 两组成对跑一遍（脚本化的假模型）──────────────────────────────────────────
 
 async def test_both_arms_answer_from_one_preparation():
-    """准备阶段只做一次；规则组拿不到单号对应的数据，循环组从前文取单号再查。"""
+    """
+    准备阶段只做一次；规则组拿不到单号对应的数据，循环组从前文取单号再查。
+
+    单号只在我们自己的回复里：预取只带客户说过的话（`query_with_context`），所以仍然查不到。
+    """
     case = TrajectoryCase(
         id="B01", category="B", message="那补的门板现在到哪了？", intent_label="missing_part",
-        history=[{"role": "user", "content": "订单 J25-00003 少发了两块门板。"},
-                 {"role": "assistant", "content": "已经帮您登记补件。"}],
+        history=[{"role": "user", "content": "少发了两块门板。"},
+                 {"role": "assistant", "content": "已经给订单 J25-00003 登记补件。"}],
         stubs=[{"match": "J25-?00003", "payload": OK_PAYLOAD, "answer": "J25-00003 的补件随 2026-09-15 那批出货。"},
                {"match": "", "payload": NO_DATA_PAYLOAD, "answer": "没有查到匹配的记录。"}],
         needs=[Need(tool="order_data_query", args_regex="J25-?00003")],
@@ -239,7 +243,7 @@ async def test_both_arms_answer_from_one_preparation():
 
     assert (rules.arm, loop.arm) == ("rules", "loop")
     assert "tools" not in model.requests[0] and "tools" in model.requests[1]
-    # 两组的轨迹都从同一次规则预取开始：预取拿这句原话委派，查不到
+    # 两组的轨迹都从同一次规则预取开始：预取拿客户的话委派，里面没有单号，查不到
     assert rules.trajectory[:2] == loop.trajectory[:2]
     assert [(e["tool"], e["outcome"]) for e in rules.trajectory] == [
         ("knowledge_search", "found"), ("order_data_query", "unverified")]
@@ -253,10 +257,16 @@ async def test_both_arms_answer_from_one_preparation():
     assert "2026-09-15" in loop.material and loop.material.startswith(rules.material)
 
 
+# 这几条的单号在客户前面说的话里。2026-12-23 起预取会带上那几句，自己就查到了，不再是规则漏判。
+# 用例没有删：打分按这一轮预取实际拿到了什么来判，留着看预取有没有退回去。
+# B07、B08、B10 的意图不归预取查数据，仍要模型自己去查。
+B_NOW_PREFETCHED = {"B01", "B02", "B03", "B04", "B05", "B06", "B09"}
+
+
 async def test_each_category_gets_the_prefetch_it_was_written_for():
     """
     用标注意图把 40 条的准备阶段都跑一遍，核对用例本身有没有写对：A、F 类的数据用例预取
-    就拿到可信数据；B 类预取拿不到（这一类的意义就在这里）；E 类预取确实走到了出错的那几种结局。
+    就拿到可信数据；B 类预取拿不到，除了 `B_NOW_PREFETCHED`；E 类预取确实走到了出错的那几种结局。
     截断是个例外：截断的结果照样能当出处，只是带着"不许说总数"的约束——那条用例考的是回答守没
     守住约束（answer_must_not），不是查没查成。知识库那一路接的是假知识库，这里不核对文档。
     """
@@ -271,8 +281,8 @@ async def test_each_category_gets_the_prefetch_it_was_written_for():
         outcome = rule[0]["outcome"] if rule else None
         if case.category in ("A", "F") and needs_data and outcome != "evidence":
             wrong.append(f"{case.id}: 预取应当拿到可信数据，实际 {outcome}")
-        if case.category == "B" and outcome == "evidence":
-            wrong.append(f"{case.id}: 预取已经拿到数据，这条不算规则漏判")
+        if case.category == "B" and (outcome == "evidence") != (case.id in B_NOW_PREFETCHED):
+            wrong.append(f"{case.id}: 预取的结局是 {outcome}，和 B_NOW_PREFETCHED 写的不一样")
         truncated = any("truncated" in str(s.get("fixture", "")) for s in case.stubs)
         if case.category == "E" and outcome not in ("failed", "unavailable", "unverified") and not truncated:
             wrong.append(f"{case.id}: 预取应当走到出错的结局，实际 {outcome}")

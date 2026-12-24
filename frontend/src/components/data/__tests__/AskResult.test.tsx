@@ -299,3 +299,18 @@ describe('有没有（exists）', () => {
     expect(many.container.querySelector('table.sq-table thead')).not.toHaveTextContent('(exists)')
   })
 })
+
+describe('a result that does not cover the whole question', () => {
+  it('says so without calling the rows risky', () => {
+    const rows = [{ order_no: 'J26-00276', current_stage: 'Edge banding' }]
+    const { container } = show(turnOf({ steps: [step(rows, { unanswered: '没有返回能不能改的依据' })] }))
+    expect(container.textContent).toContain('This does not cover everything you asked')
+    expect(container.textContent).toContain('没有返回能不能改的依据')
+    expect(container.textContent).not.toContain('Check this result')
+  })
+
+  it('stays quiet when nothing is missing', () => {
+    const { container } = show(turnOf({ steps: [step([{ order_no: 'J26-00276' }], { unanswered: null })] }))
+    expect(container.textContent).not.toContain('This does not cover everything you asked')
+  })
+})

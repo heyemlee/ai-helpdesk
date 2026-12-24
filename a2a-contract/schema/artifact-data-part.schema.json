@@ -192,6 +192,14 @@
           "type": "array",
           "$comment": "非空 ⟺ 该步对 has_risk 有贡献"
         },
+        "unanswered": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "minLength": 1,
+          "description": "§4.6.2（v1.18，可选）：返回的行是对的，但没有覆盖所问的哪部分。对 has_risk 没有贡献；是模型写的说明，不是数据。没有或为 null = 没有这个说明。"
+        },
         "column_units": {
           "type": "object",
           "$comment": "§4.6.5 🔨 列名 → 单位标识",

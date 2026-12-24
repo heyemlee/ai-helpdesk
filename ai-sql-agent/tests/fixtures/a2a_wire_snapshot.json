@@ -360,7 +360,8 @@
       "source_records",
       "sql",
       "success",
-      "truncated"
+      "truncated",
+      "unanswered"
      ],
      "evidence_keys": [
       "as_of",
@@ -891,7 +892,8 @@
       "source_records",
       "sql",
       "success",
-      "truncated"
+      "truncated",
+      "unanswered"
      ],
      "evidence_keys": [
       "as_of",
@@ -1008,7 +1010,8 @@
       "source_records",
       "sql",
       "success",
-      "truncated"
+      "truncated",
+      "unanswered"
      ],
      "evidence_keys": [
       "as_of",
@@ -1098,7 +1101,8 @@
       "source_records",
       "sql",
       "success",
-      "truncated"
+      "truncated",
+      "unanswered"
      ],
      "evidence_keys": [
       "as_of",
@@ -1168,7 +1172,8 @@
     "source_records",
     "sql",
     "success",
-    "truncated"
+    "truncated",
+    "unanswered"
    ],
    "evidence_keys": [
     "as_of",
@@ -1234,7 +1239,8 @@
     "source_records",
     "sql",
     "success",
-    "truncated"
+    "truncated",
+    "unanswered"
    ],
    "evidence_keys": [
     "as_of",

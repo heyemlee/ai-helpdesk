@@ -11,7 +11,7 @@ AI Helpdesk 查业务记录确认订单进度，从已发布的政策中找到�
 [![React](https://img.shields.io/badge/React-18-149ECA?style=flat-square&logo=react&logoColor=white)](frontend/package.json)
 [![PostgreSQL](https://img.shields.io/badge/PostgreSQL-16_%2B_pgvector-4169E1?style=flat-square&logo=postgresql&logoColor=white)](docker-compose.yml)
 [![Redis](https://img.shields.io/badge/Redis-7-FF4438?style=flat-square&logo=redis&logoColor=white)](docker-compose.yml)
-[![A2A](https://img.shields.io/badge/A2A_0.2-contract_v1.17-6E56CF?style=flat-square)](a2a-contract/README.zh-CN.md)
+[![A2A](https://img.shields.io/badge/A2A_0.2-contract_v1.18-6E56CF?style=flat-square)](a2a-contract/README.zh-CN.md)
 [![CI](https://github.com/heyemlee/ai-helpdesk/actions/workflows/ci.yml/badge.svg)](https://github.com/heyemlee/ai-helpdesk/actions/workflows/ci.yml)
 
 [系统架构](#系统架构) · [关键结果](#关键结果) · [核心设计](#核心设计) · [技术栈](#技术栈) · [快速开始](#快速开始) · [文档](#文档) · [English](README.md)

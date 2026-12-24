@@ -1,7 +1,7 @@
 {
   "$comment": "跨仓库 golden fixtures 的清单。两侧 CI 都读这个文件，不要各自维护一份用例表——用例表分叉就是副本漂移的老毛病换个地方复发。字段含义见 fixtures/README.md 与 CONSUMER-TESTS.md。",
   "contract": "a2a-streaming-contract.md",
-  "contract_version": "v1.17",
+  "contract_version": "v1.18",
   "cases": [
     {
       "id": "dp-valid-01",
@@ -56,6 +56,15 @@
       "expect": "valid",
       "trust": "usable_as_source",
       "why": "v1.17 有没有：EXISTS 的结果列在 column_units 里标 exists，值是 0。调用方可以把它当核验过的「没有符合这次查询条件的记录」，不得当数量，也不得显示成一个光秃秃的 0"
+    },
+    {
+      "id": "dp-valid-07",
+      "group": "A",
+      "file": "data-part/valid/07-unanswered-part.json",
+      "schema": "schema/artifact-data-part.schema.json",
+      "expect": "valid",
+      "trust": "usable_as_source",
+      "why": "v1.18 没有覆盖所问的全部：返回的行是对的，has_risk=false，steps[].unanswered 说明缺哪部分。调用方照常采信这些行，并且要让客户知道答得不全；不得整份作废，也不得把那句说明当依据"
     },
     {
       "id": "dp-bad-01",

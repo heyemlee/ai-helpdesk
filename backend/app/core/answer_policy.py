@@ -207,6 +207,41 @@ _MONTHS = {
     )
 }
 
+# 时长的单位，中英文算同一个。政策原文是中文、客户用英文问的时候，「改期须提前 48 小时」
+# 会被说成 48 hours：数和单位都一样，只是换了语言。工作日和自然日是两回事，不能互相换。
+# 跑在 _normalize 之后的文本上（小写，没有空白）；business days 这类要排在 days 前面。
+_DURATION_UNITS = (
+    ("business_day", r"businessdays?|workingdays?|工作日"),
+    ("business_hour", r"businesshours?|工作小时"),
+    ("minute", r"minutes?|分钟"),
+    ("hour", r"hours?|小时"),
+    ("day", r"days?|天|自然日"),
+    ("week", r"weeks?|周"),
+    ("month", r"months?|个月"),
+    ("year", r"years?|年"),
+)
+_DURATION_RE = re.compile(
+    r"(?<![\d.])(?P<low>\d+(?:\.\d+)?)(?:[-~至到](?P<high>\d+(?:\.\d+)?))?个?(?:"
+    + "|".join(f"(?P<{name}>{pattern})" for name, pattern in _DURATION_UNITS) + ")"
+)
+_EN_NUMBERS = {w: str(i) for i, w in enumerate(
+    ("one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten"), start=1)}
+_EN_NUMBER_RE = re.compile("^(" + "|".join(_EN_NUMBERS) + ")(?=[a-z])")
+
+_Duration = tuple[float, float, str]
+
+
+def _as_duration(m: re.Match[str]) -> _Duration:
+    low = float(m["low"])
+    return low, float(m["high"] or low), str(m.lastgroup)
+
+
+def _duration_of(norm: str) -> _Duration | None:
+    """norm（已 _normalize）整段就是一个时长时返回 (下限, 上限, 单位)，否则 None。"""
+    m = _DURATION_RE.fullmatch(_EN_NUMBER_RE.sub(lambda n: _EN_NUMBERS[n[1]], norm))
+    return _as_duration(m) if m else None
+
+
 _CN_DIGIT = {c: i for i, c in enumerate("〇一二三四五六七八九")} | {"零": 0}
 
 _Ymd = tuple[int | None, int | None, int]   # (年，没写就是 None；月，只写了日就是 None；日)
@@ -882,7 +917,7 @@ class AnswerPolicy:
 
         绝对时效词（马上、立刻、明天）永远没有出处——它们本身就是禁止表述。
         带数字的表述要求"数字和单位在出处里连在一起"出现，只允许量词"个"、
-        区间连接符和「日内 / 日以内」这几处写法差异。数字还得整个对上：出处里
+        区间连接符、「日内 / 日以内」和中英文单位（48 hours / 48 小时）这几处写法差异。数字还得整个对上：出处里
         更长的数（17 天、1280 元、$2,800、1.5 天）的一截不算。
 
         这里刻意不做"数字在出处里出现过就算有依据"的宽松匹配：知识库写
@@ -925,6 +960,11 @@ class AnswerPolicy:
         # 这里必须一次性替换：逐个 replace 会把前一轮生成的字符类再改坏。
         # 证据和出处一样去：两个数之间原来的分隔留着记号
         norm = self._normalize(evidence, keep_number_gaps=True)
+        duration = _duration_of(norm)
+        if duration is not None and any(
+            _as_duration(m) == duration for source in normalized_sources for m in _DURATION_RE.finditer(source)
+        ):
+            return True
         pattern = re.escape(norm).replace("个", "个?")
         pattern = re.sub(r"\\?[-~]|至|到", "[-~至到]", pattern)
         # 「7 日内」「7 日以内」「7 日之内」是同一处

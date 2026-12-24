@@ -216,6 +216,31 @@ _LABELS = {
 }
 
 
+# The business databases store these closed choices in Chinese. An English reply shows the
+# meaning and keeps the stored value beside it; anything not listed is shown as stored.
+_STATUS_COLUMNS = {"order_status", "current_stage", "production_status", "delivery_method", "delivery_status",
+                   "issue_type", "service_status", "part_status"}
+_VALUES_EN = {
+    "已签单": "Signed", "生产中": "In production", "待发货": "Awaiting shipment", "配送中": "Out for delivery",
+    "已交付": "Delivered", "已取消": "Cancelled",
+    "裁切": "Cutting", "封边": "Edge banding", "钻孔": "Drilling", "组装": "Assembly", "包装": "Packaging",
+    "待生产": "Not started", "已完工": "Completed",
+    "自送": "Delivered by our own team", "物流": "Freight carrier", "客户自提": "Customer pickup",
+    "待配送": "Awaiting delivery", "已送达": "Delivered",
+    "缺件": "Missing part", "破损": "Damaged", "质量问题": "Quality issue", "安装问题": "Installation issue",
+    "发错货": "Wrong item sent",
+    "待处理": "Pending", "处理中": "In progress", "已解决": "Resolved",
+}
+
+
+def shown_value(cell, language):
+    """A cell's value for the reader. Only a verified source column can be translated."""
+    value = cell["value"]
+    if language == "en" and (cell.get("column_metadata") or {}).get("column") in _STATUS_COLUMNS and value in _VALUES_EN:
+        return f"{_VALUES_EN[value]} ({display(value)})"
+    return display(value)
+
+
 def language_of(text):
     return "zh" if re.search(r"[\u4e00-\u9fff]", text or "") else "en"
 
@@ -270,7 +295,7 @@ def render_cells(cells, language="zh", *, include_metadata=True, model_context=F
         for cell in group:
             if cell["field"] in first["entity_keys"]:
                 continue
-            value = ("Not registered" if language == "en" else "未登记") if cell.get("null_observation") else display(cell['value'])
+            value = ("Not registered" if language == "en" else "未登记") if cell.get("null_observation") else shown_value(cell, language)
             exists = cell.get("unit") == EXISTS_UNIT
             if exists:
                 value = EXISTS_TEXT["en" if language == "en" else "zh"][bool(cell["value"])]
@@ -351,6 +376,10 @@ def render_draft(knowledge, business, facts=None, language="zh", *, knowledge_st
         if cells:
             missing = verified_nulls(business.get("evidence_payload") or {})
             parts.append(render_cells([*cells, *missing], language, staff_draft=True))
+            if business.get("unanswered"):
+                # Fixed wording: which part is missing was written by the downstream's model.
+                parts.append("These records do not cover everything that was asked." if english else
+                             "以上记录没有覆盖所问的全部内容。")
         for issue in dict.fromkeys(issues):
             if issue == "no_data":
                 from app.core.lookup_scope import assess_lookup

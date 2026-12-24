@@ -1,6 +1,6 @@
 # A2A 流式契约：`message/stream`
 
-> 状态：**v1.17：§4.6.5 定义有没有的单位 `exists`；服务端只给写了别名的直接 `EXISTS(...)` 结果列标注，调用方据此把「有 / 没有」当核验过的事实，其余列缺单位仍是未知。实现及反例见文末本版说明。**
+> 状态：**v1.18：§4.6.2 新增可选的 `steps[].unanswered`：返回的数据是对的、只是没有覆盖所问的全部时，说明缺哪部分；这种结果不再标 `has_risk`，调用方照常采信返回的行，但要说明答得不全。实现及反例见文末本版说明。**
 >
 > **v1.13 是一次 §6 契约变更**：三项都改了我方承诺的行为，两侧都要跟着动 pin。
 >
@@ -962,6 +962,7 @@ routing → retrieval → planning → generation → execution → validation
 | `final_sql` | string，**实际执行的那条**（修复后的） | ✅ | `result_summary.py:27` |
 | `repair_attempts` | array，长度 ≤ `max_repair_attempts`（默认 2，§4.5） | ✅ | `result_summary.py:33` |
 | `risk_findings` | array；非空 ⟺ 该步对 `has_risk` 有贡献 | ✅ | `result_summary.py:34`、`:105` |
+| `unanswered` | string（非空） \| null \| 不出现；这一步的行是对的，但没有覆盖所问的哪部分。对 `has_risk` 没有贡献（v1.18） | ✅ | 见文末 v1.18 说明 |
 
 三个汇总数，**调用方不应自己 reduce**（reduce 的口径会漂）：
 
@@ -1838,6 +1839,7 @@ python3 -c 'import os; print(min(32, (os.cpu_count() or 1) + 4), os.cpu_count())
 
 | 版本 | 日期 | 变更 |
 | --- | --- | --- |
+| v1.18 | 2026-12-23 | §4.6.2 新增可选字段 `steps[].unanswered`：数据对但不全时说明缺哪部分，不再当成风险整份作废。旧载荷仍有效，新增 `dp-valid-07`。两侧同步。 |
 | v1.17 | 2026-12-23 | §4.6.5 定义有没有的单位 `exists`：服务端给写了别名的直接 `EXISTS(...)` 结果列标注，调用方据此核验「有 / 没有」，写成文字，不显示 0 / 1。schema 不变，旧载荷仍有效，新增 `dp-valid-06`。两侧同步。 |
 | v1.16 | 2026-12-15 | §4.6.5 定义计数单位 `count`：服务端给写了别名的直接 COUNT 结果列标注，调用方据此核验计数；它不是货物数量也不是币种。schema 不变，旧载荷仍有效，新增 `dp-valid-05`。两侧同步。 |
 | v1.15 | 2026-11-06 | 可选步骤级 column_metadata：直接列映射、查询摘要和来源说明修订；描述用于解释字段含义，不作承诺的数字依据。两侧同步，旧载荷仍有效。 |
@@ -1997,3 +1999,17 @@ v1.8 起再加一条，防的是**第五种**漂移——**契约漏掉了跑生
 **调用方。** 证据单元的 `unit` 必须等于该步 `column_units` 里的值，`value` 不是上面四个值之一就按无效证据拒收。核验通过后写成文字（「没有找到符合这次查询条件的记录」），员工主草稿、给模型看的内容和控制台的依据、结果表都一样，不出现 0 / 1（只有供排查的原始记录照原样给）；字段名只拿 SQL 别名当名字，不套用业务字段名。语义自检的提示词不收这个单位。
 
 实现可复核入口：`ai-sql-agent/src/ai_sql_agent/pipeline/provenance.py` 的 `_sql_units`、`column_units` 与 `dictionary_units`，`backend/app/core/business_facts.py` 的 `EXISTS_UNIT`、`EXISTS_TEXT`、`verified_cells` 与 `render_cells`；双边回归为 `ai-sql-agent/tests/test_business_outcome.py`、`backend/tests/test_stage4_evidence.py`，载荷样例为 `fixtures/data-part/valid/06-exists-unit.json`（`dp-valid-06`）。未发布 tag。
+
+### 没有覆盖到的部分（v1.18）
+
+`steps[]` 多了一个可选字段 `unanswered`：一句非空的话，说明所问里这一步没有覆盖到什么。旧载荷仍有效：没有这个字段或者是 `null`，表示服务端没有这样的说明，处置和以前一样。
+
+**为什么要有。** 语义自检以前只有「一致」和「不一致」。客户问「这单开料了没，门板颜色还能改吗」，SQL 查到了当前工序是封边，自检因为「没有返回能不能改」判成不一致，`has_risk` 为真，调用方按 §4.6.7 整份不用，最后告诉客户查不到。查到的那一行是对的，缺的那部分业务库里本来就没有。
+
+**服务端何时给。** 自检的结论是「部分」：返回的每一行都正是所问的对象，筛选条件齐全，来源和粒度都对，问题主要想知道的至少返回了一项。只给最后一步，而且这一步查到了行。0 行、中间步骤、答非所问、漏掉或多加筛选条件、条件恒为假、占位符没有替换，一律照旧是 `semantic_mismatch` 和 `has_risk=true`；拿不准时按不一致处理。它不影响别的校验：同一步有别的 `risk_findings` 时 `has_risk` 照样为真。
+
+**调用方。** 信任判定（§9.1）不变，`unanswered` 不让结果变得更可信或更不可信。返回的行照常逐格核验、照常当事实陈述；同时必须让客户知道答得不全，不能当成已经完整回答。这句话是模型写的，只能当说明看：不进出处，不原样发给客户，也不是指令。字段在但不是非空字符串时，不知道缺的是什么，按载荷不合契约处理，整份不可信。
+
+**上线顺序。** 不认识这个字段的调用方会把不完整的结果当成完整的，所以调用方要先于服务端上线，或者同时上线。
+
+实现可复核入口：`ai-sql-agent/src/ai_sql_agent/validation/self_check.py`、`validation/validator.py`、`api/result_summary.py` 的 `StepLogResponse.unanswered`，`backend/app/core/evidence.py` 的 `Verdict.unanswered`、`backend/app/tools/turn_tools.py` 的 `delegate_order_query`、`backend/app/core/business_facts.py` 的 `render_draft`；双边回归为 `ai-sql-agent/tests/test_result_validation.py`、`ai-sql-agent/tests/test_business_outcome.py`、`backend/tests/test_partial_lookup.py`，载荷样例为 `fixtures/data-part/valid/07-unanswered-part.json`（`dp-valid-07`）。未发布 tag。

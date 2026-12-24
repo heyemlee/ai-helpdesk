@@ -74,6 +74,15 @@ SELF_CHECK_PASSED = "passed"
 SELF_CHECK_MISMATCH = "mismatch"
 """语义自检做了，发现不一致（对应一条 `semantic_mismatch`）。"""
 
+SELF_CHECK_PARTIAL = "partial"
+"""
+语义自检做了：返回的数据是对的，只是没覆盖所问的全部（`ValidationOutcome.unanswered` 说缺哪部分）。
+
+不算风险、不进 `risk_findings`：数据本身没错，整份作废的话，客服手里明明有「当前工序：封边」，
+也只能说查不到。缺的那部分经契约 §4.6.2 的 `steps[].unanswered` 交给调用方。只有最后一步、
+而且真的查到了行时才有；别的情况照旧按不一致处理（见 `ResultValidator.validate`）。
+"""
+
 SELF_CHECK_NOT_RUN = "not_run"
 """语义自检本该做，模型调用失败，没有结论（对应一条 `self_check_not_run`）。"""
 
@@ -115,7 +124,10 @@ class ValidationOutcome:
     """语义自检时模型对 SQL 的自然语言复述，便于排查与展示。"""
 
     self_check: str = SELF_CHECK_NOT_APPLICABLE
-    """语义自检的实际状态：passed / mismatch / not_run / not_applicable。"""
+    """语义自检的实际状态：passed / partial / mismatch / not_run / not_applicable。"""
+
+    unanswered: str = ""
+    """自检是 partial 时，所问里没有覆盖到的部分（模型写的一句话）；其余情况是空串。"""
 
     self_check_error: str = ""
     """自检没做成时，是哪一类错误（异常类名）。"""
@@ -135,4 +147,5 @@ class ValidationOutcome:
             "self_check_paraphrase": self.self_check_paraphrase,
             "self_check": self.self_check,
             "self_check_error": self.self_check_error,
+            "unanswered": self.unanswered,
         }

@@ -12,6 +12,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import re
 import time
 import uuid
 from collections.abc import Awaitable, Callable
@@ -152,6 +153,40 @@ def _case_data_query(message: str, *, case_refs=(), request_plan=None, issue_typ
     )
 
 
+# 单据编号：J26-01109、SO-2024-006。只用来分清前文说的是不是同一张单
+_RECORD_NO = re.compile(r"(?<![A-Za-z0-9-])[A-Za-z]{1,6}-?\d{2,}(?:-\d+)+(?![A-Za-z0-9-])")
+_EARLIER_MESSAGES = 3
+_EARLIER_CHARS = 300
+
+
+def query_with_context(message: str, earlier: list[str]) -> str:
+    """
+    委派查库的那句话：客户这次说的，加上他在同一会话里前面说的几句。
+
+    SQL Agent 只看得到委派过去的文字。客户先问「哪些补件还没处理完」，我们问单号，他再回
+    「单号是 J26-01109，柜号不知道」——只转后一句，下游会当成他在问柜号，查对了的补件记录
+    反而被它的语义自检判成答非所问，整份作废。
+
+    只带客户自己说的话，不带我们的回复：回复里可能有没核实过的内容。前文里别的单号换成
+    「（另一张单）」，不然客户换了一张单问，查的还是上一张；这次没写单号时，以前文里最近
+    提到的那张为准。没有前文就原样返回。
+    """
+    kept = [text for text in dict.fromkeys(t.strip() for t in earlier) if text and text != message.strip()]
+    kept = kept[-_EARLIER_MESSAGES:]
+    if not kept:
+        return message
+    current = set(_RECORD_NO.findall(message))
+    for text in reversed(kept):
+        if current:
+            break
+        current = set(_RECORD_NO.findall(text))
+    lines = [_RECORD_NO.sub(lambda m: m[0] if m[0] in current else "（另一张单）", " ".join(text.split()))[:_EARLIER_CHARS]
+             for text in kept]
+    return ("客户前面说过（只用来看懂他这次问的是什么，和这次说的不一样时以这次为准）：\n"
+            + "\n".join("- " + line for line in lines)
+            + "\n客户这次说：\n" + message)
+
+
 async def _with_lookup_goal(goal, call):
     from app.core.lookup_scope import bind_goal
     with bind_goal(goal):
@@ -188,6 +223,7 @@ async def prepare_turn(
     reference_times = policy_reference_times((case_context or {}).get("policy_scope"))
     original_message = message
     prefetch = deps.prefetch
+    earlier: list[str] = []
     recorder = events()
     report_stage(progress_cb, STAGE_UNDERSTANDING)
 
@@ -199,6 +235,7 @@ async def prepare_turn(
             for m in mem_ctx.recent_messages[-5:]
         ] if mem_ctx.recent_messages else None
         memory_text = mem_ctx.to_prompt_text()
+        earlier = [m.content for m in mem_ctx.recent_messages or [] if m.role.value == "user"]
         # 这一轮用什么语言回客户，只在这里定一次，后面都用它。看的是整段工作记忆，
         # 不是上面截出来的 5 条：客户可能连着几句都只发了订单号
         response_language = reply_language(
@@ -297,6 +334,8 @@ async def prepare_turn(
         if querying and case_context is not None:
             order_query = _case_data_query(original_message, case_refs=refs, request_plan=request_plan,
                                            issue_type=case_context.get("issue_type", ""))
+        elif querying:
+            order_query = query_with_context(message, earlier)
         lookup_goal["queries"] = list(dict.fromkeys([*lookup_goal["queries"], order_query]))
         if searching or querying:
             report_stage(progress_cb, STAGE_GATHERING, knowledge=searching, order_data=querying)
@@ -324,7 +363,8 @@ async def prepare_turn(
                 order_query,
                 intent=intent_result.intent,
                 entities=query_entities,
-                **({"query_planned": querying} if request_plan else {}),
+                # 要不要查已经按客户这句话定了；带上前文的那句不再判一次
+                **({"query_planned": querying} if request_plan or order_query != message else {}),
                 user_id=user_id,
                 conv_id=conv_id,
                 progress_cb=progress_cb,

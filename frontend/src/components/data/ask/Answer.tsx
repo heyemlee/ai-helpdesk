@@ -146,6 +146,18 @@ function Notices({ result, view, catalog }: { result: QueryResult; view: Classif
     )
   }
 
+  const unanswered = result.steps.map((step) => step.unanswered).filter(Boolean)
+  if (unanswered.length > 0) {
+    out.push(
+      <Notice key="unanswered" tone="caution" title={t('sq.ask.notice.unanswered.title')}>
+        <p>{t('sq.ask.notice.unanswered.body')}</p>
+        {unanswered.map((text, index) => (
+          <p key={index} className="sq-server-text" lang="zh">{t('sq.ask.notice.validatorNote')} {text}</p>
+        ))}
+      </Notice>,
+    )
+  }
+
   if (view.truncated) {
     const limits = [...new Set(result.steps.filter((step) => step.truncated && step.rowLimit).map((step) => step.rowLimit))]
     out.push(
