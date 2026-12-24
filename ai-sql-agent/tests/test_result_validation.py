@@ -180,22 +180,22 @@ class PartialAnswerTest(unittest.TestCase):
     """
     查对了、只是没覆盖所问的全部（契约 §4.6.2 的 `unanswered`）。
 
-    客户问「这单开料了没，门板颜色还能改吗」，SQL 查到当前工序是封边。以前自检只能说一致或
+    客户问「这单开料了没，门板是什么颜色」，SQL 只查到当前工序是封边。以前自检只能说一致或
     不一致，于是判成不一致，对的那一行也整份作废。
     """
 
-    VERDICT = "结论：部分\n理由：没有返回门板颜色还能不能改的依据"
+    VERDICT = "结论：部分\n理由：没有返回门板颜色"
 
     def _validate(self, verdict=VERDICT, **kwargs):
         client = _StubClient("筛选出该订单，输出订单号和当前工序", verdict)
-        arguments = {"query": "J26-00276 开料了没，门板颜色还能改吗", "row_count": 1,
+        arguments = {"query": "J26-00276 开料了没，门板是什么颜色", "row_count": 1,
                      "sql": "SELECT order_no, current_stage FROM work_order WHERE order_no='J26-00276'", **kwargs}
         return ResultValidator(self_checker=SemanticSelfChecker(client)).validate(**arguments), client
 
     def test_right_rows_with_a_gap_are_not_a_risk(self):
         outcome, _ = self._validate()
         self.assertEqual((outcome.passed, outcome.findings, outcome.self_check), (True, [], "partial"))
-        self.assertEqual(outcome.to_dict()["unanswered"], "没有返回门板颜色还能不能改的依据")
+        self.assertEqual(outcome.to_dict()["unanswered"], "没有返回门板颜色")
 
     def test_the_last_step_of_a_cross_database_plan_can_be_partial_too(self):
         outcome, client = self._validate(preceding_summary="第 1 步查到了订单")
@@ -236,6 +236,15 @@ class PartialAnswerTest(unittest.TestCase):
             _, client = self._validate(**arguments)
             self.assertIn("用户说不知道的编号不是他要的内容，没有返回它不算缺", client.prompts[1])
             self.assertIn("问的是有哪些、每一个怎么样，就要返回每一条自己的标识", client.prompts[1])
+
+    def test_a_policy_conclusion_is_not_a_gap(self):
+        """「我这单是不是要提前 48 小时」：政策适不适用由客服对照资料回答，数据库里没有这个结论。"""
+        for arguments in ({}, {"preceding_summary": "第 1 步查到了订单"}):
+            _, client = self._validate(**arguments)
+            self.assertIn("某条政策适不适用、合同怎么规定，这类结论业务数据库里本来就没有", client.prompts[1])
+            self.assertIn("只看问题里的记录和条件查到没有", client.prompts[1])
+            partial = next(line for line in client.prompts[1].splitlines() if line.startswith("- 部分"))
+            self.assertNotIn("政策", partial)
 
     def test_the_reviewers_reason_is_kept_for_every_verdict(self):
         for verdict in ("一致", "部分", "不一致"):
