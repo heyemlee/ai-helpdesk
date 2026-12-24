@@ -84,6 +84,15 @@ class ThreeTierRetrievalConfig:
     及以上长度字面命中库级文本。只要有库满足强证据，就丢弃不满足的库。
     """
 
+    max_label_databases: int = 1
+    """
+    按字段名补选的数据库数量上限，在 max_databases 之外另算，0 表示不补。
+
+    库级文本里只有库和表的说明，没有字段名：问「签单日期」时，存着这个字段的库
+    可能一分都拿不到。关键词和字段名完全一致、选中的库又都没有这个字段时才补，
+    见 _databases_named_by_column。
+    """
+
     column_config: Optional[HybridSchemaRetrievalConfig] = None
     """字段级检索配置，不传时使用 HybridSchemaRetrievalConfig 默认值。"""
 
@@ -395,6 +404,11 @@ class ThreeTierSchemaRetrievalService:
                 if self._database_visible(name, access)
             ]
 
+        named_tables = self._databases_named_by_column(
+            resolved_keywords, selected_databases, access
+        )
+        selected_databases.extend(named_tables)
+
         # 第二层：表级
         table_hits = self._select_tables(resolved_keywords, selected_databases)
         table_hits = [
@@ -406,6 +420,11 @@ class ThreeTierSchemaRetrievalService:
         for hit in table_hits[: self.config.max_tables]:
             database, table_name = hit.name.split(".", 1)
             selected_tables.setdefault(database, []).append(table_name)
+
+        # 补选的库是冲着这张表来的，不能再被表级的名额挤掉
+        for database, tables in named_tables.items():
+            chosen = selected_tables.setdefault(database, [])
+            chosen.extend(table for table in tables if table not in chosen)
 
         # 表级没有任何命中时回退到候选库中有权限的全部表
         if not selected_tables:
@@ -486,6 +505,55 @@ class ThreeTierSchemaRetrievalService:
             self._allows_table(access, database, table_name)
             for table_name in service.tables
         )
+
+    def _databases_named_by_column(
+        self,
+        keywords: Sequence[str],
+        selected_databases: Sequence[str],
+        access: SchemaAccessFilter,
+    ) -> Dict[str, List[str]]:
+        """
+        关键词点名了某个字段、选中的库里都没有它时，返回该补的库和字段所在的表。
+
+        只认完全一致（字段名、业务名、别名，不分大小写），并且只有一个库有这个字段：
+        「地址」「备注」这类好几个库都有的名字说明不了该去哪个库。无权的字段不参与，
+        否则补选会泄露它在哪个库里。
+        """
+        limit = self.config.max_label_databases
+        if limit <= 0:
+            return {}
+
+        selected = set(selected_databases)
+        named: Dict[str, List[str]] = {}
+        for keyword in keywords:
+            term = self._label(keyword)
+            if not term:
+                continue
+            owners: Dict[str, List[str]] = {}
+            for database, service in self.column_services.items():
+                scoped = self._access_for(access, database)
+                for column in service.columns:
+                    labels = (column.column_name, column.description, *(column.aliases or []))
+                    if (
+                        term in {self._label(label) for label in labels}
+                        and scoped.allows_table(database, column.table_name)
+                        and scoped.allows_column(database, column.table_name, column.column_name)
+                    ):
+                        tables = owners.setdefault(database, [])
+                        if column.table_name not in tables:
+                            tables.append(column.table_name)
+            if len(owners) != 1 or selected & set(owners):
+                continue
+            database, tables = next(iter(owners.items()))
+            if database not in named and len(named) >= limit:
+                continue
+            chosen = named.setdefault(database, [])
+            chosen.extend(table for table in tables if table not in chosen)
+        return named
+
+    @staticmethod
+    def _label(text: str) -> str:
+        return " ".join((text or "").split()).strip("。.").lower()
 
     def _resolve_keywords(
         self,
