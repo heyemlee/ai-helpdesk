@@ -1639,6 +1639,9 @@ class Text2SQLPipeline:
                         else ""
                     ),
                     column_units=provenance.dictionary_units(units),
+                    table_columns=provenance.queried_table_columns(
+                        self.semantic, database=sql_cot_step.database, sql=final_sql,
+                        dialect=step_dialect),
                     key_facts=provenance.record_key_facts(
                         self.semantic, database=sql_cot_step.database, sql=final_sql,
                         dialect=step_dialect, columns=list(execution_result.columns or [])),

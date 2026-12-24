@@ -646,6 +646,9 @@ class AgentLoop:
                         else ""
                     ),
                     column_units=provenance.dictionary_units(units),
+                    table_columns=provenance.queried_table_columns(
+                        pipeline.semantic, database=handle.database, sql=handle.sql,
+                        dialect=pipeline.dialects.get(handle.database, "sqlite")),
                     key_facts=provenance.record_key_facts(
                         pipeline.semantic,
                         database=handle.database,

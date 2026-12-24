@@ -1,0 +1,72 @@
+{
+  "9": {
+    "supplier": [
+      "supplier_id",
+      "supplier_name",
+      "category",
+      "on_time_rate"
+    ]
+  },
+  "20": {
+    "material": [
+      "material_code",
+      "material_name",
+      "category",
+      "unit",
+      "safety_stock"
+    ],
+    "stock_snapshot": [
+      "snapshot_id",
+      "material_code",
+      "snapshot_date",
+      "on_hand_qty",
+      "locked_qty"
+    ]
+  },
+  "31": {
+    "project": [
+      "project_code",
+      "project_name",
+      "business_unit",
+      "contract_amt",
+      "budget_amt",
+      "actual_cost",
+      "start_date",
+      "due_date",
+      "project_status"
+    ]
+  },
+  "35": {
+    "purchase_order": [
+      "po_no",
+      "job_no",
+      "supplier_id",
+      "po_amt",
+      "po_date",
+      "po_status"
+    ]
+  },
+  "46": {
+    "project": [
+      "project_code",
+      "project_name",
+      "business_unit",
+      "contract_amt",
+      "budget_amt",
+      "actual_cost",
+      "start_date",
+      "due_date",
+      "project_status"
+    ]
+  },
+  "50": {
+    "purchase_order": [
+      "po_no",
+      "job_no",
+      "supplier_id",
+      "po_amt",
+      "po_date",
+      "po_status"
+    ]
+  }
+}

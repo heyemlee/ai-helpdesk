@@ -253,6 +253,14 @@ class SemanticLayer:
             return {"status": "unknown", "columns": []}
         return {"status": "declared" if keys else "not_declared", "columns": list(keys)}
 
+    def table_column_labels(self, database: str, table: str) -> Dict[str, str]:
+        """表里登记的全部字段名 → 中文名（没有就是空串）；没登记这张表时返回空字典。"""
+        columns = self._table_meta(database, table).get("columns")
+        if not isinstance(columns, dict):
+            return {}
+        return {str(name): str(meta.get("label_zh") or "") if isinstance(meta, dict) else ""
+                for name, meta in columns.items()}
+
     def _table_meta(self, database: str, table: str) -> dict:
         semantics = self.databases.get(database)
         if semantics is None:
