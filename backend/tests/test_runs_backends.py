@@ -353,6 +353,56 @@ async def test_postgres_audit_and_tickets_are_written_once_per_run():
         await db.close()
 
 
+@needs_pg
+async def test_postgres_keeps_one_open_ticket_per_conversation():
+    """和 SQLite 版（test_ticket_store.py）同一条规则，这里多验一件事：同时来也只有一张。"""
+    from app.core.embedder import Embedder
+    from app.storage.pg import Database
+    from app.tickets.ticket_store import PgTicketStore
+
+    db = Database(TEST_PG_DSN)
+    await db.connect(embedding_dim=Embedder().dim)
+    try:
+        tickets, conv = PgTicketStore(db), f"conv-{uuid.uuid4().hex[:8]}"
+        made = await asyncio.gather(*(tickets.create(conv_id=conv, user_id="u", reason=f"r{i}", turn_id=f"t{i}",
+                                                     reuse_open=True) for i in range(8)))
+        assert len({t.id for t in made}) == 1 and sum(t.again is None for t in made) == 1
+        first = made[0].id
+        assert len((await tickets.handoffs([first]))[first]) == 7
+        assert await tickets.unfinished(conv, "u", "customer") is None
+        assert (await tickets.create(conv_id=conv, user_id="u", reason="r", reuse_open=True, instance="customer")).id != first
+        assert (await tickets.unfinished(conv, "u")).id == first
+        assert await tickets.unfinished(conv, "someone-else") is None
+
+        other = await tickets.create(conv_id=conv + "-2", user_id="u", reason="r", reuse_open=True)
+        assert [t.id for t in await tickets.list() if t.id in (first, other.id)] == [other.id, first]
+        await tickets.create(conv_id=conv, user_id="u", reason="再转", reuse_open=True)
+        for listed in (await tickets.list(), await tickets.list(status="open")):
+            assert [t.id for t in listed if t.id in (first, other.id)] == [first, other.id]
+
+        await tickets.update_status(first, "resolved")
+        fixed = f"tk_{uuid.uuid4().hex[:12]}"
+        later = await tickets.create(conv_id=conv, user_id="u", reason="又来了", ticket_id=fixed, reuse_open=True)
+        rerun = await tickets.create(conv_id=conv, user_id="u", reason="重跑", ticket_id=fixed, reuse_open=True)
+        assert (later.id, later.again, rerun.id, rerun.again) == (fixed, None, fixed, None)
+
+        # 沿用的那次重跑：工单已经关了也还是那一张；通知换成这一次的，同一次不重发
+        run = f"tk_{uuid.uuid4().hex[:12]}"
+        reused = await tickets.create(conv_id=conv, user_id="u", reason="又转", ticket_id=run, reuse_open=True)
+        await tickets.update_status(fixed, "resolved")
+        again = await tickets.create(conv_id=conv, user_id="u", reason="又转", ticket_id=run, reuse_open=True)
+        assert reused.id == again.id == fixed and again.again["id"] == run
+        # 每次转人工一条通知，后来的不动前面那条
+        created = await tickets.notify_enqueue(fixed, "http://x", "{}")
+        await tickets.notify_mark(created.id, "failed", attempts=5, last_error="HTTP 500")
+        assert await tickets.notify_enqueue(run, "http://x", "{2}") is not None
+        assert await tickets.notify_enqueue(run, "http://x", "{2}") is None
+        rows = await tickets.notify_for([fixed, run])
+        assert (rows[fixed].status, rows[fixed].last_error, rows[run].status) == ("failed", "HTTP 500", "pending")
+    finally:
+        await db.close()
+
+
 async def test_sqlite_audit_and_tickets_are_written_once_per_run(tmp_path):
     from app.storage.conversation_log import ConversationLog
     from app.tickets.ticket_store import TicketStore

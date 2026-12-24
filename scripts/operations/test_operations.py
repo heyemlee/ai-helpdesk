@@ -414,7 +414,7 @@ class PublicationTests(unittest.TestCase):
             info = inspected(reference)
             if reference == registry['backend']:info['Id']='sha256:'+'9'*64
             return info
-        for contract in ('1.14', '1.15', '1.16'):
+        for contract in ('1.14', '1.15', '1.16', '1.17'):
             with self.subTest(contract=contract):
                 manifest = {'revision':'candidate','staff_boundary':1,'contract':contract,'images':ids}
                 local = artifact_identity(manifest, inspected)
@@ -425,7 +425,7 @@ class PublicationTests(unittest.TestCase):
                     artifact_identity(published,changed)
 
     def test_unknown_or_malformed_contracts_fail_before_image_inspection(self):
-        contracts = ('1.13', '1.17', '2.0', '1.15.0', 'v1.15', ' 1.15', '1.15 ', '', None, 1.15, True, [], {})
+        contracts = ('1.13', '1.18', '2.0', '1.15.0', 'v1.15', ' 1.15', '1.15 ', '', None, 1.15, True, [], {})
         manifests = [{'staff_boundary':1, 'contract':contract} for contract in contracts]
         manifests.append({'staff_boundary':1})
         with patch('release.subprocess.check_output') as inspect:
@@ -437,7 +437,7 @@ class PublicationTests(unittest.TestCase):
 
     def test_supported_contracts_still_require_the_employee_boundary(self):
         with patch('release.subprocess.check_output') as inspect:
-            for contract in ('1.14', '1.15', '1.16'):
+            for contract in ('1.14', '1.15', '1.16', '1.17'):
                 for boundary in (None, 0, 2, '1'):
                     with self.subTest(contract=contract, boundary=boundary):
                         with self.assertRaisesRegex(ValueError, 'minimum employee/contract boundary'):
@@ -446,7 +446,7 @@ class PublicationTests(unittest.TestCase):
 
     def test_supported_contracts_still_require_exactly_three_images(self):
         with patch('release.subprocess.check_output') as inspect:
-            for contract in ('1.14', '1.15', '1.16'):
+            for contract in ('1.14', '1.15', '1.16', '1.17'):
                 for images in ({'backend':'id'}, {'backend':'a', 'frontend':'b', 'sql':'c', 'extra':'d'}):
                     with self.subTest(contract=contract, images=images):
                         with self.assertRaisesRegex(ValueError, 'Exactly three'):
@@ -456,7 +456,7 @@ class PublicationTests(unittest.TestCase):
     def test_supported_contracts_still_reject_wrong_image_labels_and_local_ids(self):
         ids = {name:'sha256:' + str(index) * 64 for index, name in enumerate(['backend','frontend','sql'], 1)}
         labels = {'ai-helpdesk.staff-boundary':'1', 'org.opencontainers.image.revision':'candidate'}
-        for contract in ('1.14', '1.15', '1.16'):
+        for contract in ('1.14', '1.15', '1.16', '1.17'):
             manifest = {'revision':'candidate', 'staff_boundary':1, 'contract':contract, 'images':ids}
             for bad_labels in ({}, {**labels, 'ai-helpdesk.staff-boundary':'0'}, {**labels, 'org.opencontainers.image.revision':'other'}):
                 with self.subTest(contract=contract, labels=bad_labels):

@@ -18,5 +18,7 @@
     "cancelled"
   ],
   "notification": null,
+  "later_handoffs": null,
+  "handoffs": [],
   "notifications_enabled": false
 }

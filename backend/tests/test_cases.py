@@ -290,6 +290,34 @@ async def test_unknown_legacy_scope_requires_explicit_admin_adoption_and_blocks_
     assert (await CaseService(a.db, "customer").list(ActorContext("other", frozenset({"operations"}), "customer")))["tickets"] == []
 
 
+async def test_adoption_carries_every_handoff_and_a_later_one_files_its_own_ticket(pair):
+    """接入后的工单只归员工的带版本接口改，所以客户再转人工另建一张，不往里写。"""
+    from app.tickets.ticket_store import PgTicketStore
+
+    a, b = pair
+    legacy = PgTicketStore(a.db)
+
+    async def hand_off(message, store=legacy):
+        return await store.create("c1", "u", "要人工", last_message=message, reuse_open=True, instance="staff")
+
+    first = await hand_off("柜门坏了")
+    assert (await hand_off("现在漏水了")).id == first.id
+    body = CaseAdoption(expected_ticket_updated_at=first.updated_at, reason="确认归属")
+    case = await a.adopt(ADMIN, first.id, body)
+    assert [m["content"] for m in case["messages"]] == ["历史工单记录：柜门坏了", "历史工单记录（之后又转人工）：现在漏水了"]
+    later = await hand_off("还在漏")
+    assert later.id != first.id and later.again is None
+    assert (await hand_off("还在漏吗")).id == later.id
+
+    # 接入和又转一次同时来：要么跟着进 Case，要么另有一张工单，不会两边都没有
+    raced = await legacy.create("c2", "u", "要人工", last_message="一", reuse_open=True, instance="staff")
+    body = CaseAdoption(expected_ticket_updated_at=raced.updated_at, reason="确认归属")
+    case, again = await asyncio.gather(a.adopt(ADMIN, raced.id, body), PgTicketStore(b.db).create(
+        "c2", "u", "要人工", last_message="二", reuse_open=True, instance="staff"))
+    carried = any("二" in m["content"] for m in case["messages"])
+    assert carried == (again.id == raced.id)
+
+
 async def test_old_scan_claim_and_dispatch_paths_cannot_reach_case_runs(pair):
     a, _ = pair
     r = await a.accept_input(ACTOR, new())

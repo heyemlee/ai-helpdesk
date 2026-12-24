@@ -146,6 +146,33 @@ def test_the_answer_guard_grounding_keeps_the_count_unit():
     assert "- order count: 129 count" in grounding
 
 
+@pytest.mark.parametrize("found,zh,en", [
+    (0, "没有找到符合这次查询条件的记录", "no record matches this query"),
+    (1, "有符合这次查询条件的记录", "at least one record matches this query"),
+    (False, "没有找到符合这次查询条件的记录", "no record matches this query"),
+    (True, "有符合这次查询条件的记录", "at least one record matches this query"),
+])
+def test_an_exists_result_is_a_fact_told_in_words(found, zh, en):
+    """Contract §4.6.5 v1.17. `EXISTS(...) AS order_exists` is 0/1 in SQLite and a boolean in
+    PostgreSQL. It used to fail as missing_unit, so "is this order in the system" went to a person."""
+    cells, issues = verified_cells(evidence_payload([{"order_exists": found}], units={"order_exists": "exists"}))
+    assert not issues
+    assert f"- order exists: {zh}" in render_draft([], {"attempted": True, "evidence": cells}).splitlines()
+    assert f"- order exists: {en}" in render_draft([], {"attempted": True, "evidence": cells}, language="en").splitlines()
+    assert f"- order exists: {zh}" in render_cells(cells, model_context=True).splitlines()
+
+
+@pytest.mark.parametrize("value", [2, -1, "1", 0.5])
+def test_an_exists_value_that_is_not_yes_or_no_is_rejected(value):
+    cells, issues = verified_cells(evidence_payload([{"order_exists": value}], units={"order_exists": "exists"}))
+    assert not cells and "invalid_evidence" in issues
+
+
+def test_an_exists_result_without_its_unit_is_still_not_a_fact():
+    _, issues = verified_cells(evidence_payload([{"order_exists": 0}], units={}))
+    assert "missing_unit" in issues
+
+
 def test_a_count_without_its_unit_is_still_not_a_fact():
     cells, issues = verified_cells(evidence_payload(COUNT_ROWS, units={}))
     assert "missing_unit" in issues and not any(c["field"] == "order_count" for c in cells)

@@ -1,4 +1,5 @@
 import { useT } from '@/i18n'
+import { existsText } from '@/lib/sql/format'
 
 type RecordValue = Record<string, unknown>
 const record = (v: unknown): RecordValue => v && typeof v === 'object' && !Array.isArray(v) ? v as RecordValue : {}
@@ -38,7 +39,7 @@ export function EvidenceDetails({ records }: { records: unknown[] }) {
       <h4>[{i + 1}] {Object.entries(record(group[0]!.entity_keys)).map(([k, v]) => `${labels[k]?.[en ? 1 : 0] ?? k}: ${show(v)}`).join(' · ') || text('查询记录', 'Query record')}</h4>
       <p>{text('数据时点', 'Data as of')}: {show(group[0]!.as_of)} · {text('来源', 'Source')}: {show(group[0]!.database)}</p>
       <table><thead><tr>{[text('字段', 'Field'), text('值', 'Value'), text('单位', 'Unit')].map(h => <th key={h}>{h}</th>)}</tr></thead>
-        <tbody>{group.map((c, j) => <tr key={j}><td>{labels[String(c.field)]?.[en ? 1 : 0] ?? show(c.field)}</td><td>{show(c.value)}</td><td>{show(c.unit)}</td></tr>)}</tbody></table>
+        <tbody>{group.map(c => ({ c, exists: existsText(c.value, c.unit, en ? 'en' : 'zh') })).map(({ c, exists }, j) => <tr key={j}><td>{labels[String(c.field)]?.[en ? 1 : 0] ?? show(c.field)}</td><td>{exists ?? show(c.value)}</td><td>{exists ? '—' : show(c.unit)}</td></tr>)}</tbody></table>
       <details><summary>{text('完整追踪信息', 'Full trace details')}</summary><pre>{JSON.stringify(group, null, 2)}</pre></details>
     </section>)}
     {policies.map((p, i) => <section key={`p${i}`}><h4>[P{i + 1}] {show(p.doc_title ?? p.title)}</h4>

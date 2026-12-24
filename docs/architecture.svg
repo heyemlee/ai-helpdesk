@@ -176,7 +176,7 @@
     <rect class="ring" x="576" y="278" width="391" height="116" rx="12" style="--at:-14.7s"/>
     <text class="label" x="591" y="301">BUSINESS DATA · STAFF ONLY</text>
     <text class="name" x="591" y="324">SQL agent</text>
-    <text class="sub" x="951" y="324" text-anchor="end">A2A contract v1.16</text>
+    <text class="sub" x="951" y="324" text-anchor="end">A2A contract v1.17</text>
     <text class="sub" x="591" y="346">Find the schema and plan a query for each source.</text>
     <text class="sub" x="591" y="364">Check table and column permissions with SQLGlot.</text>
     <text class="sub" x="591" y="382">Run read-only SQL with up to two repairs.</text>

@@ -138,9 +138,24 @@ export interface CellText {
   empty: boolean
 }
 
+/** 契约 v1.17 的 `exists`：值是 0 / 1 或 false / true，说的是有没有记录，不能显示成数字。 */
+const isExists = (unit: unknown) => unit === 'exists'
+
+/** 有没有的那个值写成文字；不是这种列，或者值不是这四个之一，返回 null。 */
+export function existsText(value: unknown, unit: unknown, lang: Lang): string | null {
+  if (!isExists(unit) || ![0, 1, true, false].includes(value as number | boolean)) return null
+  if (value) return lang === 'en' ? 'At least one matching record' : '有符合条件的记录'
+  return lang === 'en' ? 'No matching record' : '没有符合条件的记录'
+}
+
+/** 写在值或列名旁边的单位。`exists` 已经写进值里了，不再当单位显示。 */
+export const shownUnit = (unit: string | null | undefined) => (isExists(unit) ? '' : unit || '')
+
 /** 一个单元格 → { text, numeric, empty }。 */
 export function formatCell(value: unknown, lang: Lang, options: { unit?: string; plain?: boolean; kind?: string } = {}): CellText {
   if (value === null || value === undefined) return { text: '—', numeric: false, empty: true }
+  const exists = existsText(value, options.unit, lang)
+  if (exists !== null) return { text: exists, numeric: false, empty: false }
   if (typeof value === 'number') return { text: formatNumber(value, lang, options), numeric: true, empty: false }
   if (typeof value === 'boolean') return { text: String(value), numeric: false, empty: false }
   if (typeof value === 'object') return { text: JSON.stringify(value), numeric: false, empty: false }

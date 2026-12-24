@@ -19,7 +19,8 @@
         "resolved",
         "cancelled"
       ],
-      "notification": null
+      "notification": null,
+      "later_handoffs": null
     }
   ],
   "stats": {

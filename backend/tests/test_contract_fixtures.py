@@ -332,6 +332,20 @@ def test_count_unit_fixture_gives_verified_counts():
     assert "- order count: 129 count" in render_cells(cells, model_context=True).splitlines()
 
 
+def test_exists_unit_fixture_gives_a_verified_yes_or_no():
+    """dp-valid-06（v1.17）：`EXISTS` 列带 `exists`，核验通过，写成有没有，不写 0。"""
+    from datetime import datetime
+
+    from app.core.business_facts import render_draft, verified_cells
+
+    payload = _load("fixtures/data-part/valid/06-exists-unit.json")
+    at = datetime.fromisoformat(payload["observed_at"].replace("Z", "+00:00"))
+    cells, issues = verified_cells(payload, at=at)
+    assert not issues and [(c["value"], c["unit"]) for c in cells] == [(0, "exists")]
+    assert "- order exists: 没有找到符合这次查询条件的记录" in render_draft(
+        [], {"attempted": True, "evidence": cells}).splitlines()
+
+
 def test_payload_without_execution_status_is_rejected_and_falls_back_safely():
     """
     dp-trust-01：**契约 v1.12 起这条用例的性质变了，xfail 摘掉了。**

@@ -9,7 +9,7 @@ import type { Catalog } from '@/api/sql/types'
 import type { Lang } from '@/i18n'
 import type { Key } from '@/i18n/catalog'
 import { sourceLabel } from './catalog'
-import { formatCell, toTsv } from './format'
+import { formatCell, toTsv, existsText, shownUnit } from './format'
 import { classify, splitSteps, type Classification, type QueryResult, type ResultStep } from './model'
 import { stepColumns, stepMatrix } from './steps'
 
@@ -48,7 +48,7 @@ export function conclusion(result: QueryResult, view: Classification, answers: R
     for (const step of answers) {
       for (const column of stepColumns(step, catalog, lang)) {
         const cell = formatCell(step.rows[0]![column.key], lang, { unit: column.unit, plain: column.plain })
-        facts.push({ label: column.label, value: cell.text, unit: cell.empty ? '' : column.unit })
+        facts.push({ label: column.label, value: cell.text, unit: cell.empty ? '' : shownUnit(column.unit) })
       }
     }
   }
@@ -123,11 +123,11 @@ export function announcement(status: string, question: string, result: QueryResu
   return parts.join('. ')
 }
 
-/** 一步结果复制成制表符分隔（贴进表格软件就是一张表）；列头带单位，值是原始值 */
+/** 一步结果复制成制表符分隔（贴进表格软件就是一张表）；列头带单位，值是原始值（有没有的那种列写成文字） */
 export function tableText(step: ResultStep, ctx: SummaryContext): string {
   const columns = stepColumns(step, ctx.catalog, ctx.lang)
   return toTsv(
-    columns.map((column) => (column.unit ? `${column.label} (${column.unit})` : column.label)),
-    stepMatrix(step, columns),
+    columns.map((column) => (shownUnit(column.unit) ? `${column.label} (${column.unit})` : column.label)),
+    stepMatrix(step, columns).map((row) => row.map((value, i) => existsText(value, columns[i]!.unit, ctx.lang) ?? value)),
   )
 }

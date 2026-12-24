@@ -73,7 +73,7 @@ function LegacyTicketsPanel({ base, ticketId, onAdopt }: { base: string; ticketI
   const list = useTickets(base, status)
   const [search, setSearch] = useState('')
   const query = search.trim().toLowerCase()
-  const matches = list.data?.tickets.filter(ticket => [ticket.id, ticket.last_message, ticket.reason, ticket.intent]
+  const matches = list.data?.tickets.filter(ticket => [ticket.id, ticket.last_message, ticket.later_handoffs?.last_message, ticket.reason, ticket.intent]
     .some(value => value?.toLowerCase().includes(query))) ?? []
 
   if (ticketId) return <TicketDetailView base={base} ticketId={ticketId} onAdopt={onAdopt} />
@@ -150,6 +150,12 @@ function LegacyTicketsPanel({ base, ticketId, onAdopt }: { base: string; ticketI
                       <a href={href.ticket(ticket.id)} tabIndex={-1}>
                         {ticket.last_message || t('tk.noSummary')}
                       </a>
+                      {ticket.later_handoffs && (
+                        <p className="ticket-again">
+                          <strong>{t('tk.list.again', { n: ticket.later_handoffs.count, date: dateTime(ticket.later_handoffs.last_at, lang) })}</strong>{' '}
+                          {ticket.later_handoffs.last_message}
+                        </p>
+                      )}
                     </td>
                     <td><StatusChip status={ticket.status} /></td>
                     <td className="n">{dateTime(ticket.created_at, lang)}</td>
@@ -277,6 +283,22 @@ function TicketDetailView({ base, ticketId, onAdopt }: { base: string; ticketId:
           <p className="ticket-quote">{reason}</p>
           <p className="field-hint">{t('tk.reason.note')}</p>
         </section>
+
+        {!!ticket.handoffs?.length && (
+          <section className="ticket-section" aria-labelledby="tk-again">
+            <h3 id="tk-again">{t('tk.again')}</h3>
+            {ticket.handoffs.map((again) => (
+              <div key={again.id}>
+                <p className="field-hint">{dateTime(again.created_at, lang)}</p>
+                <p className="ticket-quote">{again.message || t('tk.noSummary')}</p>
+                <p className="field-hint">{handoffReason(again.reason, t, lang)}</p>
+                <p className="field-hint">
+                  {t('tk.notification')}: {notificationText({ ...ticket, notification: again.notification }, t, lang)}
+                </p>
+              </div>
+            ))}
+          </section>
+        )}
 
         {ticket.turn_id && <TicketTurn base={base} turnId={ticket.turn_id} />}
 

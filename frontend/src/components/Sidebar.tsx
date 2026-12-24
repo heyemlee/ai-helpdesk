@@ -81,7 +81,7 @@ function useInbox(base: string, poll = false) {
         to: href.case(c.id), revision: [c.version, c.control_version],
       })),
       ...(operations ? tickets.data?.tickets ?? [] : []).filter(t => !ids.has(t.id)).map(t => ({
-        id: t.id, title: t.last_message || t.reason || t.id, status: t.status, to: href.ticket(t.id), revision: [t.updated_at],
+        id: t.id, title: t.last_message || t.reason || t.id, status: t.status, to: href.ticket(t.id), revision: [t.updated_at, t.later_handoffs?.last_at ?? 0],
       })),
     ]
     return { items, pending: items.filter(i => !['resolved','cancelled','closed'].includes(i.status)) }

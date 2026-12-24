@@ -6,7 +6,7 @@
  */
 import type { KeyboardEvent } from 'react'
 import { useT } from '@/i18n'
-import { formatCell } from '@/lib/sql/format'
+import { formatCell, shownUnit } from '@/lib/sql/format'
 
 export interface TableColumn {
   key: string
@@ -62,7 +62,7 @@ export function DataTable({ columns, rows, label, sort = null, onSort, onRowClic
             {columns.map((column) => {
               const active = sort?.key === column.key
               const sortable = !!onSort && column.sortable !== false
-              const title = <>{column.label}{column.unit && <span className="sq-th-unit"> ({column.unit})</span>}</>
+              const title = <>{column.label}{shownUnit(column.unit) && <span className="sq-th-unit"> ({column.unit})</span>}</>
               return (
                 <th key={column.key} scope="col" className={column.numeric ? 'n' : undefined}
                     aria-sort={sortable ? (active ? (sort!.direction === 'desc' ? 'descending' : 'ascending') : 'none') : undefined}

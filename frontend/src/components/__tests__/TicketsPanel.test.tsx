@@ -70,6 +70,35 @@ beforeEach(() => {
   mocks.conversation.mockResolvedValue(CONVERSATION)
 })
 
+describe('同一张工单又转人工', () => {
+  it('详情里列出后来那一次的原话和原因；没有就不出这一节', async () => {
+    mocks.ticket.mockResolvedValue({ ...OPEN, handoffs: [
+      { id: 'tk_2', turn_id: 't2', reason: 'raw reason', message: 'Water is leaking now', created_at: 1_759_617_500,
+        notification: { status: 'failed', attempts: 5, last_error: 'HTTP 500', updated_at: 1_759_617_600 } }] })
+    const { unmount } = show(OPEN.id)
+    const heading = await screen.findByRole('heading', { name: 'Handed off again since' })
+    expect(heading.closest('section')).toHaveTextContent('Water is leaking now')
+    expect(heading.closest('section')).toHaveTextContent(/fail/i)     // 这一次没送到，要看得出来
+    unmount()
+    mocks.ticket.mockResolvedValue({ ...OPEN, handoffs: [] })
+    show(OPEN.id)
+    await screen.findByRole('heading', { name: 'Why it was handed off' })
+    expect(screen.queryByRole('heading', { name: 'Handed off again since' })).toBeNull()
+  })
+})
+
+describe('列表里看得出又转了人工', () => {
+  it('写出次数、最近一次的时间和原话，也搜得到', async () => {
+    mocks.tickets.mockResolvedValue({ ...LIST, tickets: [
+      { ...OPEN, later_handoffs: { count: 2, last_at: 1_759_617_500, last_message: 'Water is leaking now' } }, LIST.tickets[1]!] })
+    show()
+    expect(await screen.findByText(/Handed off again 2 times, latest/)).toBeInTheDocument()
+    await userEvent.type(screen.getByRole('searchbox'), 'leaking')
+    expect(screen.getByRole('link', { name: OPEN.id })).toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: 'tk_baaa7a5ebfd1' })).toBeNull()
+  })
+})
+
 describe('工单列表', () => {
   it('显示编号、问题摘要、状态和创建时间，编号能点进详情', async () => {
     show()

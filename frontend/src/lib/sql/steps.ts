@@ -35,7 +35,8 @@ export function stepColumns(step: ResultStep, catalog: Catalog | null | undefine
       key: name,
       label: column ? labelOf(column, lang) : humanize(name),
       unit: step.units[name] ?? '',
-      numeric: isNumericColumn(step.rows, (row) => row[name]),
+      // 有没有（exists）不是量：不画图、不右对齐
+      numeric: step.units[name] !== 'exists' && isNumericColumn(step.rows, (row) => row[name]),
       plain: Boolean(column && (column.role === 'join_key' || column.primary_key)),
       hint: column ? descriptionOf(column, lang).text : '',
       entry: column,

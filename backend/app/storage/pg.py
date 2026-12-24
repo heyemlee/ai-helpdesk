@@ -61,8 +61,23 @@ CREATE TABLE IF NOT EXISTS ticket_turns (
     turn_id   TEXT NOT NULL
 );
 
+-- 每次转人工一行。一个会话的后续转人工沿用没关闭的工单（ticket_store.create 的 reuse_open），
+-- 原因、原话和轮次记在这里，坐席才看得到又转了一次。第一次那一行的 id 就是工单号。
+-- instance：两个实例共用工单表，沿用只认同一个实例建的；老工单没有行，所以从不沿用。
+CREATE TABLE IF NOT EXISTS ticket_handoffs (
+    id         TEXT PRIMARY KEY,
+    ticket_id  TEXT NOT NULL,
+    instance   TEXT NOT NULL DEFAULT '',
+    turn_id    TEXT NOT NULL DEFAULT '',
+    reason     TEXT NOT NULL,
+    message    TEXT NOT NULL DEFAULT '',
+    created_at DOUBLE PRECISION NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_ticket_handoffs ON ticket_handoffs (ticket_id, created_at);
+
 -- 工单通知的待发送记录（outbox）。与 tickets/ticket_store.py 的 SQLite 版同构，
--- 说明见那边。`ticket_id` 的唯一约束就是去重：同一个工单只入队一次，
+-- 说明见那边。`ticket_id` 的唯一约束就是去重：同一次转人工只入队一次
+-- （第一次存工单号，沿用工单的那几次存 ticket_handoffs.id），
 -- 重试重发的是同一条记录（`id` 同时是发出去的 Idempotency-Key）。
 CREATE TABLE IF NOT EXISTS ticket_notifications (
     id              TEXT PRIMARY KEY,

@@ -11,7 +11,7 @@ import pytest
 from evidence_fixtures import with_evidence
 from test_runs_api import _ask, _audit, _close, _frames, _queued
 
-from app.agents.agent_orchestrator import AgentType, OrchestratorResult
+from app.agents.agent_orchestrator import AgentType, OrchestratorResult, customer_text
 from app.core.business_facts import verified_cells
 from app.core.embedder import Embedder
 from app.core.intent_recognizer import IntentCategory
@@ -81,6 +81,13 @@ async def replay(desk, checkpoint, *, attempt=2):
     return _frames(chunks)
 
 
+def _with_ticket(text, result):
+    """转了人工的那一轮，工单落库后回答末尾补一句工单号。重跑几遍也只有一句。"""
+    if not result["ticket_id"]:
+        return text
+    return f"{text}\n\n" + customer_text("zh", "handoff_filed").format(ticket=result["ticket_id"])
+
+
 @pytest.mark.parametrize("source", ["policy", "business"])
 @pytest.mark.parametrize("decision", ["yes", "direct", "approval", "risk", "quality_no", "no", "unknown"])
 async def test_invalid_content_is_rejected_without_changing_committed_handoff(monkeypatch, tmp_path, source, decision):
@@ -97,7 +104,8 @@ async def test_invalid_content_is_rejected_without_changing_committed_handoff(mo
         assert result["handoff"] is expected
         assert result["escalated"] is original["final"]["escalated"]
         assert result["handoff_reason"] == original["final"]["handoff_reason"]
-        assert result["response"] == SAFE == "".join(d["text"] for k, d, _ in frames if k == "delta")
+        safe = _with_ticket(SAFE, result)
+        assert result["response"] == safe == "".join(d["text"] for k, d, _ in frames if k == "delta")
         assert OLD not in json.dumps(frames, ensure_ascii=False)
         meta = next(d for k, d, _ in frames if k == "meta")
         assert meta["knowledge_sources"] == [] and not meta["knowledge_used"]
@@ -105,10 +113,10 @@ async def test_invalid_content_is_rejected_without_changing_committed_handoff(mo
         assert result["trajectory"] == []
         assert len(await desk.tickets.list()) == int(expected)
         assert bool(result["ticket_id"]) is expected
-        assert desk.memory.turns == [("补件到哪了", SAFE)]
-        assert await _audit(desk) == [("user", "补件到哪了"), ("assistant", SAFE)]
+        assert desk.memory.turns == [("补件到哪了", safe)]
+        assert await _audit(desk) == [("user", "补件到哪了"), ("assistant", safe)]
         restored = await desk.main.get_turn(result["turn_id"])
-        assert restored["result"]["handoff"] is expected and restored["result"]["response"] == SAFE
+        assert restored["result"]["handoff"] is expected and restored["result"]["response"] == safe
         assert not restored["meta"]["knowledge_sources"]
         assert not restored["meta"]["business_data"].get("evidence")
         assert OLD not in json.dumps(restored, ensure_ascii=False)
@@ -151,10 +159,11 @@ async def test_replay_retries_keep_one_handoff_ticket_notification_memory_and_au
         assert result["handoff"] and result["ticket_id"] == ticket.id
         if preexisting:
             assert ticket.id == first_ticket
-        assert result["response"] == SAFE and OLD not in json.dumps(frames, ensure_ascii=False)
+        safe = _with_ticket(SAFE, result)
+        assert result["response"] == safe and OLD not in json.dumps(frames, ensure_ascii=False)
         assert (await desk.tickets.notify_stats())["pending"] == 1 and len(attempts) == 1
-        assert desk.memory.turns == [("补件到哪了", SAFE)]
-        assert await _audit(desk) == [("user", "补件到哪了"), ("assistant", SAFE)]
+        assert desk.memory.turns == [("补件到哪了", safe)]
+        assert await _audit(desk) == [("user", "补件到哪了"), ("assistant", safe)]
         assert not desk.model.requests
     finally:
         if store:
@@ -170,7 +179,7 @@ async def test_valid_checkpoint_keeps_the_original_content_and_decision(monkeypa
     try:
         checkpoint, store = await checkpoint_for(desk, monkeypatch, tmp_path, source, decision, invalid=False)
         result = (await replay(desk, checkpoint))[-1][1]
-        assert result["response"] == OLD and result["handoff"] is (decision == "yes")
+        assert result["response"] == _with_ticket(OLD, result) and result["handoff"] is (decision == "yes")
         assert result["trajectory"] == checkpoint["final"]["trajectory"]
         assert not desk.model.requests
     finally:

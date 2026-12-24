@@ -1,6 +1,6 @@
 # A2A 流式契约：`message/stream`
 
-> 状态：**v1.16：§4.6.5 定义计数单位 `count`；服务端只给写了别名的直接 COUNT 结果列标注，调用方据此把计数当核验过的事实，其余列缺单位仍是未知。实现及反例见文末本版说明。**
+> 状态：**v1.17：§4.6.5 定义有没有的单位 `exists`；服务端只给写了别名的直接 `EXISTS(...)` 结果列标注，调用方据此把「有 / 没有」当核验过的事实，其余列缺单位仍是未知。实现及反例见文末本版说明。**
 >
 > **v1.13 是一次 §6 契约变更**：三项都改了我方承诺的行为，两侧都要跟着动 pin。
 >
@@ -1041,7 +1041,12 @@ routing → retrieval → planning → generation → execution → validation
 服务端只给**最外层直接是** `COUNT(*)`、`COUNT(col)`、`COUNT(DISTINCT col)` 并且写了别名
 的结果列标 `count`；没写别名的、算过一道或转过一手的计数（窗口函数、`FILTER`、四则运算、
 `COALESCE`、`SUM(CASE …)`、CTE 或子查询转出的列、UNION、重名列）不标，按本节照旧是「单位未知」。
-细则见文末本版说明。
+细则见文末 v1.16 说明。
+
+**有没有 `exists`（v1.17）。** 值只能是 `0` / `1` 或 `false` / `true`：本次查询的条件下有没有记录。
+它不是数量，调用方不得把它显示成数字；它只说「没有符合这次查询条件的记录」，不说明查询条件本身对不对。
+服务端只给**最外层直接是** `EXISTS(SELECT …)` 并且写了别名的结果列标 `exists`；`NOT EXISTS`、
+再运算过的、从 CTE 或子查询转出的、UNION 和重名列都不标；里面的查询没有记录时也会返回行的（没有 `GROUP BY` 的聚合、没有 `FROM`）也不标。细则见文末 v1.17 说明。
 
 **这一条有现成的证据说明它为什么必须进契约。** 服务端不返回币种
 （`grep -rn currency ai_sql_pipeline/ ai_sql_api/ ai_sql_semantic/` 无命中），
@@ -1833,6 +1838,7 @@ python3 -c 'import os; print(min(32, (os.cpu_count() or 1) + 4), os.cpu_count())
 
 | 版本 | 日期 | 变更 |
 | --- | --- | --- |
+| v1.17 | 2026-12-23 | §4.6.5 定义有没有的单位 `exists`：服务端给写了别名的直接 `EXISTS(...)` 结果列标注，调用方据此核验「有 / 没有」，写成文字，不显示 0 / 1。schema 不变，旧载荷仍有效，新增 `dp-valid-06`。两侧同步。 |
 | v1.16 | 2026-12-15 | §4.6.5 定义计数单位 `count`：服务端给写了别名的直接 COUNT 结果列标注，调用方据此核验计数；它不是货物数量也不是币种。schema 不变，旧载荷仍有效，新增 `dp-valid-05`。两侧同步。 |
 | v1.15 | 2026-11-06 | 可选步骤级 column_metadata：直接列映射、查询摘要和来源说明修订；描述用于解释字段含义，不作承诺的数字依据。两侧同步，旧载荷仍有效。 |
 | v1.14 | 2026-11-06 | 结构化逐字段证据、稳定 evidence_id、query_row 联合见证、独立 observed_at 查验时点；修正 nullable as_of_source 与截断行上限校验；同步三个承载者和消费端。 |
@@ -1976,4 +1982,18 @@ v1.8 起再加一条，防的是**第五种**漂移——**契约漏掉了跑生
 
 **调用方。** `count` 和其他单位一样参与核验：证据单元的 `unit` 必须等于该步 `column_units` 里的值。核验通过的计数可以当事实陈述（「已交付 129 单」）；字段名就是 SQL 别名，可能看起来像数量或金额（`COUNT(*) AS total_quantity`、`AS delivered_qty`）。所以计数只拿别名本身当名字，不套用调用方自己的业务字段名（如「送达数量」）或来源字段说明，数字也不单独出现：员工主草稿写成「129（计数）」（英文「129 (count)」），不显示单位标识本身；给模型看的内容（委派回执、答案守卫的出处文本）保留 `count`，回执里另附一句说明它是数到的行数，不是件数也不是金额。其他数值列缺单位时的处置不变。
 
-实现可复核入口：`ai-sql-agent/src/ai_sql_agent/pipeline/provenance.py` 的 `_count_outputs`、`column_units` 与 `dictionary_units`（语义自检的提示词只收数据字典里的单位，计数单位不进去），`backend/app/core/business_facts.py` 的 `unit_suffix`、`COUNT_MARK`、`COUNT_LEGEND`；双边回归为 `ai-sql-agent/tests/test_business_outcome.py`、`backend/tests/test_stage4_evidence.py`，载荷样例为 `fixtures/data-part/valid/05-count-unit.json`（`dp-valid-05`）。未发布 tag。
+实现可复核入口：`ai-sql-agent/src/ai_sql_agent/pipeline/provenance.py` 的 `_sql_units`、`column_units` 与 `dictionary_units`（语义自检的提示词只收数据字典里的单位，计数单位不进去），`backend/app/core/business_facts.py` 的 `unit_suffix`、`COUNT_MARK`、`COUNT_LEGEND`；双边回归为 `ai-sql-agent/tests/test_business_outcome.py`、`backend/tests/test_stage4_evidence.py`，载荷样例为 `fixtures/data-part/valid/05-count-unit.json`（`dp-valid-05`）。未发布 tag。
+
+### 有没有的单位（v1.17）
+
+`steps[].column_units` 再多一个有定义的单位标识 `exists`。schema 不变，旧载荷仍有效：v1.16 及以前的服务端不标这类列，SQLite 返回的 0 / 1 就是一个没有单位的数字，调用方按「单位未知」拒收，「系统里有没有这一单」这样的问题因此答不了。
+
+**语义。** 值是 `0` / `1`（SQLite）或 `false` / `true`（PostgreSQL）：按这次执行的 SQL，有没有符合条件的记录。它不是数量，也不带币种。它的范围就是这条 SQL 的条件：条件比客户问的窄时，「没有」也只在这个范围里成立。
+
+**服务端何时标注。** 和 `count` 同一条规则，只看 SQL 写法：最外层 SELECT 的输出列写了别名，别名底下正好是 `EXISTS(SELECT …)`，并且输出列名不重名。`NOT EXISTS` 不标：它的 1 是「没有」，标成同一个单位意思就反了。`CASE WHEN EXISTS(…)`、再运算、CTE 或子查询转出来的列、UNION、没写别名的，都不标，照旧是「单位未知」。
+
+`EXISTS` 里面的查询还必须是「有符合条件的记录才返回行」：直接从表里查，输出的只有列、`*` 和常量，或者按列分组。反例都不标：`EXISTS(SELECT COUNT(*) FROM orders WHERE order_no = 'X')`（没有 `GROUP BY` 的聚合总会返回一行，值恒为 1）、`EXISTS(SELECT 1 WHERE NOT EXISTS(…))`（没有 `FROM`，意思正好相反）、从子查询、CTE 或表函数里查的、带 `ROLLUP` 之类总计行的。
+
+**调用方。** 证据单元的 `unit` 必须等于该步 `column_units` 里的值，`value` 不是上面四个值之一就按无效证据拒收。核验通过后写成文字（「没有找到符合这次查询条件的记录」），员工主草稿、给模型看的内容和控制台的依据、结果表都一样，不出现 0 / 1（只有供排查的原始记录照原样给）；字段名只拿 SQL 别名当名字，不套用业务字段名。语义自检的提示词不收这个单位。
+
+实现可复核入口：`ai-sql-agent/src/ai_sql_agent/pipeline/provenance.py` 的 `_sql_units`、`column_units` 与 `dictionary_units`，`backend/app/core/business_facts.py` 的 `EXISTS_UNIT`、`EXISTS_TEXT`、`verified_cells` 与 `render_cells`；双边回归为 `ai-sql-agent/tests/test_business_outcome.py`、`backend/tests/test_stage4_evidence.py`，载荷样例为 `fixtures/data-part/valid/06-exists-unit.json`（`dp-valid-06`）。未发布 tag。

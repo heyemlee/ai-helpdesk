@@ -24,7 +24,7 @@ import time
 
 from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
 
-BUSINESS_TABLES = ['tickets','ticket_turns','ticket_notifications','ticket_case_state','case_messages','case_materials','case_drafts','case_actions','case_run_receipts','case_events','ticket_notification_claims','attachments','attachment_extractions','case_image_reviews','policy_documents','policy_chunks','agent_runs','conversation_log','conversation_log_turns','staff_conversations','staff_sql_runs']
+BUSINESS_TABLES = ['tickets','ticket_turns','ticket_handoffs','ticket_notifications','ticket_case_state','case_messages','case_materials','case_drafts','case_actions','case_run_receipts','case_events','ticket_notification_claims','attachments','attachment_extractions','case_image_reviews','policy_documents','policy_chunks','agent_runs','conversation_log','conversation_log_turns','staff_conversations','staff_sql_runs']
 MAGIC = b'AIHDBAK1'
 CHUNK = 1024 * 1024
 

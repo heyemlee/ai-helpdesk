@@ -1,4 +1,6 @@
 import type { StreamProgressEvent, TurnEvent } from '@/api/types'
+import type { Lang } from '@/i18n'
+import { existsText } from '@/lib/sql/format'
 import { fallbackAgent, type ChatMessage } from '@/hooks/useChatStream'
 
 export type Section = 'Trace' | 'Sources' | 'SQL' | 'Retrieval' | 'Handoff' | 'Revisions'
@@ -16,7 +18,7 @@ export type Node = {
 export const display = (v: unknown) => v == null ? '—' : typeof v === 'object' ? JSON.stringify(v) : String(v)
 export const record = (v: unknown): Fields => v && typeof v === 'object' && !Array.isArray(v) ? v as Fields : {}
 
-export function evidence(m: ChatMessage) {
+export function evidence(m: ChatMessage, lang: Lang = 'zh') {
   const data = m.result?.business_data ?? m.meta?.business_data
   const knowledge = m.result?.knowledge ?? m.meta?.knowledge
   const docs = m.result?.knowledge_sources ?? m.meta?.knowledge_sources ?? []
@@ -24,7 +26,7 @@ export function evidence(m: ChatMessage) {
   const cells = (data?.evidence ?? []).filter(c => c && typeof c.field === 'string' && 'value' in c)
   const sources = [
     ...cells.map((c, i) => ({
-      id: 'cell-' + i, label: String(c.field), value: [display(c.value), c.unit].filter(Boolean).join(' '),
+      id: 'cell-' + i, label: String(c.field), value: existsText(c.value, c.unit, lang) ?? [display(c.value), c.unit].filter(Boolean).join(' '),
       cell: c, doc: undefined,
     })),
     ...docs.map((d, i) => ({
