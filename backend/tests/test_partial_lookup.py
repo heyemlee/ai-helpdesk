@@ -119,6 +119,25 @@ async def test_a_full_result_says_nothing_about_gaps():
     assert usable and "unanswered" not in trace and "没有覆盖" not in text + render_draft([], trace)
 
 
+COMPLETE = "符合的记录已经全部返回"
+
+
+async def test_the_model_is_told_when_every_matching_record_is_there():
+    """「哪些补件还没处理完」：答案已经查到，模型以前会为「也许还有别的」转人工。"""
+    text, usable = await delegate_order_query(_Returns(_stage()), "开料了没", trace={})
+    assert usable and COMPLETE in text
+
+
+@pytest.mark.parametrize("step", [
+    {"unanswered": GAP},
+    {"sql": "SELECT * FROM work_order LIMIT 1"},
+    {"final_sql": "SELECT * FROM work_order ORDER BY 1 limit 5"},
+])
+async def test_a_result_that_may_be_cut_short_is_not_called_complete(step):
+    text, _ = await delegate_order_query(_Returns(_stage(**step)), "开料了没", trace={})
+    assert COMPLETE not in text
+
+
 @pytest.mark.parametrize("broken", ["", "  ", 1, True, ["x"], {}])
 def test_an_unreadable_gap_note_makes_the_payload_untrusted(broken):
     assert not assess(_stage(broken)).usable_as_source
