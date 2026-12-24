@@ -73,7 +73,7 @@ function LegacyTicketsPanel({ base, ticketId, onAdopt }: { base: string; ticketI
   const list = useTickets(base, status)
   const [search, setSearch] = useState('')
   const query = search.trim().toLowerCase()
-  const matches = list.data?.tickets.filter(ticket => [ticket.id, ticket.last_message, ticket.reason, ticket.intent]
+  const matches = list.data?.tickets.filter(ticket => [ticket.id, ticket.last_message, ticket.later_handoffs?.last_message, ticket.reason, ticket.intent]
     .some(value => value?.toLowerCase().includes(query))) ?? []
 
   if (ticketId) return <TicketDetailView base={base} ticketId={ticketId} onAdopt={onAdopt} />
@@ -150,6 +150,12 @@ function LegacyTicketsPanel({ base, ticketId, onAdopt }: { base: string; ticketI
                       <a href={href.ticket(ticket.id)} tabIndex={-1}>
                         {ticket.last_message || t('tk.noSummary')}
                       </a>
+                      {ticket.later_handoffs && (
+                        <p className="ticket-again">
+                          <strong>{t('tk.list.again', { n: ticket.later_handoffs.count, date: dateTime(ticket.later_handoffs.last_at, lang) })}</strong>{' '}
+                          {ticket.later_handoffs.last_message}
+                        </p>
+                      )}
                     </td>
                     <td><StatusChip status={ticket.status} /></td>
                     <td className="n">{dateTime(ticket.created_at, lang)}</td>

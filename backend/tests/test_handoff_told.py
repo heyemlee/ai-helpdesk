@@ -54,6 +54,8 @@ async def test_the_customer_is_told_once_and_later_asks_keep_the_ticket(monkeypa
     assert shown == f"{_CUSTOMER_TEXT[language]['handoff_again']}\n\n{_filed(language, ticket.id)}"
     assert result["ticket_id"] == ticket.id
     assert [h["message"] for h in (await main.get_ticket(ticket.id))["handoffs"]] == [ASK[language]]
+    [listed] = (await main.list_tickets())["tickets"]
+    assert (listed["later_handoffs"]["count"], listed["later_handoffs"]["last_message"]) == (1, ASK[language])
     assert [t.id for t in await tickets.list()] == [ticket.id]
     assert next(e for e in events if e["type"] == "ticket_created")["data"]["reused"] is True
 

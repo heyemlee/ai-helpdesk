@@ -6,6 +6,7 @@ import { useTicket } from '@/api/hooks'
 import { useSqlRun, useSqlRunEvents } from '@/api/sql/hooks'
 import { useT } from '@/i18n'
 import { buildTrace, display, evidence, logComplete, sections, type Fields, type Node, type Section, type Selection, type Source } from '@/lib/explorer'
+import { existsText } from '@/lib/sql/format'
 import { href } from '@/lib/route'
 import type { ChatMessage } from '@/hooks/useChatStream'
 import { useRestoredTurn, type RestoredTurn } from '@/hooks/useRestoredTurn'
@@ -105,7 +106,7 @@ export function CachedSources({ base, ...props }: AnswerProps & { base: string }
 }
 
 export function AnswerSources({ message, active, select }: AnswerProps) {
-  const { sources, data } = evidence(message)
+  const { sources, data } = evidence(message, useT().lang)
   const en = useT().lang === 'en'
   const ref = useRef<HTMLDivElement>(null)
   useEffect(() => {
@@ -125,6 +126,7 @@ export function AnswerSources({ message, active, select }: AnswerProps) {
 function SourceCard({ source, select, hasSql }: { source: Source; select: PickSource; hasSql: boolean }) {
   const en = useT().lang === 'en'
   const { cell: c, doc: d } = source
+  const exists = existsText(c?.value, c?.unit, en ? 'en' : 'zh')
   return <section className="xp-card">
     <h3>{d ? source.label : source.value}</h3>
     {d ? <>
@@ -132,7 +134,7 @@ function SourceCard({ source, select, hasSql }: { source: Source; select: PickSo
       {d.excerpt && <blockquote>{d.excerpt}</blockquote>}
       {d.doc_id && <a href={href.document(d.doc_id)}>{en ? 'Open document' : '打开文档'} ↗</a>}
     </> : <>
-      <Pairs values={{ database: c.database, field: c.field, value: c.value, unit: c.unit, row: typeof c.row_index === 'number' ? c.row_index + 1 : undefined,
+      <Pairs values={{ database: c.database, field: c.field, value: exists ?? c.value, unit: exists ? undefined : c.unit, row: typeof c.row_index === 'number' ? c.row_index + 1 : undefined,
         as_of: c.as_of, entity_keys: c.entity_keys, issues: c.issues, source_records: c.source_records }} />
       {hasSql && <button onClick={() => select({ section: 'SQL', source: source.id })}>{en ? 'View query' : '查看查询'} ↗</button>}
     </>}
@@ -140,7 +142,7 @@ function SourceCard({ source, select, hasSql }: { source: Source; select: PickSo
 }
 
 function SqlPanel({ message, selected, select }: { message: ChatMessage; selected?: Source; select: PickSource }) {
-  const { data, sources } = evidence(message)
+  const { data, sources } = evidence(message, useT().lang)
   const en = useT().lang === 'en'
   const id = data?.run_id || ''
   const run = useSqlRun(id)
@@ -268,7 +270,7 @@ export function SystemExplorer({ message, question, base, selection, select, res
   const nodes = buildTrace(message, complete || !message.progress?.length ? log.data : undefined, question)
   const tabs = sections(message, nodes)
   const section = tabs.includes(selection.section) ? selection.section : 'Trace'
-  const { sources, knowledge, docs, data } = evidence(message)
+  const { sources, knowledge, docs, data } = evidence(message, useT().lang)
   const selected = sources.find(s => s.id === selection.source) ?? sources[0]
   const choose = (s: Selection) => select({ source: selected?.id, ...s })
   return <div className="xp">

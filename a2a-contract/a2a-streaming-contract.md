@@ -1046,7 +1046,7 @@ routing → retrieval → planning → generation → execution → validation
 **有没有 `exists`（v1.17）。** 值只能是 `0` / `1` 或 `false` / `true`：本次查询的条件下有没有记录。
 它不是数量，调用方不得把它显示成数字；它只说「没有符合这次查询条件的记录」，不说明查询条件本身对不对。
 服务端只给**最外层直接是** `EXISTS(SELECT …)` 并且写了别名的结果列标 `exists`；`NOT EXISTS`、
-再运算过的、从 CTE 或子查询转出的、UNION 和重名列都不标。细则见文末 v1.17 说明。
+再运算过的、从 CTE 或子查询转出的、UNION 和重名列都不标；里面的查询没有记录时也会返回行的（没有 `GROUP BY` 的聚合、没有 `FROM`）也不标。细则见文末 v1.17 说明。
 
 **这一条有现成的证据说明它为什么必须进契约。** 服务端不返回币种
 （`grep -rn currency ai_sql_pipeline/ ai_sql_api/ ai_sql_semantic/` 无命中），
@@ -1992,6 +1992,8 @@ v1.8 起再加一条，防的是**第五种**漂移——**契约漏掉了跑生
 
 **服务端何时标注。** 和 `count` 同一条规则，只看 SQL 写法：最外层 SELECT 的输出列写了别名，别名底下正好是 `EXISTS(SELECT …)`，并且输出列名不重名。`NOT EXISTS` 不标：它的 1 是「没有」，标成同一个单位意思就反了。`CASE WHEN EXISTS(…)`、再运算、CTE 或子查询转出来的列、UNION、没写别名的，都不标，照旧是「单位未知」。
 
-**调用方。** 证据单元的 `unit` 必须等于该步 `column_units` 里的值，`value` 不是上面四个值之一就按无效证据拒收。核验通过后写成文字（「没有找到符合这次查询条件的记录」），员工主草稿和给模型看的内容都一样，不出现 0 / 1；字段名只拿 SQL 别名当名字，不套用业务字段名。语义自检的提示词不收这个单位。
+`EXISTS` 里面的查询还必须是「有符合条件的记录才返回行」：直接从表里查，输出的只有列、`*` 和常量，或者按列分组。反例都不标：`EXISTS(SELECT COUNT(*) FROM orders WHERE order_no = 'X')`（没有 `GROUP BY` 的聚合总会返回一行，值恒为 1）、`EXISTS(SELECT 1 WHERE NOT EXISTS(…))`（没有 `FROM`，意思正好相反）、从子查询、CTE 或表函数里查的、带 `ROLLUP` 之类总计行的。
+
+**调用方。** 证据单元的 `unit` 必须等于该步 `column_units` 里的值，`value` 不是上面四个值之一就按无效证据拒收。核验通过后写成文字（「没有找到符合这次查询条件的记录」），员工主草稿、给模型看的内容和控制台的依据、结果表都一样，不出现 0 / 1（只有供排查的原始记录照原样给）；字段名只拿 SQL 别名当名字，不套用业务字段名。语义自检的提示词不收这个单位。
 
 实现可复核入口：`ai-sql-agent/src/ai_sql_agent/pipeline/provenance.py` 的 `_sql_units`、`column_units` 与 `dictionary_units`，`backend/app/core/business_facts.py` 的 `EXISTS_UNIT`、`EXISTS_TEXT`、`verified_cells` 与 `render_cells`；双边回归为 `ai-sql-agent/tests/test_business_outcome.py`、`backend/tests/test_stage4_evidence.py`，载荷样例为 `fixtures/data-part/valid/06-exists-unit.json`（`dp-valid-06`）。未发布 tag。

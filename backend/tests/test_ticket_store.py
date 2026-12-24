@@ -1,5 +1,6 @@
 """转人工工单存储的行为测试。用 tmp_path 里的 SQLite，无外部依赖。"""
 import asyncio
+import sqlite3
 
 import pytest
 
@@ -107,7 +108,7 @@ async def test_a_conversation_keeps_one_ticket_until_it_is_closed(store):
     again = await store.create(conv_id="c1", user_id="u", reason="还在等", turn_id="t2", reuse_open=True)
     assert (again.id, again.reason, again.turn_id) == (first.id, "要人工", "t1")
     assert (again.again["reason"], again.again["turn_id"]) == ("还在等", "t2")
-    [later] = await store.handoffs(first.id)        # 坐席在工单详情里看得到这一次
+    [later] = (await store.handoffs([first.id]))[first.id]        # 坐席在工单详情里看得到这一次
     assert (later["reason"], later["turn_id"]) == ("还在等", "t2")
     await store.update_status(first.id, "assigned")
     assert (await store.create(conv_id="c1", user_id="u", reason="r", reuse_open=True)).id == first.id
@@ -144,7 +145,7 @@ async def test_a_rerun_that_reused_a_ticket_keeps_it_after_it_is_closed(store):
     await store.update_status(first.id, "resolved")
     rerun = await store.create(conv_id="c1", user_id="u", reason="又转", ticket_id="tk_run", reuse_open=True)
     assert rerun.id == first.id and rerun.again["id"] == "tk_run"
-    assert len(await store.handoffs(first.id)) == 1 and (await store.stats())["total"] == 1
+    assert len((await store.handoffs([first.id]))[first.id]) == 1 and (await store.stats())["total"] == 1
 
 
 async def test_a_ticket_is_only_reused_by_the_instance_that_filed_it(store):
@@ -159,3 +160,31 @@ async def test_a_ticket_is_only_reused_by_the_instance_that_filed_it(store):
 async def test_a_ticket_from_before_handoffs_were_recorded_is_not_reused(store):
     old = await store.create(conv_id="c1", user_id="u", reason="r")
     assert (await store.create(conv_id="c1", user_id="u", reason="r", reuse_open=True)).id != old.id
+
+
+async def test_a_ticket_handed_off_again_is_listed_first(store):
+    old = await store.create(conv_id="c1", user_id="u", reason="r", reuse_open=True)
+    newer = await store.create(conv_id="c2", user_id="u", reason="r", reuse_open=True)
+    plain = await store.create(conv_id="c3", user_id="u", reason="r")
+    assert [t.id for t in await store.list()] == [plain.id, newer.id, old.id]
+    await store.create(conv_id="c1", user_id="u", reason="又转", reuse_open=True)
+    assert [t.id for t in await store.list()] == [t.id for t in await store.list(status="open")] == [
+        old.id, plain.id, newer.id]
+    assert (await store.get(old.id)).updated_at == old.updated_at      # 接入 Case 按它对版本
+
+
+async def test_a_failed_filing_can_be_retried(store, monkeypatch):
+    """工单那一行没写进去时，转人工那一行也不能留下。"""
+    insert, calls = store._insert_locked, []
+
+    def fails_once(ticket):
+        calls.append(ticket.id)
+        if len(calls) == 1:
+            raise sqlite3.OperationalError("database is locked")
+        insert(ticket)
+
+    monkeypatch.setattr(store, "_insert_locked", fails_once)
+    with pytest.raises(sqlite3.OperationalError):
+        await store.create(conv_id="c1", user_id="u", reason="r", ticket_id="tk_run", reuse_open=True)
+    retried = await store.create(conv_id="c1", user_id="u", reason="r", ticket_id="tk_run", reuse_open=True)
+    assert (retried.id, retried.again) == ("tk_run", None) and (await store.get("tk_run")).id == "tk_run"

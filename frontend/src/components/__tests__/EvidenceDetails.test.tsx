@@ -25,3 +25,11 @@ it('never loads policy images and preserves the server assigned image reference'
   expect(screen.getByText('[I1] 数量')).toBeInTheDocument()
   expect(screen.queryByText('[I2] 状态')).toBeNull()
 })
+
+it('says whether a record exists in words, never as 0 or 1', () => {
+  const cell = { database: 'erp_db', step_index: 0, row_index: 0, query_hash: 'abc', field: 'order_exists', unit: 'exists' }
+  render(<EvidenceDetails records={[{ evidence: [{ ...cell, value: 0 }, { ...cell, field: 'paid', value: true }] }]} />, { lang: 'en' })
+  expect(screen.getByRole('cell', { name: 'No matching record', hidden: true })).toBeInTheDocument()
+  expect(screen.getByRole('cell', { name: 'At least one matching record', hidden: true })).toBeInTheDocument()
+  expect(screen.queryByRole('cell', { name: /^(0|true|exists)$/, hidden: true })).toBeNull()
+})

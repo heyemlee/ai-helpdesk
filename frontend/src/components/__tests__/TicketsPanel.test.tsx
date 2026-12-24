@@ -87,6 +87,18 @@ describe('同一张工单又转人工', () => {
   })
 })
 
+describe('列表里看得出又转了人工', () => {
+  it('写出次数、最近一次的时间和原话，也搜得到', async () => {
+    mocks.tickets.mockResolvedValue({ ...LIST, tickets: [
+      { ...OPEN, later_handoffs: { count: 2, last_at: 1_759_617_500, last_message: 'Water is leaking now' } }, LIST.tickets[1]!] })
+    show()
+    expect(await screen.findByText(/Handed off again 2 times, latest/)).toBeInTheDocument()
+    await userEvent.type(screen.getByRole('searchbox'), 'leaking')
+    expect(screen.getByRole('link', { name: OPEN.id })).toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: 'tk_baaa7a5ebfd1' })).toBeNull()
+  })
+})
+
 describe('工单列表', () => {
   it('显示编号、问题摘要、状态和创建时间，编号能点进详情', async () => {
     show()

@@ -7,9 +7,11 @@ import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { LEARN_SOURCES } from '@/components/data/ask/Process'
 import { stageProgress } from '../ask-progress'
-import { formatRelative } from '../format'
+import { formatCell, formatRelative, shownUnit } from '../format'
 import { normalizeResult, passedOn, splitSteps } from '../model'
 import { parseRichText } from '../richtext'
+import { tableText } from '../ask-summary'
+import { stepColumns } from '../steps'
 
 describe('等待时的进度只认真正收到的阶段事件', () => {
   const states = (...names: string[]) => stageProgress(names.map((stage) => ({ stage }))).map((step) => `${step.id}:${step.state}`)
@@ -184,5 +186,24 @@ describe('学习模式引用的源码', () => {
         expect(existsSync(full), item).toBe(true)
       })
     }
+  })
+})
+
+describe('有没有（exists）写成文字，不是 0 / 1', () => {
+  it('格子、单位、复制出去的表都一样；也不当成能画图的数字列', () => {
+    const step = normalizeResult({
+      route: 'database_query', queried_database: true, has_risk: false, degraded: false, execution_status: 'success',
+      steps: [{ database: 'erp_db', final_sql: 'SELECT EXISTS(SELECT 1 FROM job) AS e', success: true, row_count: 1,
+        columns: ['e'], rows: [{ e: 0 }], column_units: { e: 'exists' } }],
+    }, { transport: 'query' }).steps[0]!
+    const [column] = stepColumns(step, null, 'zh')
+    expect(column).toMatchObject({ unit: 'exists', numeric: false })
+    expect(formatCell(0, 'zh', { unit: 'exists' })).toEqual({ text: '没有符合条件的记录', numeric: false, empty: false })
+    expect(formatCell(true, 'en', { unit: 'exists' }).text).toBe('At least one matching record')
+    expect(formatCell(3, 'zh', { unit: 'exists' }).text).toBe('3')      // 不是有 / 没有：照实显示
+    expect([shownUnit('exists'), shownUnit('USD')]).toEqual(['', 'USD'])
+    const copied = tableText(step, { t: ((key: string) => key) as never, lang: 'zh', catalog: null } as never)
+    expect(copied).toContain('没有符合条件的记录')
+    expect(copied).not.toMatch(/exists|\b0\b/)
   })
 })

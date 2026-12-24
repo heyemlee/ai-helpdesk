@@ -692,6 +692,8 @@ export interface Ticket {
   allowed_transitions?: string[]
   /** null = 没有通知记录（没配，或没入队）；undefined = 老后端不报 */
   notification?: TicketNotification | null
+  /** 沿用这张工单又转人工的几次；null = 没有，undefined = 老后端不报 */
+  later_handoffs?: { count: number; last_at: number; last_message: string } | null
   /** 转人工的那一轮；老工单、老后端为空 */
   turn_id?: string
 }

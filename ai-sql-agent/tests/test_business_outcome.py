@@ -491,6 +491,38 @@ class CurrencyAndSourceRecordsTest(unittest.TestCase):
         self.assertEqual(self._units(f"SELECT EXISTS({inner}) AS e, job_no AS e FROM job", ["e", "e"]), {})
         self.assertEqual(self._units(f"SELECT EXISTS({inner})", [f"EXISTS({inner})"]), {})
 
+    def test_an_exists_that_does_not_look_for_records_stays_unknown(self):
+        """聚合总会返回一行、没有 FROM 的查询不看表：它们的 1 都不是「有这条记录」。"""
+        where = "FROM job WHERE job_no = 'J26-09999'"
+        for inner in (
+            f"SELECT COUNT(*) {where}",
+            f"SELECT MAX(job_no) AS m {where}",
+            f"SELECT COALESCE(MAX(job_no), 'x') {where}",
+            f"SELECT 1 {where} HAVING COUNT(*) = 0",
+            f"SELECT 1 {where} ORDER BY COUNT(*)",
+            f"SELECT 1 WHERE NOT EXISTS(SELECT 1 {where})",
+            f"SELECT 1 FROM (SELECT COUNT(*) AS n {where}) t",
+            f"SELECT 1 FROM job, (SELECT COUNT(*) AS n {where}) t",
+            f"SELECT 1 {where} UNION SELECT 1",
+            f"SELECT job_no {where} GROUP BY ROLLUP(job_no)",
+            f"SELECT COUNT(*) {where} GROUP BY ()",
+            "SELECT 1 FROM generate_series(1, 2)",
+        ):
+            with self.subTest(inner=inner):
+                self.assertEqual(self._pg_units(f"SELECT EXISTS({inner}) AS e", ["e"]), {})
+        self.assertEqual(self._units(
+            f"WITH t AS (SELECT COUNT(*) AS n {where}) SELECT EXISTS(SELECT 1 FROM t) AS e", ["e"]), {})
+
+    def test_the_usual_ways_to_look_for_a_record_keep_the_unit(self):
+        where = "FROM job j WHERE j.job_no = 'J26-09999'"
+        for inner in (
+            f"SELECT * {where}", f"SELECT j.* {where}", f"SELECT j.job_no {where} LIMIT 1", f"SELECT NULL {where}",
+            "SELECT 1 FROM job a JOIN job b ON a.job_no = b.job_no WHERE a.job_no = 'J26-09999'",
+            f"SELECT j.job_no, COUNT(*) {where} GROUP BY j.job_no HAVING COUNT(*) > 1",
+        ):
+            with self.subTest(inner=inner):
+                self.assertEqual(self._pg_units(f"SELECT EXISTS({inner}) AS e", ["e"]), {"e": "exists"})
+
     def test_an_unaliased_count_is_not_named_after_the_counted_column(self):
         """没写别名时 sqlglot 把 COUNT(job_no) 叫作 job_no；不能因此给 job_no 标计数。"""
         self.assertEqual(self._units("SELECT COUNT(job_no) FROM job", ["job_no"]), {})

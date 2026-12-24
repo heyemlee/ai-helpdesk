@@ -8,7 +8,7 @@ import { useMemo, useState, type CSSProperties } from 'react'
 import type { Catalog } from '@/api/sql/types'
 import { useT } from '@/i18n'
 import { domainTitleOf, sourceLabel } from '@/lib/sql/catalog'
-import { descriptionOf, formatCell } from '@/lib/sql/format'
+import { descriptionOf, formatCell, shownUnit } from '@/lib/sql/format'
 import { chartFor, stepViews, type Chart, type StepView } from '@/lib/sql/insight'
 import { MAX_FACTS, tableText } from '@/lib/sql/ask-summary'
 import type { ResultStep } from '@/lib/sql/model'
@@ -88,7 +88,7 @@ function Figures({ step, columns }: { step: ResultStep; columns: StepColumn[] })
             <dt className="sq-stat-label" title={column.hint || undefined}>{column.label}</dt>
             <dd className={`sq-stat-value${cell.numeric ? '' : ' is-text'}${cell.empty ? ' is-empty' : ''}`}>
               {cell.text}
-              {column.unit && !cell.empty && <span className="sq-stat-unit">{column.unit}</span>}
+              {shownUnit(column.unit) && !cell.empty && <span className="sq-stat-unit">{column.unit}</span>}
             </dd>
           </div>
         )
@@ -215,7 +215,7 @@ function Legend({ columns }: { columns: StepColumn[] }) {
           const description = column.entry ? descriptionOf(column.entry, lang) : null
           return (
             <div key={column.key} className="sq-legend-row">
-              <dt>{column.label}{column.unit ? ` (${column.unit})` : ''}<span className="sq-tech">{column.key}</span></dt>
+              <dt>{column.label}{shownUnit(column.unit) ? ` (${column.unit})` : ''}<span className="sq-tech">{column.key}</span></dt>
               <dd>
                 {description?.text
                   ? <span lang={description.original ? 'zh' : undefined}>{description.text}</span>

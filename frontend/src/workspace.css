@@ -423,6 +423,8 @@ table.data.ticket-table { font-size: 13px; }
 .ticket-table a.mono { text-decoration: underline; text-underline-offset: 3px; }
 .ticket-summary { min-width: 220px; line-height: 1.6; }
 .ticket-summary a { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow-wrap: anywhere; }
+.ticket-again { display: -webkit-box; overflow: hidden; margin-top: 4px; font-size: 13px; color: var(--color-text-secondary); -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow-wrap: anywhere; }
+.ticket-again strong { font-weight: 500; color: var(--color-text); }
 .ticket-section { display: grid; gap: 10px; padding-top: 20px; border-top: 1px solid var(--color-border-subtle); }
 .ticket-section h3 { font-size: 14px; }
 .ticket-quote { font-size: 15px; line-height: 1.7; color: var(--color-text); white-space: pre-wrap; overflow-wrap: anywhere; }

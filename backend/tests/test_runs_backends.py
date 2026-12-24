@@ -368,11 +368,17 @@ async def test_postgres_keeps_one_open_ticket_per_conversation():
                                                      reuse_open=True) for i in range(8)))
         assert len({t.id for t in made}) == 1 and sum(t.again is None for t in made) == 1
         first = made[0].id
-        assert len(await tickets.handoffs(first)) == 7
+        assert len((await tickets.handoffs([first]))[first]) == 7
         assert await tickets.unfinished(conv, "u", "customer") is None
         assert (await tickets.create(conv_id=conv, user_id="u", reason="r", reuse_open=True, instance="customer")).id != first
         assert (await tickets.unfinished(conv, "u")).id == first
         assert await tickets.unfinished(conv, "someone-else") is None
+
+        other = await tickets.create(conv_id=conv + "-2", user_id="u", reason="r", reuse_open=True)
+        assert [t.id for t in await tickets.list() if t.id in (first, other.id)] == [other.id, first]
+        await tickets.create(conv_id=conv, user_id="u", reason="再转", reuse_open=True)
+        for listed in (await tickets.list(), await tickets.list(status="open")):
+            assert [t.id for t in listed if t.id in (first, other.id)] == [first, other.id]
 
         await tickets.update_status(first, "resolved")
         fixed = f"tk_{uuid.uuid4().hex[:12]}"

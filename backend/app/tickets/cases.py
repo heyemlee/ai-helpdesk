@@ -195,6 +195,10 @@ class CaseService:
         async with self.db.transaction() as conn:
             actor = await self.fresh_actor(actor, conn=conn)
             actor.require_role("admin")
+            # Same lock as PgTicketStore.create: a handoff reusing this ticket either
+            # commits first and is carried over below, or sees a Case and files its own.
+            conv_id = await conn.fetchval("SELECT conv_id FROM tickets WHERE id=$1", case_id)
+            await conn.execute("SELECT pg_advisory_xact_lock(hashtextextended($1,0))", "ticket-conv:" + (conv_id or ""))
             ticket = await conn.fetchrow("SELECT * FROM tickets WHERE id=$1 FOR UPDATE", case_id)
             row = await conn.fetchrow("SELECT * FROM ticket_case_state WHERE case_id=$1 FOR UPDATE", case_id)
             if not ticket or not row or row["instance"] != "":
@@ -205,17 +209,23 @@ class CaseService:
             c["version"] += 1
             c["owner_actor_id"] = actor.actor_id
             await self._save(conn, c, invalidate="adopted")
-            if ticket["last_message"]:
-                # Only the ticket's own source message is attributable. Never
-                # attach all conversation messages to one of several problems.
+            # Only the ticket's own source messages are attributable: the one that filed it
+            # and the later handoffs recorded on it. Never attach all conversation
+            # messages to one of several problems.
+            later = await conn.fetch(
+                "SELECT id,message FROM ticket_handoffs WHERE ticket_id=$1 AND id<>ticket_id ORDER BY created_at,id", case_id)
+            for source, label, message in [(case_id, "历史工单记录：", ticket["last_message"]),
+                                           *((h["id"], "历史工单记录（之后又转人工）：", h["message"]) for h in later)]:
+                if not message:
+                    continue
                 seq = await conn.fetchval(
                     f"INSERT INTO conversation_log(conv_id,user_id,role,content,created_at)"
                     f" VALUES($1,$2,'user',$3,{_NOW}) RETURNING seq",
-                    ticket["conv_id"], actor.actor_id, "历史工单记录：" + ticket["last_message"])
+                    ticket["conv_id"], actor.actor_id, label + message)
                 await conn.execute("INSERT INTO conversation_log_turns(seq,instance) VALUES($1,$2)", seq, self.run_instance)
                 await conn.execute("INSERT INTO case_messages VALUES($1,$2,$3,$4,$5,$6,'',$7,$8)",
-                                   "adopt_" + case_id, case_id, self.instance, ticket["conv_id"], actor.actor_id,
-                                   seq, c["version"], hashlib.sha256(ticket["last_message"].encode()).hexdigest())
+                                   "adopt_" + source, case_id, self.instance, ticket["conv_id"], actor.actor_id,
+                                   seq, c["version"], hashlib.sha256(message.encode()).hexdigest())
             await self._event(conn, c, "adopted", actor.actor_id, {"reason": body.reason, "instance": self.instance})
         return await self.get(actor, case_id)
 

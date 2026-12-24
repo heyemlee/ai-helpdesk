@@ -243,6 +243,36 @@ def _unwrap_single_column(node, exp):
         return None
 
 
+def _looks_for_records(query: Any, tree: Any, exp: Any) -> bool:
+    """
+    `EXISTS(…)` 里的查询是不是「有符合条件的记录才返回行」。
+
+    没有 GROUP BY 的聚合（`SELECT COUNT(*) FROM orders WHERE …`）总会返回一行，
+    没有 FROM 的查询找的不是表里的记录，两种的 1 都不说明有记录。所以只认：直接从表里查
+    （不经子查询、CTE、表函数），并且要么输出的只有列、`*` 和常量，要么按列分组。
+    """
+    if not isinstance(query, exp.Select):
+        return False
+    source = query.args.get("from") or query.args.get("from_")
+    sources = [source, *(query.args.get("joins") or [])]
+    ctes = {cte.alias_or_name.lower() for cte in tree.find_all(exp.CTE)}
+    for item in sources:
+        table = item.this if item is not None else None
+        if not isinstance(table, exp.Table) or not isinstance(table.this, exp.Identifier):
+            return False
+        if table.name.lower() in ctes:
+            return False
+    plain = (exp.Column, exp.Star, exp.Literal, exp.Null, exp.Boolean)
+    group = query.args.get("group")
+    if group is not None:
+        # ROLLUP、CUBE、GROUPING SETS 和 GROUP BY () 带总计行，没有记录时也返回一行
+        return (all(isinstance(e, (exp.Column, exp.Literal)) for e in group.expressions)
+                and bool(group.expressions)
+                and not any(value for key, value in group.args.items() if key != "expressions"))
+    return (query.args.get("having") is None and query.args.get("order") is None
+            and all(isinstance(e.unalias(), plain) for e in query.expressions))
+
+
 def _sql_units(sql: str, dialect: str) -> Dict[str, str]:
     """
     单位由 SQL 写法本身决定的输出列：最外层直接就是计数（`COUNT(*) AS n`、`COUNT(col) AS n`、
@@ -256,6 +286,7 @@ def _sql_units(sql: str, dialect: str) -> Dict[str, str]:
     带 `FILTER` 的计数、对计数再运算（`COUNT(*) * 100 / n`、`COALESCE(COUNT(*), 0)`）、
     `SUM(CASE WHEN ... THEN 1 ELSE 0 END)`、从 CTE 或子查询里转出来的列、UNION，
     以及重名的输出列。`NOT EXISTS` 也不认：它的 1 是「没有」，标成一样的单位意思就反了。
+    `EXISTS` 里面还要真的在找记录，见 `_looks_for_records`。
 
     名字按执行结果里的写法给（见 `_reported_output_name`），重名也按它判：PostgreSQL 上
     `COUNT(*) AS n, SUM(x) AS N` 返回两列 `n`，这一列就不知道是哪个了。
@@ -285,7 +316,7 @@ def _sql_units(sql: str, dialect: str) -> Dict[str, str]:
             continue
         if isinstance(projection.this, exp.Count):
             units[name] = COUNT_UNIT
-        elif isinstance(projection.this, exp.Exists) and isinstance(projection.this.this, exp.Query):
+        elif isinstance(projection.this, exp.Exists) and _looks_for_records(projection.this.this, tree, exp):
             units[name] = EXISTS_UNIT
     return units
 

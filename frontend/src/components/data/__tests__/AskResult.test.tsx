@@ -284,3 +284,18 @@ describe('反馈', () => {
     expect(init?.headers).not.toHaveProperty('X-API-Key')
   })
 })
+
+describe('有没有（exists）', () => {
+  it('一行一列的答案和多行的表都写成文字，不出现 0 / 1 和单位名', () => {
+    const exists = { column_units: { order_exists: 'exists' } }
+    const one = show(turnOf({ steps: [step([{ order_exists: 0 }], exists)] }))
+    expect(one.container.querySelector('.sq-stat-value')).toHaveTextContent(/^No matching record$/)
+    one.unmount()
+    const many = show(turnOf({ steps: [step([
+      { job: 'A', order_exists: 1 }, { job: 'B', order_exists: 0 }], exists)] }))
+    expect(facts(many.container).bars).toBe(false)
+    const cells = [...many.container.querySelectorAll('table.sq-table td')].map((cell) => cell.textContent)
+    expect(cells).toEqual(['A', 'At least one matching record', 'B', 'No matching record'])
+    expect(many.container.querySelector('table.sq-table thead')).not.toHaveTextContent('(exists)')
+  })
+})

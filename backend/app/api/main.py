@@ -2711,14 +2711,18 @@ async def _ticket_payloads(tickets: list) -> list[dict[str, Any]]:
     """
     from app.tickets.ticket_store import allowed_transitions
 
-    deliveries = await _ticket_store.notify_for([t.id for t in tickets])
+    ids = [t.id for t in tickets]
+    deliveries, handoffs = await _ticket_store.notify_for(ids), await _ticket_store.handoffs(ids)
     payloads = []
     for ticket in tickets:
-        delivery = deliveries.get(ticket.id)
+        delivery, later = deliveries.get(ticket.id), handoffs.get(ticket.id)
         payloads.append({
             **ticket.to_dict(),
             "allowed_transitions": allowed_transitions(ticket.status),
             "notification": _notification(delivery),
+            # 沿用这张工单又转了几次、最近一次是什么：列表上要看得出来
+            "later_handoffs": {"count": len(later), "last_at": later[-1]["created_at"],
+                               "last_message": later[-1]["message"]} if later else None,
         })
     return payloads
 
@@ -2734,7 +2738,7 @@ def _notification(delivery) -> dict[str, Any] | None:
 
 async def _ticket_handoffs(ticket_id: str) -> list[dict[str, Any]]:
     """建单之后又转人工的那几次，各带自己那条通知的投递记录。"""
-    later = await _ticket_store.handoffs(ticket_id)
+    later = (await _ticket_store.handoffs([ticket_id])).get(ticket_id, [])
     deliveries = await _ticket_store.notify_for([h["id"] for h in later])
     return [{**h, "notification": _notification(deliveries.get(h["id"]))} for h in later]
 
