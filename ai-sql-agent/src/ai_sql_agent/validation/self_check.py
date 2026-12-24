@@ -34,6 +34,9 @@ class SelfCheckResult:
     unanswered: str = ""
     """status 是 partial 时，没有覆盖到的是哪部分。"""
 
+    reason: str = ""
+    """审阅者写的理由，什么结论都有；没做成时是空串。"""
+
 
 class ParaphraseClient(Protocol):
     """让模型用自然语言复述 SQL 实际算了什么。"""
@@ -60,7 +63,10 @@ _COMPARE_PROMPT = """你是一个语义一致性审阅助手。
 - 部分：返回的每一行都正是问题问的对象，筛选条件齐全、来源和粒度都对，问题主要想知道的内容至少返回了一项，只是另外要的个别字段没有返回；或者剩下的是业务数据库里本来就没有的东西，例如按政策能不能做、合同怎么规定、结果是否覆盖全部。
 - 不一致：答非所问。例如问的是金额却统计了数量、问的是A项目却查了B项目、漏掉了或多加了问题里没有的筛选条件、条件恒为假或者是没替换的占位符、返回的内容没有一项是问题想知道的。
 拿不准是「部分」还是「不一致」时，选「不一致」。
-明细问题所需的真实业务实体标识必须由 SQL 返回，缺了算不一致；汇总、去重和分组按原问题的粒度核对，
+明细问题所需的真实业务实体标识必须由 SQL 返回，缺了算不一致：问的是有哪些、每一个怎么样，就要返回每一条自己的标识。
+问的是用户给出编号的那一个整体（例如这张订单哪天送到），按这个编号查、返回里带着它就不缺标识；
+用户说不知道的编号不是他要的内容，没有返回它不算缺。
+汇总、去重和分组按原问题的粒度核对，
 不能为了额外附加内部主键改变结果粒度。查询来源、字段定义、单位和执行时点
 由服务的执行元数据附带，不要求 SQL 生成来源说明列；不能因此判定缺少业务字段。
 
@@ -89,7 +95,10 @@ _MULTI_STEP_COMPARE_PROMPT = """你是一个语义一致性审阅助手。
 - 部分：返回的每一行都正是问题问的对象，筛选条件齐全、来源和粒度都对，问题主要想知道的内容至少返回了一项，只是另外要的个别字段没有返回；或者剩下的是业务数据库里本来就没有的东西，例如按政策能不能做、合同怎么规定、结果是否覆盖全部。
 - 不一致：答非所问。例如问的是金额却统计了数量、问的是A项目却查了B项目、漏掉了或多加了问题里没有的筛选条件、条件恒为假或者是没替换的占位符、返回的内容没有一项是问题想知道的。
 拿不准是「部分」还是「不一致」时，选「不一致」。
-明细问题所需的真实业务实体标识必须由 SQL 返回，缺了算不一致；汇总、去重和分组按原问题的粒度核对，
+明细问题所需的真实业务实体标识必须由 SQL 返回，缺了算不一致：问的是有哪些、每一个怎么样，就要返回每一条自己的标识。
+问的是用户给出编号的那一个整体（例如这张订单哪天送到），按这个编号查、返回里带着它就不缺标识；
+用户说不知道的编号不是他要的内容，没有返回它不算缺。
+汇总、去重和分组按原问题的粒度核对，
 不能为了额外附加内部主键改变结果粒度。查询来源、字段定义、单位和执行时点
 由服务的执行元数据附带，不要求 SQL 生成来源说明列；不能因此判定缺少业务字段。
 
@@ -232,12 +241,14 @@ class SemanticSelfChecker:
                     severity="block",
                 ),
                 paraphrase=paraphrase,
+                reason=reason,
             )
 
         if "部分" in conclusion:
-            return SelfCheckResult(status=SELF_CHECK_PARTIAL, paraphrase=paraphrase, unanswered=reason)
+            return SelfCheckResult(status=SELF_CHECK_PARTIAL, paraphrase=paraphrase,
+                                   unanswered=reason, reason=reason)
 
-        return SelfCheckResult(status=SELF_CHECK_PASSED, paraphrase=paraphrase)
+        return SelfCheckResult(status=SELF_CHECK_PASSED, paraphrase=paraphrase, reason=reason)
 
     @staticmethod
     def _extract(text: str, label: str) -> str:

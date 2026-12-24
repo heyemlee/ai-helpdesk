@@ -339,6 +339,11 @@ class Request:
     # 可信身份、去重表和轨迹。为 None 时专家照旧只做一次生成。
     turn:        TurnContext | None = None
 
+    @property
+    def customer_said(self) -> list[str]:
+        """客户自己在这个会话里说过的话，不含我们的回复。"""
+        return [self.message, *(m.get("content") or "" for m in self.history or [] if m.get("role") == "user")]
+
 
 @dataclass
 class OrchestratorResult:
@@ -510,7 +515,8 @@ class BaseAgent:
             sources = list(req.grounding_sources)
             if skill_prompt:
                 sources.append(skill_prompt)
-            policy_result = self._policy.enforce(content, sources, reference_times=req.reference_times)
+            policy_result = self._policy.enforce(content, sources, reference_times=req.reference_times,
+                                                 customer_said=req.customer_said)
             if policy_result.blocked:
                 logger.warning(
                     "%s 回复触发答案策略拦截 %d 处: %s",
@@ -573,7 +579,8 @@ class BaseAgent:
         sources = list(req.grounding_sources)
         if skill_prompt:
             sources.append(skill_prompt)
-        guard = PolicyStreamGuard(self._policy, sources, reference_times=req.reference_times)
+        guard = PolicyStreamGuard(self._policy, sources, reference_times=req.reference_times,
+                                  customer_said=req.customer_said)
 
         full: list[str] = []
         trailers = _Trailers()
@@ -802,7 +809,8 @@ class BaseAgent:
         sources = list(req.grounding_sources)
         if skill_prompt:
             sources.append(skill_prompt)
-        guard = PolicyStreamGuard(self._policy, sources, reference_times=req.reference_times)
+        guard = PolicyStreamGuard(self._policy, sources, reference_times=req.reference_times,
+                                  customer_said=req.customer_said)
 
         agent = self.agent_type.value
         recorder = events()

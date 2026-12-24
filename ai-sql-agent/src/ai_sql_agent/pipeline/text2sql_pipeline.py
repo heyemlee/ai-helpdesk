@@ -1654,6 +1654,9 @@ class Text2SQLPipeline:
                 validation_stage.set(
                     passed=outcome.passed,
                     findings=[f.anomaly.value for f in outcome.findings],
+                    self_check=outcome.self_check,
+                    # 只记发现的名字时，事后查不出自检为什么把查对的数据判成不一致
+                    self_check_reason=outcome.self_check_reason,
                 )
         elif backfill_finding is not None:
             # 软异常校验关着（消融时）也要记：这一条不是对结果的推测，是流水线自己知道的事实——

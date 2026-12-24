@@ -663,6 +663,8 @@ class AgentLoop:
                 validation_stage.set(
                     passed=checked.passed,
                     findings=[finding.anomaly.value for finding in checked.findings],
+                    self_check=checked.self_check,
+                    self_check_reason=checked.self_check_reason,
                 )
         elif flagged:
             # 软异常校验关着（消融时）也要记，同流水线的回填发现：这是循环自己查到、退回过一次的事实，

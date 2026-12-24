@@ -132,6 +132,9 @@ class ValidationOutcome:
     self_check_error: str = ""
     """自检没做成时，是哪一类错误（异常类名）。"""
 
+    self_check_reason: str = ""
+    """审阅者给结论时写的那句理由，判「一致」时也有。只进阶段日志，不进 `to_dict`。"""
+
     @property
     def should_retry(self) -> bool:
         return any(f.severity == "block" for f in self.findings)

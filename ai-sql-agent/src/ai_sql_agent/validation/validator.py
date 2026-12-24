@@ -91,6 +91,7 @@ class ResultValidator:
         self_check = SELF_CHECK_NOT_APPLICABLE
         self_check_error = ""
         unanswered = ""
+        result = None
         if (
             self.enable_self_check
             and self.self_checker.available
@@ -157,4 +158,5 @@ class ResultValidator:
             self_check=self_check,
             self_check_error=self_check_error,
             unanswered=unanswered,
+            self_check_reason=result.reason if result is not None else "",
         )

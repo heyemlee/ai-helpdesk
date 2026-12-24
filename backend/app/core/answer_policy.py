@@ -242,6 +242,17 @@ def _duration_of(norm: str) -> _Duration | None:
     return _as_duration(m) if m else None
 
 
+# 客户自己报的时长，我们说「不能按这个算」：是在否认，不是承诺。只认时长就是被否认的那个东西的
+# 几种说法；「不超过 24 小时」「won't take more than 24 hours」这类带否定词的承诺不在里面。
+_DENIED_BEFORE_RE = re.compile(
+    r"(?:\b(?:would|do|does|can|could|should)(?:n['’]t|\s+not)|\bcannot)\s+"
+    r"(?:count|rely|depend|bank)\s+on\s+(?:(?:the|that|a|your\s+neighbou?r['’]s)\s+)?$"
+    r"|(?:不能|不要|不应|别)(?:按|照|依据|参照)\s*(?:(?:您|你)?邻居(?:说)?的\s*)?$", re.I)
+_DENIED_AFTER_RE = re.compile(
+    r"^(?:['’]?\s*notice)?\s+(?:(?:does|do|may|might|would)(?:n['’]t|\s+not))\s+apply\b"
+    r"|^\s*(?:的(?:规定|标准|要求|说法))?\s*(?:并)?不(?:一定)?适用", re.I)
+
+
 _CN_DIGIT = {c: i for i, c in enumerate("〇一二三四五六七八九")} | {"零": 0}
 
 _Ymd = tuple[int | None, int | None, int]   # (年，没写就是 None；月，只写了日就是 None；日)
@@ -586,8 +597,14 @@ class AnswerPolicy:
         self.mojibake_dropped_chars = 0
         self.mojibake_events = 0
 
-    def enforce(self, answer: str, sources: Iterable[str] | None = None, *, reference_times=None) -> PolicyResult:
-        """扫描 answer，拦截其中无依据的价格/时效承诺。"""
+    def enforce(self, answer: str, sources: Iterable[str] | None = None, *, reference_times=None,
+                customer_said: Iterable[str] = ()) -> PolicyResult:
+        """
+        扫描 answer，拦截其中无依据的价格/时效承诺。
+
+        customer_said 是客户自己说过的话。它不是出处：客户报的数，我们照着答应就是承诺，照样拦；
+        只有明确说「不能按这个数算」时，那一处才不核（_without_denied_durations）。
+        """
         # 先做数据卫生再谈策略：关掉策略开关也不该把乱码发给客户
         answer = self._drop_mojibake(answer or "")
         if not self.enabled or not answer:
@@ -608,6 +625,7 @@ class AnswerPolicy:
 
             checked_sentence = self._without_asof_comparisons(sentence, reference_times or {})
             checked_sentence = self._without_reference_times(checked_sentence, reference_times or {})
+            checked_sentence = self._without_denied_durations(checked_sentence, customer_said)
             hit = None if self._reference_time(sentence, reference_times or {}) else self._check_sentence(checked_sentence, normalized_sources)
             if hit is None:
                 rebuilt.append(chunk)
@@ -673,6 +691,25 @@ class AnswerPolicy:
                 or re.search(r"届时|该时点|上述时间|at\s+that\s+time", residue, re.I))):
             return sentence
         return residue
+
+    def _without_denied_durations(self, sentence: str, customer_said: Iterable[str]) -> str:
+        """
+        去掉「客户报过、我们说不能按它算」的时长，其余的照样核。
+
+        客户说邻居只要提前 24 小时，回答「I wouldn't count on 24 hours」是在纠正他。当成没有
+        出处的承诺，会压低置信度，好好的回答被转了人工。
+        """
+        said = {_as_duration(m) for text in customer_said for m in _DURATION_RE.finditer(self._normalize(text))}
+        if not said:
+            return sentence
+        # 加粗记号换成空格：长度不变，下标才对得上原句
+        text = re.sub(r"[*`]", " ", sentence)
+        for match in reversed(list(_LEAD_TIME_RE.finditer(text))):
+            start, end = match.span()
+            if _duration_of(self._normalize(match[0])) in said and (
+                    _DENIED_BEFORE_RE.search(text[:start]) or _DENIED_AFTER_RE.search(text[end:])):
+                sentence = sentence[:start] + " " * (end - start) + sentence[end:]
+        return sentence
 
     def _without_reference_times(self, sentence, reference_times):
         """Remove only source-checked metadata timestamp spans; check the rest.
@@ -1012,8 +1049,10 @@ class PolicyStreamGuard:
     非流式输出**受同一套策略约束**，不会出现"流式能说、非流式不能说"的口径不一致。
     """
 
-    def __init__(self, policy: AnswerPolicy, sources: Iterable[str] | None = None, *, reference_times=None):
+    def __init__(self, policy: AnswerPolicy, sources: Iterable[str] | None = None, *, reference_times=None,
+                 customer_said: Iterable[str] = ()):
         self._policy = policy
+        self._customer_said = list(customer_said)
         self._sources = list(sources or [])
         self._reference_times = {k: list(v) for k, v in (reference_times or {}).items()}
         self._buffer = ""
@@ -1061,6 +1100,7 @@ class PolicyStreamGuard:
         return pending
 
     def _check(self, sentence: str) -> str:
-        result = self._policy.enforce(sentence, self._sources, reference_times=self._reference_times)
+        result = self._policy.enforce(sentence, self._sources, reference_times=self._reference_times,
+                                      customer_said=self._customer_said)
         self.violations.extend(result.violations)
         return result.text

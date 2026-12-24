@@ -230,6 +230,19 @@ class PartialAnswerTest(unittest.TestCase):
         self.assertIn("拿不准是「部分」还是「不一致」时，选「不一致」", client.prompts[1])
         self.assertIn("条件恒为假", client.prompts[1])
 
+    def test_an_identifier_the_customer_does_not_have_is_not_a_gap(self):
+        """「订单号 J26-00038，柜号我不知道，查下哪天送到的」：以前因为没返回柜号判成不一致。"""
+        for arguments in ({}, {"preceding_summary": "第 1 步查到了订单"}):
+            _, client = self._validate(**arguments)
+            self.assertIn("用户说不知道的编号不是他要的内容，没有返回它不算缺", client.prompts[1])
+            self.assertIn("问的是有哪些、每一个怎么样，就要返回每一条自己的标识", client.prompts[1])
+
+    def test_the_reviewers_reason_is_kept_for_every_verdict(self):
+        for verdict in ("一致", "部分", "不一致"):
+            outcome, _ = self._validate(f"结论：{verdict}\n理由：按订单号查的")
+            self.assertEqual(outcome.self_check_reason, "按订单号查的")
+            self.assertNotIn("self_check_reason", outcome.to_dict())
+
 
 class ResultValidatorTest(unittest.TestCase):
     def test_empty_result_warns_but_does_not_block(self):

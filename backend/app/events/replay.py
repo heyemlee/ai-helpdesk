@@ -268,9 +268,11 @@ def replay_guard(events, policy: AnswerPolicy | None = None) -> list[GuardReplay
         if started["data"].get("mode") == "single" and not started["data"].get("stream"):
             # 非流式单次生成是整段 enforce（先摘掉末尾的标记），和线上 _handle_inner 一样
             content = _Trailers().strip("".join(texts))
-            replayed = policy.enforce(content, sources, reference_times=rebuilt.request.reference_times).violations
+            replayed = policy.enforce(content, sources, reference_times=rebuilt.request.reference_times,
+                                      customer_said=rebuilt.request.customer_said).violations
         else:
-            guard = PolicyStreamGuard(policy, sources, reference_times=rebuilt.request.reference_times)
+            guard = PolicyStreamGuard(policy, sources, reference_times=rebuilt.request.reference_times,
+                                      customer_said=rebuilt.request.customer_said)
             for step, text in zip(steps, texts):
                 guard.feed(text)
                 if not step["data"].get("tool_uses"):
