@@ -107,7 +107,9 @@ async def test_a_partial_result_is_used_and_the_gap_is_told_to_the_model_only():
     assert usable and trace["outcome"] == "evidence" and trace["unanswered"] == [GAP]
     assert "封边" in text and GAP in text
     # 下游模型写的那句话不是出处：里面的「48 小时」不能给回答背书
-    assert "48" not in business_grounding(text, trace)
+    # （不能只找「48」：出处里带着执行时间，微秒里会碰巧出现）
+    grounding = business_grounding(text, trace)
+    assert "48 小时" not in grounding and GAP not in grounding
     draft = render_draft([], trace)
     assert "封边" in draft and "以上记录没有覆盖所问的全部内容。" in draft and GAP not in draft
     assert "These records do not cover everything that was asked." in render_draft([], trace, language="en")
@@ -126,6 +128,8 @@ async def test_the_model_is_told_when_every_matching_record_is_there():
     """「哪些补件还没处理完」：答案已经查到，模型以前会为「也许还有别的」转人工。"""
     text, usable = await delegate_order_query(_Returns(_stage()), "开料了没", trace={})
     assert usable and COMPLETE in text
+    # 没有风险也可能是自检没做（not_applicable 不下发），不能说条件核对过
+    assert "不一致" not in text
 
 
 @pytest.mark.parametrize("step", [

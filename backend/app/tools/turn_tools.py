@@ -289,7 +289,8 @@ def returned_every_match(data: dict[str, Any], verdict: evidence.Verdict) -> boo
     符合查询条件的记录是不是都在这里了。模型看不到 SQL，不说的话它会为「也许还有别的」转人工。
 
     只在每一步都成功、没有截断、没有风险，也没有说明缺哪部分时才算；SQL 自己限了行数的
-    （`LIMIT 1`）也不算——那种截断服务端不会标。
+    （`LIMIT 1`）也不算——那种截断服务端不会标。只说明记录全不全：没有风险可能只是自检没做，
+    所以给模型的话里不能说查询条件核对过。
     """
     steps = data.get("steps") or []
     return (bool(steps) and verdict.execution_status == evidence.SUCCESS and not verdict.has_risk
@@ -490,8 +491,7 @@ async def delegate_order_query(
                     "不自行发起查找缺失值、变更记录或业务审批；准备待审核草稿不等于执行审批。"
                     "政策写明的适用条件还没查到的，可以再查一次。\n" + text)
             if returned_every_match(data, verdict):
-                text += ("\n[结果是否完整] 按本次查询条件，符合的记录已经全部返回，没有截断；"
-                         "查询条件没有发现和所问不一致的地方。")
+                text += ("\n[结果是否完整] 按本次查询条件，符合的记录已经全部返回，没有截断。")
         if issues:
             text += "\n业务证据限制：" + ", ".join(issues)
         if cells and verdict.unanswered:
