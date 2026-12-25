@@ -93,6 +93,8 @@ def _with_earlier(trace, business):
     the same record, the later one stands alone. So does a later one after a bare total: with
     no record to tie it to, nobody could tell two totals apart. Each lookup keeps its own
     payload, because its cells are verified against the query they came from.
+
+    A failed follow-up stays on record: nothing says whether the new lookup asked for the same.
     """
     known, kept = _observations(trace), []
     for lookup in lookups(business):
@@ -104,7 +106,8 @@ def _with_earlier(trace, business):
                 and not any(values and said and values.isdisjoint(said) for values, said in others)):
             kept.append({k: v for k, v in lookup.items() if k not in {"earlier_lookups", "followup_unverified"}})
             known += observed
-    return {**trace, "earlier_lookups": kept} if kept else dict(trace)
+    return {**trace, **({"earlier_lookups": kept} if kept else {}),
+            **({"followup_unverified": True} if business.get("followup_unverified") else {})}
 
 
 def collect_evidence(evidence, trajectory=(), *, lookup_goal=None):

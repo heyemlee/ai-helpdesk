@@ -377,6 +377,17 @@ def test_three_lookups_and_an_unusable_last_one_keep_every_record():
     assert kept['followup_unverified'] and all(v in draft for v in ('自送', '2026-12-20', '已签收'))
 
 
+@pytest.mark.parametrize('last', [SIGNED, {**METHOD, **SIGNED}, {**SIGNED, 'delivery_method': '自提'}])
+def test_a_failed_follow_up_is_not_forgotten_after_a_later_lookup_succeeds(last):
+    """查到 → 失败 → 又查到：最后一次问的是不是失败的那件事，没有依据能判断，照旧说明没覆盖全。"""
+    from app.core.business_facts import falls_short
+
+    failed = {'attempted': True, 'outcome': 'failed', 'evidence': [], 'evidence_issues': ['failed']}
+    kept = collected(order_lookup(METHOD), failed, order_lookup(last))
+    assert falls_short(kept) and '以上记录没有覆盖所问的全部内容。' in render_draft([], kept)
+    assert '2026-12-20' in render_draft([], kept)
+
+
 async def test_an_earlier_lookup_that_expired_is_dropped_before_the_reply():
     from types import SimpleNamespace as NS
 
