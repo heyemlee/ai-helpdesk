@@ -626,21 +626,25 @@ class DialectInPromptTest(unittest.TestCase):
         from ai_sql_agent.generation.objects import CotStep, LocalSchema, SqlGenerationRequest
         from ai_sql_agent.generation.prompt_builder import SqlPromptBuilder
 
-        prompt = SqlPromptBuilder().build(
-            SqlGenerationRequest(
-                cot_step=CotStep(
-                    database="prod_db",
-                    processing_objects="work_order.current_stage",
-                    operation_instruction="按订单号查询当前工序",
-                    output_target="order_no, current_stage",
-                ),
-                local_schema=LocalSchema(),
+        def build(query):
+            return SqlPromptBuilder().build(
+                SqlGenerationRequest(
+                    cot_step=CotStep(
+                        database="prod_db",
+                        processing_objects="work_order.current_stage",
+                        operation_instruction="按订单号查询当前工序",
+                        output_target="order_no, current_stage",
+                    ),
+                    local_schema=LocalSchema(),
+                    user_query=query,
+                )
             )
-        )
 
+        prompt, plain = build("J26-00310 还能换颜色吗"), build("各工序有多少工单")
         for rule in ("不要用 `NULL AS 列名` 顶替", "`WHERE 0`", "不得去掉筛选条件", "不要附加当前时间列",
                      "直接返回这个原始字段", "筛选、分组或计数时不适用"):
             self.assertIn(rule, prompt)
+            self.assertNotIn(rule, plain)
 
 
 if __name__ == "__main__":

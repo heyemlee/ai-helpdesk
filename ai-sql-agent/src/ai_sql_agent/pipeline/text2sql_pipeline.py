@@ -17,6 +17,7 @@ from ai_sql_agent.auth import (
 )
 from ai_sql_agent.auth.identifiers import bind_dialect
 from ai_sql_agent.core.errors import ModelCallError
+from ai_sql_agent.core.record_numbers import asks_about_a_record
 from ai_sql_agent.core.run_context import check_cancelled
 from ai_sql_agent.core.tool_calls import AGENT_LOOP_COMPONENT
 from ai_sql_agent.core import (
@@ -855,6 +856,7 @@ class Text2SQLPipeline:
                     cot_result = self.cot_planner.plan(
                         user_query=contextual_query,
                         schema_graph=schema_context,
+                        about_a_record=asks_about_a_record(effective_query),
                         few_shots=few_shots_for(
                             len(retrieval_result.selected_databases)
                         ) if self.config.enable_cross_db_fewshot else [],
@@ -879,6 +881,7 @@ class Text2SQLPipeline:
                     replanned = self.cot_planner.plan(
                         user_query=contextual_query,
                         schema_graph=schema_context,
+                        about_a_record=asks_about_a_record(effective_query),
                         few_shots=few_shots_for(
                             len(retrieval_result.selected_databases)
                         ),

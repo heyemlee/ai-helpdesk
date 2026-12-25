@@ -26,6 +26,18 @@ DEFAULT_OUTPUT_FORMAT_SPEC = """输出格式要求：
    通常意味着关联扇出导致重复计数，SQL 能跑通但结果是错的。
 """
 
+RECORD_RULES = """   能不能做、来不来得及、要提前多久、某条规定适不适用，这类结论由调用方对照政策判断，业务库里没有：
+   不要为结论规划输出列，改为输出作这个判断要看的真实字段（例如当前工序、生产状态、配送方式）。
+   Query（包括其中引用的前文）给出了业务编号时，每一步都按这个编号筛选、查出该记录现有的相关字段，
+   不能因为缺少个别字段就不查，也不能只按别的字段筛选。
+   Query没有给出能确定是哪条记录的编号或条件（例如只说“我的订单”）时，说明缺少编号，
+   不要改为查询其他记录或列出全部记录。
+   Query要看的内容只写在某个文本字段里、没有单独的字段时（例如送到哪个州，而Schema只有完整地址），
+   输出目标就写这个原始字段，由调用方自己看；不要规划从文本里拆出州、城市这类步骤，也不要为它另起列名。
+   要按这部分内容筛选、分组或计数时不适用这一条。
+"""
+"""接在规则 7 后面，只在问某一条具体记录时加（见 `CotPlanningRequest.about_a_record`）。"""
+
 
 class CotPromptBuilder:
     """
@@ -41,7 +53,7 @@ class CotPromptBuilder:
     def build(self, request: CotPlanningRequest) -> str:
         """构建完整 CoT 规划 Prompt。"""
         sections: List[str] = [
-            self._build_task_instruction(),
+            self._build_task_instruction(request.about_a_record),
         ]
 
         if request.few_shots:
@@ -73,7 +85,7 @@ class CotPromptBuilder:
 
         return "\n\n".join(section.strip() for section in sections if section.strip())
 
-    def _build_task_instruction(self) -> str:
+    def _build_task_instruction(self, about_a_record: bool = False) -> str:
         """构建任务说明。"""
         return """你是一个数据分析规划助手。
 
@@ -135,16 +147,7 @@ class CotPromptBuilder:
 5. 操作指令必须以链式步骤形式描述，不得只输出条件列表。
 6. 所有表、字段、关联关系和输出目标必须来自Schema。
 7. 若Schema无法支撑用户Query，需要在对应步骤中说明缺失的信息。
-   能不能做、来不来得及、要提前多久、某条规定适不适用，这类结论由调用方对照政策判断，业务库里没有：
-   不要为结论规划输出列，改为输出作这个判断要看的真实字段（例如当前工序、生产状态、配送方式）。
-   Query（包括其中引用的前文）给出了业务编号时，每一步都按这个编号筛选、查出该记录现有的相关字段，
-   不能因为缺少个别字段就不查，也不能只按别的字段筛选。
-   Query没有给出能确定是哪条记录的编号或条件（例如只说“我的订单”）时，说明缺少编号，
-   不要改为查询其他记录或列出全部记录。
-   Query要看的内容只写在某个文本字段里、没有单独的字段时（例如送到哪个州，而Schema只有完整地址），
-   输出目标就写这个原始字段，由调用方自己看；不要规划从文本里拆出州、城市这类步骤，也不要为它另起列名。
-   要按这部分内容筛选、分组或计数时不适用这一条。
-8. 不生成SQL，不输出额外解释，仅输出结构化规划结果。
+""" + (RECORD_RULES if about_a_record else "") + """8. 不生成SQL，不输出额外解释，仅输出结构化规划结果。
 9. 用户Query没有要求汇总时，输出目标是明细：逐条列出记录。例如「查询华东区经销商的收款金额」
    要列出每一笔收款的单号和金额，不要汇总成一个总数。只有Query出现「统计、合计、总额、总共、
    平均、最高、最低、排名、有多少个」这类说法时，才在操作指令里写汇总、计数或排序。

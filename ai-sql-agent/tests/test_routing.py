@@ -4,6 +4,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from ai_sql_agent.core.record_numbers import asks_about_a_record
 from ai_sql_agent.memory import (
     ConversationMemoryContext,
     ConversationMemoryService,
@@ -333,6 +334,16 @@ class RoutingTestCase(unittest.TestCase):
                 self.assertEqual(database_response.decision.route, RouteType.DATABASE_QUERY)
                 self.assertTrue(database_response.queried_database)
                 self.assertEqual(pipeline.call_count, 1)
+
+                # 委派标记要一路传到写提示词的地方，跑完就还原，不留给下一个问题
+                seen, original = [], pipeline.run
+                pipeline.run = lambda *args, **kw: (seen.append(asks_about_a_record("我的订单")), original(*args, **kw))[1]
+                for delegated in (True, False):
+                    service.run(user_id="u1", session_id="s2", query="查询供应商名称是多少", delegated=delegated)
+                pipeline.run = original
+                self.assertEqual(seen, [True, False])
+                self.assertFalse(asks_about_a_record("我的订单"))
+                pipeline.call_count = 1
 
                 qa_response = service.run(
                     user_id="u1",

@@ -29,6 +29,7 @@ class CotPlanner:
         output_format_spec: str = "",
         few_shots: Optional[List[FewShotExample]] = None,
         extra_instructions: str = "",
+        about_a_record: bool = False,
     ) -> CotPlanningResult:
         """
         非流式生成 CoT 规划结果。
@@ -44,6 +45,7 @@ class CotPlanner:
             output_format_spec=output_format_spec,
             few_shots=few_shots or [],
             extra_instructions=extra_instructions,
+            about_a_record=about_a_record,
         )
 
         prompt = self.prompt_builder.build(request)

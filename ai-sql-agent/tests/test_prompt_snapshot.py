@@ -327,18 +327,19 @@ class PromptSnapshotTest(unittest.TestCase):
         # Keep the original and key-facts snapshots immutable. This versioned
         # delta changes only the aligned planning/generation prompts and the
         # explicit user_query input to generation; call order stays exact.
-        # The judgement delta (applied last) changes only the text of those two
-        # prompts: look up the record a question is about, never a placeholder.
-        for name in ("prompt_snapshot_business_projection.json", "prompt_snapshot_judgement_questions.json"):
-            delta = json.loads(SNAPSHOT_PATH.with_name(name).read_text(encoding="utf-8"))
-            self.assertEqual(delta["base_snapshot_sha256"], hashlib.sha256(SNAPSHOT_PATH.read_bytes()).hexdigest())
-            for index, change in delta["changes"].items():
-                previous = expected[int(index)]
-                self.assertEqual(hashlib.sha256(json.dumps(previous, ensure_ascii=False, sort_keys=True).encode()).hexdigest(),
-                                 change["before_sha256"])
-                self.assertIn(previous["call"], {"ThinkingModelClient.generate", "CoderModelClient.generate_sql", "SqlGenerator.generate"})
-                self.assertEqual(previous["call"], change["after"]["call"])
-                expected[int(index)] = change["after"]
+        delta = json.loads(SNAPSHOT_PATH.with_name("prompt_snapshot_business_projection.json").read_text(encoding="utf-8"))
+        self.assertEqual(delta["base_snapshot_sha256"], hashlib.sha256(SNAPSHOT_PATH.read_bytes()).hexdigest())
+        for index, change in delta["changes"].items():
+            previous = expected[int(index)]
+            self.assertEqual(hashlib.sha256(json.dumps(previous, ensure_ascii=False, sort_keys=True).encode()).hexdigest(),
+                             change["before_sha256"])
+            self.assertIn(previous["call"], {"ThinkingModelClient.generate", "CoderModelClient.generate_sql", "SqlGenerator.generate"})
+            self.assertEqual(previous["call"], change["after"]["call"])
+            expected[int(index)] = change["after"]
+        # 规划多收一个参数。这几个问题都没带单号（会话记忆里的不算），提示词一字没变
+        for call in expected:
+            if call.get("call") == "CotPlanner.plan":
+                call["kwargs"]["about_a_record"] = False
         for index, (got, want) in enumerate(zip(records, expected)):
             self.assertEqual(
                 got, want,

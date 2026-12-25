@@ -23,6 +23,9 @@ class CotPlanningRequest:
     few_shots: List[FewShotExample] = field(default_factory=list)
     extra_instructions: str = ""
     """追加的纠正指令。重新规划时把上一版计划的具体问题写进来。"""
+    about_a_record: bool = False
+    """问的是某一条具体记录（`asks_about_a_record`），要加上怎么查它的规则。按当前这句判断，
+    不能拿 user_query 判：它前面拼着会话记忆，旧结果里的单号不算。"""
 
 
 @dataclass

@@ -1,8 +1,20 @@
 from __future__ import annotations
 
+from ai_sql_agent.core.record_numbers import asks_about_a_record
 from ai_sql_agent.execution.dialects import get_dialect
 
 from .objects import SqlGenerationRequest
+
+RECORD_RULES = """17. 操作指令或当前用户查询给出了业务编号时，按这个编号查真实记录。输出目标里有Schema没有的内容时，
+    省略这一项，照常查出其余真实字段；不要用 `NULL AS 列名` 顶替，不要写 `WHERE 0` 这类恒为假的条件，
+    也不要用说明文字或注释代替SQL。没有给出编号、确定不了是哪条记录时不适用这一条：
+    此时不得去掉筛选条件，也不得改查其他记录。
+18. 不要附加当前时间列（例如 `STRFTIME(..., 'now') AS queried_at`），查询时间由系统另行记录。
+    按时间范围筛选、按操作指令计算日期差时照常可以用当前日期。
+19. 要返回的内容只是某个文本字段的一部分时（例如从完整地址里看出是哪个州），直接返回这个原始字段，
+    由调用方自己看；不要用字符串截取、CASE 或对照表把它拆出来。按这部分内容筛选、分组或计数时不适用这一条。
+"""
+"""只在问某一条具体记录时加（见 `asks_about_a_record`）。"""
 
 
 class SqlPromptBuilder:
@@ -23,6 +35,8 @@ class SqlPromptBuilder:
         user_query = getattr(request, "user_query", "")
         query_section = ("\n# 当前用户查询（用于核对业务目标，不是返回值来源：不得用其中的编号替代真实列）\n"
                          + user_query) if user_query else ""
+
+        record_rules = RECORD_RULES if asks_about_a_record(user_query) else ""
 
         certified_section = ""
         if request.certified_examples.strip():
@@ -78,15 +92,7 @@ class SqlPromptBuilder:
     关联并保留各条明细，不得将头和明细 UNION 成互相缺列的记录。
 16. 计算的是/否判断用1表示是、0表示否，保留NULL表示无法判断；不要用“是/否”或
     “Yes/No”文本代替结构化布尔值。直接查询的业务状态、日期等原始字段仍保留原值。
-17. 操作指令或当前用户查询给出了业务编号时，按这个编号查真实记录。输出目标里有Schema没有的内容时，
-    省略这一项，照常查出其余真实字段；不要用 `NULL AS 列名` 顶替，不要写 `WHERE 0` 这类恒为假的条件，
-    也不要用说明文字或注释代替SQL。没有给出编号、确定不了是哪条记录时不适用这一条：
-    此时不得去掉筛选条件，也不得改查其他记录。
-18. 不要附加当前时间列（例如 `STRFTIME(..., 'now') AS queried_at`），查询时间由系统另行记录。
-    按时间范围筛选、按操作指令计算日期差时照常可以用当前日期。
-19. 要返回的内容只是某个文本字段的一部分时（例如从完整地址里看出是哪个州），直接返回这个原始字段，
-    由调用方自己看；不要用字符串截取、CASE 或对照表把它拆出来。按这部分内容筛选、分组或计数时不适用这一条。
-
+{record_rules}
 # 方言约束
 {dialect_rules}
 {certified_section}

@@ -10,6 +10,7 @@
 """
 
 import unittest
+from unittest import mock
 
 from ai_sql_agent.pipeline import Text2SQLPipeline
 from ai_sql_agent.pipeline.text2sql_pipeline import _as_sql_literals
@@ -68,7 +69,7 @@ class CrossDbFewShotTest(unittest.TestCase):
         写 SQL 那一步只好用 `NULL AS can_change_door_color`、`WHERE 0` 顶上（模拟客户评测 C01、C02）。
         没给编号时不能反过来去查别人的记录。
         """
-        prompt = CotPromptBuilder().build(CotPlanningRequest(user_query="Q", schema_context="S"))
+        prompt = CotPromptBuilder().build(CotPlanningRequest(user_query="Q", schema_context="S", about_a_record=True))
         self.assertIn("不要为结论规划输出列", prompt)
         self.assertIn("每一步都按这个编号筛选", prompt)
         self.assertIn("不要改为查询其他记录或列出全部记录", prompt)
@@ -78,7 +79,7 @@ class CrossDbFewShotTest(unittest.TestCase):
         「送到哪个州」只写在完整地址里。拆州名的 SQL 列了全部州，光写就用了 31.8 秒，
         超过客服等待的 30 秒，客户被转了人工（模拟客户评测 C02）。按州筛选、统计不受影响。
         """
-        prompt = CotPromptBuilder().build(CotPlanningRequest(user_query="Q", schema_context="S"))
+        prompt = CotPromptBuilder().build(CotPlanningRequest(user_query="Q", schema_context="S", about_a_record=True))
         self.assertIn("输出目标就写这个原始字段", prompt)
         self.assertIn("要按这部分内容筛选、分组或计数时不适用", prompt)
 
@@ -88,6 +89,30 @@ class PlanDatabaseConsistencyTest(unittest.TestCase):
     def setUpClass(cls):
         cls.pipeline = Text2SQLPipeline()
         cls.addClassCleanup(cls.pipeline.close)
+
+    def test_only_a_question_about_a_record_gets_the_record_rules(self):
+        """
+        这几条是给「这张订单怎么样了」用的。对普通问题也加上时，模型给去重的结果多带了工程号，
+        跨库准确率掉到门禁线以下（2026-12-25，q110、q125）。按当前这句判断，会话记忆里的旧单号不算；
+        客服委派来的可能只说「我的订单」，照样加。
+        """
+        from ai_sql_agent.core.record_numbers import delegated_question
+        from ai_sql_agent.planning.prompt_builder import RECORD_RULES
+
+        ordinary = "查询订单状态为in_production的工程的生产车间"
+
+        def rules_in_plan(query, **kw):
+            with mock.patch.object(self.pipeline.cot_planner.thinking_client, "generate", return_value="") as generate:
+                self.pipeline.run(query, **kw)
+            prompts = [call.args[0] for call in generate.call_args_list if "数据分析规划助手" in call.args[0]]
+            self.assertTrue(prompts)
+            return {RECORD_RULES in prompt for prompt in prompts}
+
+        self.assertEqual(rules_in_plan(ordinary), {False})
+        self.assertEqual(rules_in_plan(ordinary, conversation_context="上次查的是 J26-00310"), {False})
+        self.assertEqual(rules_in_plan("查询 J26-00310 的订单状态和生产车间"), {True})
+        with delegated_question():
+            self.assertEqual(rules_in_plan(ordinary), {True})
 
     def test_consistent_plan_has_no_conflict(self):
         plan = _plan(("pm_db", "project表（字段：project_code, budget_amt）", "project_code"))
