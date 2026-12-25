@@ -31,6 +31,77 @@ EXISTS_TEXT = {"zh": ("没有找到符合这次查询条件的记录", "有符�
                "en": ("no record matches this query", "at least one record matches this query")}
 
 
+def lookups(business):
+    """This turn's verified lookups: the latest, then the earlier ones it did not replace."""
+    return [business, *(business.get("earlier_lookups") or [])]
+
+
+def lookups_hold(business):
+    """Whether the cells of every lookup shown still verify against their own payload."""
+    return all(verified_cells(lookup.get("evidence_payload") or {}) == (lookup.get("evidence"), [])
+               for lookup in lookups(business))
+
+
+def _observations(lookup):
+    """What a lookup says: [(entity, column, {values})], column None for the record itself."""
+    seen = {}
+    for step in (lookup.get("evidence_payload") or {}).get("steps") or []:
+        columns, units = dict(source_columns(step["final_sql"])), step.get("column_units") or {}
+        for row in step["rows"]:
+            entity = {k: row[k] for k in _ANCHORS if row.get(k) is not None}
+            key = json.dumps(entity, sort_keys=True, default=str)
+            seen.setdefault((key, None), (entity, None, set()))
+            for field, value in row.items():
+                if field not in entity:
+                    column = _column(step["database"], field, columns)
+                    seen.setdefault((key, column), (entity, column, set()))[2].add(_value(value, units.get(field)))
+    return list(seen.values())
+
+
+def _value(value, unit):
+    return json.dumps([value, unit], sort_keys=True, default=str)
+
+
+def _column(database, field, columns):
+    """One physical column has one name under any alias; an expression keeps its alias."""
+    return (database, *(columns.get(field) or (field,)))
+
+
+def _same_record(one, other):
+    """Two queries may select different identifiers of one record; the shared ones must agree."""
+    shared = one.keys() & other.keys()
+    return bool(shared) and all(one[k] == other[k] for k in shared)
+
+
+def _said(entity, column, observations):
+    """Every value these observations give this column of this record; None when they don't."""
+    found = [values for other, name, values in observations if name == column and _same_record(entity, other)]
+    return set().union(*found) if found else None
+
+
+def _with_earlier(trace, business):
+    """
+    The new lookup, plus the verified ones before it that say something it does not.
+
+    A second lookup usually asks for what the first left out (the delivery method, then the
+    signing date), so the reply needs both. Where they contradict each other about a column of
+    the same record, the later one stands alone. So does a later one after a bare total: with
+    no record to tie it to, nobody could tell two totals apart. Each lookup keeps its own
+    payload, because its cells are verified against the query they came from.
+    """
+    known, kept = _observations(trace), []
+    for lookup in lookups(business):
+        if lookup.get("outcome") != "evidence" or not lookup.get("evidence") or lookup.get("evidence_issues"):
+            continue
+        observed = _observations(lookup)
+        others = [(values, _said(entity, column, known)) for entity, column, values in observed]
+        if (all(entity for entity, _, _ in observed) and any(said is None or values - said for values, said in others)
+                and not any(values and said and values.isdisjoint(said) for values, said in others)):
+            kept.append({k: v for k, v in lookup.items() if k not in {"earlier_lookups", "followup_unverified"}})
+            known += observed
+    return {**trace, "earlier_lookups": kept} if kept else dict(trace)
+
+
 def collect_evidence(evidence, trajectory=(), *, lookup_goal=None):
     """One reference order shared by the reply, API, checkpoint and review card."""
     knowledge = dict(evidence.get("knowledge") or {})
@@ -69,6 +140,8 @@ def collect_evidence(evidence, trajectory=(), *, lookup_goal=None):
                     business = {**business, "limited_lookups": [*business.get("limited_lookups", []), *limited["limited_lookups"]]}
                 else:
                     business = limited
+            elif trace.get("outcome") == "evidence" and trace.get("evidence"):
+                business = _with_earlier(trace, business)
             else:
                 business = restrict_lookup(trace, lookup_goal) if is_empty_trace(trace) else dict(trace)
     unique = {}
@@ -292,7 +365,8 @@ def visible_column_description(meaning, language="zh"):
 def render_cells(cells, language="zh", *, include_metadata=True, model_context=False, staff_draft=False):
     groups = {}
     for cell in cells:
-        key = (cell["database"], cell["step_index"], cell["row_index"])
+        # Two lookups in one turn can both have a first row of a first step.
+        key = (cell["database"], cell["step_index"], cell["row_index"], cell.get("query_hash"), cell["as_of"])
         groups.setdefault(key, []).append(cell)
     lines = []
     for index, group in enumerate(groups.values(), 1):
@@ -326,6 +400,23 @@ def render_cells(cells, language="zh", *, include_metadata=True, model_context=F
     if model_context and any(cell.get("unit") == COUNT_UNIT for cell in cells):
         lines.append(COUNT_LEGEND)
     return "\n".join(lines)
+
+
+def shown_cells(business):
+    """Verified cells and unregistered fields of the turn's lookups, latest first, each value once."""
+    shown, known = [], []
+    for lookup in lookups(business):
+        payload = lookup.get("evidence_payload") or {}
+        cells = [*lookup["evidence"], *verified_nulls(payload)]
+        if known:
+            columns = [dict(source_columns(step["final_sql"])) for step in payload["steps"]]
+            # Identifiers stay: they head the record and keep its [n] in step with the evidence view.
+            cells = [c for c in cells if c["field"] in c["entity_keys"] or _value(c["value"], c["unit"]) not in (
+                _said(c["entity_keys"], _column(c["database"], c["field"], columns[c["step_index"]]), known) or ())]
+        shown += cells
+        if business.get("earlier_lookups"):
+            known += _observations(lookup)
+    return shown
 
 
 def verified_nulls(data):
@@ -383,8 +474,7 @@ def render_draft(knowledge, business, facts=None, language="zh", *, knowledge_st
     if business and business.get("attempted"):
         cells, issues = business.get("evidence", []), business.get("evidence_issues", [])
         if cells:
-            missing = verified_nulls(business.get("evidence_payload") or {})
-            parts.append(render_cells([*cells, *missing], language, staff_draft=True))
+            parts.append(render_cells(shown_cells(business), language, staff_draft=True))
             if business.get("unanswered") or business.get("followup_unverified"):
                 # Fixed wording: which part is missing was written by the downstream's model.
                 parts.append("These records do not cover everything that was asked." if english else

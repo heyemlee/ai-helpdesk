@@ -15,7 +15,7 @@ from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from app.core.actor import ActorContext
-from app.core.business_facts import fresh, verified_cells
+from app.core.business_facts import fresh, lookups_hold
 from app.core.metrics import CASE_ACTIONS, CASE_REJECTIONS
 from app.core.policy_scope import PolicyScope
 from app.core.text_lang import EN, ZH, reply_language
@@ -803,10 +803,8 @@ class CaseService:
         if refs and (self.knowledge_base is None or not await self.knowledge_base.validate_policy_refs(refs, conn=conn, lock=lock)):
             return False
         for entry in evidence:
-            if entry.get("source") == "business_query" and entry.get("evidence"):
-                cells, issues = verified_cells(entry.get("evidence_payload") or {})
-                if issues or cells != entry["evidence"]:
-                    return False
+            if entry.get("source") == "business_query" and entry.get("evidence") and not lookups_hold(entry):
+                return False
             if entry.get("source") == "business_query":
                 from app.core.lookup_scope import assess_lookup, goal_matches, is_empty_trace
                 if is_empty_trace(entry):

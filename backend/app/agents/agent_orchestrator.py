@@ -496,6 +496,7 @@ class BaseAgent:
         from app.core.business_facts import (
             collect_evidence,
             conversational_only,
+            lookups_hold,
             render_draft,
             verified_cells,
         )
@@ -512,6 +513,8 @@ class BaseAgent:
         if business.get("evidence"):
             cells, issues = verified_cells(business.get("evidence_payload") or {})
             business.update(evidence=cells, evidence_issues=issues)
+            if business.get("earlier_lookups"):
+                business["earlier_lookups"] = [v for v in business["earlier_lookups"] if lookups_hold(v)]
         earlier = self._earlier_policies_used(req, fallback, sources, business)
         if earlier and req.policy_ref_validator is not None and await req.policy_ref_validator(earlier):
             sources = [*sources, *earlier]

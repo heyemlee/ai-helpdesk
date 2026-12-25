@@ -277,9 +277,8 @@ def knowledge_grounding(text, trace):
 
 def business_grounding(text, trace):
     """Field descriptions explain meaning; numbers inside them are not facts."""
-    from app.core.business_facts import render_cells, verified_nulls
-    return render_cells([*trace["evidence"], *verified_nulls(trace.get("evidence_payload") or {})],
-                        include_metadata=False) if trace.get("evidence") else text
+    from app.core.business_facts import render_cells, shown_cells
+    return render_cells(shown_cells(trace), include_metadata=False) if trace.get("evidence") else text
 
 
 _ROW_CAP_RE = re.compile(r"\b(?:LIMIT|OFFSET|FETCH|TOP)\b", re.I)

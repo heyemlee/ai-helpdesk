@@ -1921,11 +1921,10 @@ async def _resume_frames(req: ChatRequest, conv_id: str, user_id: str, checkpoin
     meta = checkpoint.get("meta") or {}
     refs = meta.get("knowledge_sources") or []
     business = meta.get("business_data") or {}
-    from app.core.business_facts import verified_cells
+    from app.core.business_facts import lookups_hold
     invalid = bool(refs and (_knowledge_base is None or not await _knowledge_base.validate_policy_refs(refs)))
     if business.get("evidence"):
-        cells, issues = verified_cells(business.get("evidence_payload") or {})
-        invalid = invalid or bool(issues) or cells != business["evidence"]
+        invalid = invalid or not lookups_hold(business)
     from app.core.lookup_scope import assess_lookup, goal_matches, is_empty_trace
     if is_empty_trace(business):
         goal = checkpoint.get("lookup_goal") or meta.get("lookup_goal")

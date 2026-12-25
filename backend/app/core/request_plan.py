@@ -557,7 +557,7 @@ def _supported_coverage_scope(scope):
 
 def visible_coverage_note(coverage, business, language="zh", *, at=None):
     """Recheck concrete limitations; a saved planner verdict cannot publish facts."""
-    from app.core.business_facts import verified_cells, verified_nulls
+    from app.core.business_facts import lookups, verified_cells, verified_nulls
 
     if not isinstance(coverage, dict) or not _supported_coverage_scope(plan := coverage.get("request_scope")):
         return ""
@@ -565,6 +565,14 @@ def visible_coverage_note(coverage, business, language="zh", *, at=None):
     cells, issues = verified_cells(data, at=at)
     nulls = verified_nulls(data)
     checked = request_coverage(plan, data, cells, nulls, issues, at=at)
+    # What an earlier lookup of the turn established is shown too, so it isn't missing.
+    established = {
+        role for lookup in lookups(business)[1:]
+        for payload in [lookup.get("evidence_payload") or {}]
+        for role, value in request_coverage(
+            plan, payload, verified_cells(payload, at=at)[0], verified_nulls(payload), [], at=at)["roles"].items()
+        if value["status"] in {"value", "proven_null"}
+    }
     targets = plan.get("targets", [])
     target = targets[0] if len(targets) == 1 else None
 
@@ -615,11 +623,12 @@ def visible_coverage_note(coverage, business, language="zh", *, at=None):
                 date_meanings = dates
         missing = {
             role: value for role, value in checked["roles"].items()
-            if (value["status"] in {"omitted", "wrong_target"} and observed_scope(role, value["status"]))
+            if role not in established and (
+                (value["status"] in {"omitted", "wrong_target"} and observed_scope(role, value["status"]))
             or (value["status"] == "unsupported" and invalid_value(role) and observed_scope(role, "value"))
             or (value["status"] == "ambiguous" and role in _QUESTION_AMBIGUITIES
                 and role in plan["unresolved_roles"]
-                and not (role == "delivery_date_unspecified" and date_meanings))
+                and not (role == "delivery_date_unspecified" and date_meanings)))
         }
         if missing:
             return coverage_note({"roles": missing}, language)

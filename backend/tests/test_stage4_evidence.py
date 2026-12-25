@@ -293,6 +293,113 @@ def test_a_later_unusable_lookup_keeps_the_records_already_verified(outcome):
     assert collect_evidence({'business_data': later}, [follow, rule])['business_data'] == first
 
 
+def order_lookup(row, *, units=None):
+    """One verified lookup of a turn, with the SQL that names its columns."""
+    raw = evidence_payload([row], units=units or {})
+    step = raw['steps'][0]
+    step['final_sql'] = f"SELECT {', '.join(row)} FROM orders"
+    qh = hashlib.sha256(step['final_sql'].encode()).hexdigest()
+    for cell in raw['evidence']:
+        identity = [step['database'], qh, step['as_of'], 0, 0, cell['field'], cell['value']]
+        cell.update(query_hash=qh, entity={**cell['entity'], 'query_hash': qh},
+                    evidence_id='ev_' + hashlib.sha256(json.dumps(identity, ensure_ascii=False, sort_keys=True).encode()).hexdigest())
+    cells, issues = verified_cells(raw)
+    return {'attempted': True, 'outcome': 'evidence', 'evidence': cells, 'evidence_issues': issues, 'evidence_payload': raw}
+
+
+def collected(*traces):
+    from app.core.business_facts import collect_evidence
+
+    trajectory = [{'tool': 'order_data_query', 'trace': t} for t in traces]
+    first = collect_evidence({'business_data': traces[0]}, trajectory)
+    # The orchestrator stores the result and collects again from the same trajectory.
+    assert collect_evidence(first, trajectory) == first
+    return first['business_data']
+
+
+METHOD = {'order_no': 'SO-1', 'delivery_method': '自送'}
+SIGNED = {'order_no': 'SO-1', 'signed_date': '2026-12-20', 'address': 'Austin, TX'}
+
+
+def test_two_verified_lookups_of_a_turn_are_both_shown():
+    """先查到「自送」，模型再查签收日期：客户两样都要看到，以前只剩后一次的。"""
+    from app.core.business_facts import lookups_hold
+    from app.tools.turn_tools import business_grounding
+
+    first, later = order_lookup(METHOD), order_lookup(SIGNED)
+    kept = collected(first, later)
+    assert kept == {**later, 'earlier_lookups': [first]} and lookups_hold(kept)
+    draft = render_draft([], kept)
+    for text in (draft, business_grounding('', kept)):
+        assert all(value in text for value in ('自送', '2026-12-20', 'Austin, TX'))
+    # 两次查询都是第一步第一行，编号不能并成一条
+    assert draft.index('2026-12-20') < draft.index('[2]') < draft.index('自送')
+
+
+def test_a_value_both_lookups_returned_is_shown_once():
+    kept = collected(order_lookup({**METHOD, 'order_status': '已签收'}), order_lookup({**SIGNED, 'order_status': '已签收'}))
+    draft = render_draft([], kept)
+    assert draft.count('已签收') == 1 and '自送' in draft
+
+
+def test_a_lookup_that_adds_nothing_is_not_kept():
+    later = order_lookup({**METHOD, **SIGNED})
+    assert collected(order_lookup(METHOD), later) == later
+    assert collected(later, later) == later
+
+
+@pytest.mark.parametrize('extra', [{}, {'id': 7}])
+def test_lookups_that_contradict_each_other_leave_only_the_later_one(extra):
+    """同一张订单的同一列给出两个值：不能都当真，用后一次查到的。标识列不一样多也认得出来。"""
+    later = order_lookup({**SIGNED, 'delivery_method': '自提', **extra})
+    assert collected(order_lookup(METHOD), later) == later
+
+
+def test_lookups_of_different_orders_are_both_kept():
+    other = order_lookup({'order_no': 'SO-2', 'delivery_method': '自提'})
+    draft = render_draft([], collected(order_lookup(METHOD), other))
+    assert 'SO-1' in draft and '自送' in draft and 'SO-2' in draft and '自提' in draft
+
+
+def test_a_bare_total_is_still_replaced_by_the_later_lookup():
+    total = order_lookup({'order_count': 5}, units={'order_count': 'count'})
+    later = order_lookup({'delayed_count': 2}, units={'delayed_count': 'count'})
+    assert total['evidence'] and collected(total, later) == later
+
+
+def test_three_lookups_and_an_unusable_last_one_keep_every_record():
+    first, second = order_lookup(METHOD), order_lookup(SIGNED)
+    third = order_lookup({'order_no': 'SO-1', 'order_status': '已签收'})
+    assert collected(first, second, third)['earlier_lookups'] == [second, first]
+    failed = {'attempted': True, 'outcome': 'failed', 'evidence': [], 'evidence_issues': ['failed']}
+    kept = collected(first, second, third, failed)
+    draft = render_draft([], kept)
+    assert kept['followup_unverified'] and all(v in draft for v in ('自送', '2026-12-20', '已签收'))
+
+
+async def test_an_earlier_lookup_that_expired_is_dropped_before_the_reply():
+    from types import SimpleNamespace as NS
+
+    from app.agents.agent_orchestrator import BaseAgent
+    from app.core.business_facts import lookups_hold
+
+    first, later = order_lookup(METHOD), order_lookup(SIGNED)
+    first['evidence_payload']['observed_at'] = '2020-01-01T00:00:00+00:00'
+    assert not lookups_hold({**later, 'earlier_lookups': [first]})
+    req = NS(fact_evidence={'business_data': first}, response_language='zh', message='收货方式', policy_ref_validator=None,
+             turn=NS(trajectory=[{'tool': 'order_data_query', 'trace': t} for t in (first, later)]))
+    rendered = await BaseAgent(None, 'unused')._factual_text(req, '')
+    assert '2026-12-20' in rendered and '自送' not in rendered
+
+
+def test_earlier_lookups_survive_the_event_log_as_text():
+    from app.events.shapes import merge_trace, split_trace
+
+    kept = collected(order_lookup(METHOD), order_lookup(SIGNED))
+    structure, text = split_trace(kept)
+    assert '自送' not in json.dumps(structure, ensure_ascii=False) and merge_trace(structure, text) == kept
+
+
 @pytest.mark.parametrize('observed_at', [None, '2020-01-01T00:00:00Z'])
 def test_image_evidence_never_refreshes_age_from_snapshot(observed_at):
     from test_attachments import evidence, extraction
