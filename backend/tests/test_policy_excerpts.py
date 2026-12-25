@@ -67,6 +67,10 @@ def test_an_excerpt_keeps_whom_it_covers_and_shows_what_was_left_out():
      [GAP, "免费存放 14 天。", "超过 14 天每周 40 美元。"]),
     ("Returns are accepted. Unless custom made. Unless opened. We ship daily.", "Returns are accepted.",
      ["Returns are accepted.", "Unless custom made.", "Unless opened.", GAP]),
+    ("标准送货费 95 美元。以上价格不含税。该费用不退。周末不送。", "标准送货费 95 美元。",
+     ["标准送货费 95 美元。", "以上价格不含税。", "该费用不退。", GAP]),
+    ("Delivery is $95. This fee does not apply over $5000. We ship daily.", "Delivery is $95.",
+     ["Delivery is $95.", "This fee does not apply over $5000.", GAP]),
     ("We ship daily. Samples cost $5. They are refunded.", "They are refunded.", [GAP, "Samples cost $5.", "They are refunded."]),
 ])
 def test_a_sentence_brings_its_exception_and_what_it_refers_to(text, cited, kept):

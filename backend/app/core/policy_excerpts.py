@@ -5,7 +5,7 @@
 （2026-12-25 生产实测：「送货改期要提前多久？」）。现在给模型看的每一句前面带一个记号，模型在末尾列出
 用到的几句（[[cite:…]]），程序照登这几句的原文。模型只挑句子，写不进自己的话。
 
-摘句最怕丢条件，所以「适用范围」那句一定带上，句子和它的例外、和它所指的上一句也一起带。
+摘句最怕丢条件，所以「适用范围」那句一定带上，句子和它的例外、限定、和它所指的上一句也一起带。
 """
 from __future__ import annotations
 
@@ -21,8 +21,7 @@ _SCOPE_RE = re.compile(r"\s*(?:适用范围|适用对象|scope\b|applies to\b)",
 _HEADER_RE = re.compile(rf"{_SCOPE_RE.pattern}|\s*(?:生效日期|effective\b)", re.I)
 # 开头是例外或转折：前一句的条件在这里
 _EXCEPTION = r"但|不过|然而|除|例外|否则|只有|仅|(?:but|however|except|unless|otherwise|only)\b"
-_EXCEPTION_RE = re.compile(rf"\s*(?:{_EXCEPTION})", re.I)
-# 开头指着上一句说：单独看不知道说的是什么
+# 或者指着上一句说：单独看不知道说的是什么，少了它上一句又缺了限定。两句总是一起登
 _REFERS_BACK_RE = re.compile(rf"\s*(?:{_EXCEPTION}|该|此|这|其|上述|以上|超过|(?:this|these|that|those|it|they|such)\b)", re.I)
 
 _ASKS_COST_RE = re.compile(r"多少钱|几块钱|收费|收钱|要钱|费用|运费|手续费|价格|免费|扣多少|\b(?:how much|fees?|costs?|charged?|charges|prices?|free)\b", re.I)
@@ -77,7 +76,7 @@ def excerpt(text: str, cites) -> str | None:
         return None
     kept |= {i for i, s in enumerate(whole) if _SCOPE_RE.match(s)}
     for i in range(1, len(whole)):
-        if i - 1 in kept and _EXCEPTION_RE.match(whole[i]):
+        if i - 1 in kept and _REFERS_BACK_RE.match(whole[i]):      # 例外，或「以上价格不含税」这类限定
             kept.add(i)
     for i in range(len(whole) - 1, 0, -1):
         if i in kept and _REFERS_BACK_RE.match(whole[i]):
