@@ -240,6 +240,20 @@ _ASK_RULE = (
     "listed above. The system asks the customer for them in fixed wording; a request written only in your answer "
     "may not be shown. Leave the marker out if nothing is missing, if the customer already gave it, or if you hand off."
 )
+# 用到了哪几句政策。模型只能点句子，照登的是原文（core/policy_excerpts.py）
+_CITE_RULE = (
+    "\n\n[用到的政策句子 / Policy sentences used]\n"
+    "知识库检索结果里每句话前面有一个记号，例如〔bqktv〕。用到了知识库时，在转人工标记的上一行单独写一个标记，"
+    "列出回答客户这个问题要用的那几句，用英文逗号分开，例如 [[cite:bqktv,mzrwd]]。系统会把这几句原文发给客户。"
+    "直接回答问题的句子、它的条件和例外、以及会改变答案的句子（例如停工期、不适用的情形）都要列；"
+    "只是主题相近、客户没问到的不要列。检索结果里没有一句用得上时写 [[cite:none]]。正文里不要写这些记号。\n"
+    "Each sentence in the knowledge base results starts with a tag such as 〔bqktv〕. If you used the results, write one "
+    "marker alone on the line above the handoff marker, listing the sentences that answer this question, for example "
+    "[[cite:bqktv,mzrwd]]. The system sends those sentences to the customer word for word. Include the conditions and "
+    "exceptions of the answer and anything that changes it, such as a shutdown period; leave out sentences that are only "
+    "on a similar topic. Write [[cite:none]] if no sentence helps. Do not put the tags in your answer."
+)
+_CITE_TRAILER_RE = re.compile(r"\[\[\s*cite\b([^\]\n]*)\]{0,2}", re.I)
 # 写坏了的（没闭合、名字不认识）也要摘干净，不能漏给客户
 _ASK_TRAILER_RE = re.compile(r"\[\[\s*ask\b([^\]\n]*)\]{0,2}", re.I)
 
@@ -250,6 +264,7 @@ class _Trailers:
     def __init__(self) -> None:
         self.handoff: bool | None = None      # None = 没声明，退回关键词判断
         self._asks: set[str] = set()
+        self.cites: set[str] | None = None    # 用到的政策句子的记号；None = 没声明
 
     @property
     def asks(self) -> list[str]:
@@ -260,6 +275,9 @@ class _Trailers:
         if markers:
             self._asks.update(re.findall(r"[a-z_]+", " ".join(markers).lower()))
             text = _ASK_TRAILER_RE.sub("", text).rstrip()
+        if cited := _CITE_TRAILER_RE.findall(text):
+            self.cites = (self.cites or set()) | set(re.findall(r"[a-z]+", " ".join(cited).lower())) - {"none"}
+            text = _CITE_TRAILER_RE.sub("", text).rstrip()
         text, seen = BaseAgent._split_handoff_trailer(text)
         if seen is not None:
             self.handoff = self.handoff is True or seen
@@ -520,11 +538,56 @@ class BaseAgent:
             sources = [*sources, *earlier]
         selected["knowledge"]["sources"] = sources
         req.fact_evidence.update(selected)
-        rendered = render_draft(sources, business, language=language, knowledge_state=selected["knowledge"], lookup_goal=goal)
+        shown = self._relevant_policies(req, fallback, sources, business, trailers.cites if trailers else None)
+        rendered = render_draft(shown, business, language=language, knowledge_state=selected["knowledge"], lookup_goal=goal)
         return f"{ask}\n\n{rendered}" if ask else rendered
 
     @staticmethod
-    def _earlier_policies_used(req, answer, sources, business) -> list[dict[str, Any]]:
+    def _policy_check(req, answer, business):
+        """这几段政策（加上业务记录）给回答作证时，还有几处没有依据。"""
+        from app.tools.turn_tools import business_grounding
+        # 另起一个守卫：这里只是比对，不能算进线上的拦截统计
+        policy, records = AnswerPolicy(), business_grounding("", business)
+
+        def blocked(texts) -> int:
+            return policy.enforce(answer, [records, *texts], reference_times=req.reference_times,
+                                  customer_said=req.customer_said).blocked_count
+        return blocked
+
+    def _relevant_policies(self, req, answer, sources, business, cites) -> list[dict[str, Any]]:
+        """
+        每段政策只留模型点到的句子（`quoted`），没点到的只报名字；序号不变，照旧对得上依据卡片。
+
+        只有点到了别的句子，才省掉没点到的正文。没标、标的一句也对不上、标了「都用不上」，都照登全文：
+        模型说一句「都用不上」就让客户看不到任何政策，判断错了没有东西能发现。
+        客户问了费用或时限、点到的句子里却没有的，照登全文（见 `missed`）；问时间的，停工和放假的句子一定带上；
+        没点到、但明显和问题有关的政策，说了「不能、必须」的句子也带上（见 `limits`）。
+        模型的回答靠哪段才站得住、它却没点全的，那段也照登全文：它自己说了 48 小时，客户不能看不到 48 小时那句。
+        """
+        from app.core.policy_excerpts import cited, closures, excerpt, limits, missed
+        if not cites or not sources:
+            return sources
+        texts = [ref.get("content") or ref.get("excerpt") or "" for ref in sources]
+        quoted = [excerpt(text, cites) or "" for text in texts]
+        if not any(quoted):
+            return sources
+        quoted = [excerpt(text, cites | closures(req.message, text)
+                          | limits(req.message, ref.get("title") or "", text)) or ""
+                  for ref, text in zip(sources, texts, strict=True)]
+        for i in missed(req.message, texts, [cited(text, cites) for text in texts]):
+            quoted[i] = texts[i]
+        blocked = self._policy_check(req, answer, business)
+        missing = blocked(quoted) - blocked(texts)
+        for i, text in enumerate(texts):
+            if missing <= 0:
+                break
+            fuller = [*quoted[:i], text, *quoted[i + 1:]]
+            if (left := blocked(fuller) - blocked(texts)) < missing:
+                quoted, missing = fuller, left
+        return [ref if quote == text else {**ref, "quoted": quote}
+                for ref, text, quote in zip(sources, texts, quoted, strict=True)]
+
+    def _earlier_policies_used(self, req, answer, sources, business) -> list[dict[str, Any]]:
         """
         回答靠哪几条前几轮的政策才站得住。模型的话不发给客户，这一轮又没搜到那条政策的话，
         得把原文再给一次，不然客户问「要提前多久」，回复里没有答案。
@@ -532,14 +595,11 @@ class BaseAgent:
         earlier = getattr(req, "earlier_policies", None) or []
         if not earlier:
             return []
-        from app.tools.turn_tools import business_grounding, knowledge_grounding
-        # 另起一个守卫：这里只是比对，不能算进线上的拦截统计
-        policy = AnswerPolicy()
-        base = [knowledge_grounding("", {"sources": sources}), business_grounding("", business)]
+        from app.tools.turn_tools import knowledge_grounding
+        base, check = knowledge_grounding("", {"sources": sources}), self._policy_check(req, answer, business)
 
         def blocked(extra):
-            return policy.enforce(answer, [*base, *extra], reference_times=req.reference_times,
-                                  customer_said=req.customer_said).blocked_count
+            return check([base, *extra])
 
         shown = {(s.get("doc_id"), s.get("chunk_id")) for s in sources}
         without, used = blocked([]), []
@@ -788,7 +848,7 @@ class BaseAgent:
         工具循环打开时多一段工具使用规则，放在 Skills 前面：它对同一个专家每轮都一样，
         前缀越长越稳定，OpenAI 那种按前缀自动命中的缓存越吃得到。
         """
-        prompt = self.system_prompt + _LANGUAGE_RULE + _HANDOFF_RULE + _ASK_RULE + (_TOOL_RULE if tools else "")
+        prompt = self.system_prompt + _LANGUAGE_RULE + _HANDOFF_RULE + _ASK_RULE + _CITE_RULE + (_TOOL_RULE if tools else "")
         if not skill_prompt:
             return prompt
         return f"{prompt}\n\n[动态 Skills]\n{skill_prompt}"
@@ -1169,6 +1229,7 @@ class BaseAgent:
                 "confidence": response.confidence, "escalate": response.escalate,
                 "declared": None if declared is None else ("yes" if declared else "no"),
                 "asks": trailers.asks if trailers else [],
+                "cites": None if trailers is None or trailers.cites is None else len(trailers.cites),
                 "inferred": inferred, "grounded": grounded, "chars": len(response.content),
                 "sent_chars": sent_chars, "unavailable_reason": response.unavailable_reason,
             }, {"text": response.content}, agent=self.key)

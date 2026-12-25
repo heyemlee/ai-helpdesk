@@ -565,20 +565,32 @@ def render_draft(knowledge, business, facts=None, language="zh", *, knowledge_st
         else:
             parts.append("The policy lookup was not completed or verified; publication and applicability remain unknown."
                          if english else "政策查询尚未完成或通过核验，不能确定发布状态与适用性。")
+    unquoted = []
     for index, ref in enumerate(knowledge or [], 1):
+        # `quoted` holds only the sentences the question needs (core/policy_excerpts.py); empty for a
+        # policy that has none, which is then named below. The number still points at the same card in
+        # the evidence panel, which holds the whole passage.
+        if ref.get("quoted") == "":
+            unquoted.append(f"[P{index}] {display(ref.get('title', ''))}")
+            continue
         policy = {k: display(v) for k, v in (ref.get("policy") or {}).items()}
-        body = ref.get("content") or ref.get("excerpt") or ""
+        body = ref.get("quoted") or ref.get("content") or ref.get("excerpt") or ""
         if body and ref.get("policy_revision"):
+            part = "" if not ref.get("quoted") else " (relevant sentences only)" if english else "（只列相关条款）"
             heading = (f"Policy excerpt [P{index}]: {display(ref.get('title', ''))} (version {policy.get('version', '')}; "
                        f"product {policy.get('product')}; region {policy.get('region')}; audience {policy.get('audience')}; "
-                       f"as of {ref.get('policy_as_of', '')})" if english else
+                       f"as of {ref.get('policy_as_of', '')}){part}" if english else
                        f"政策摘录 [P{index}]：{display(ref.get('title', ''))}（版本 {policy.get('version', '')}；"
                        f"产品 {policy.get('product')}；区域 {policy.get('region')}；受众 {policy.get('audience')}；"
-                       f"适用时点 {ref.get('policy_as_of', '')}）")
+                       f"适用时点 {ref.get('policy_as_of', '')}）{part}")
             parts.append(heading + "\n" + "\n".join("> " + line for line in body.splitlines()))
             expiry = policy.get("expires_at") if (ref.get("policy") or {}).get("expires_at") else ("Not set" if english else "未设置")
             parts.append(f"Effective: {policy.get('effective_at', '')}; expires: {expiry}" if english else
                          f"生效时点：{policy.get('effective_at', '')}；失效时点：{expiry}")
+    if unquoted:
+        # The model judged these irrelevant and may be wrong: the reader has to know they exist
+        parts.append(f"Also found but not quoted here: {'; '.join(unquoted)}. Just ask if one of them matters to you." if english else
+                     f"另外查到、这里没有摘录的政策：{'；'.join(unquoted)}。如果和您的情况有关，可以直接问。")
     for index, (field, fact) in enumerate(rendered_images(facts, at=at), 1):
         source = fact.get("business_source") or {}
         prefix = "Image verified" if english else "图片已核实"

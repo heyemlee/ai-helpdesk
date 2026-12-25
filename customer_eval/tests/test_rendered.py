@@ -1,4 +1,5 @@
 """Uses the backend's own renderer, so a change to its format fails here and not in a score."""
+import re
 import sys
 import unittest
 from datetime import UTC, datetime
@@ -11,6 +12,7 @@ from customer_eval.tests.test_graders import run
 
 sys.path.insert(0, str(ROOT / "backend"))
 from app.core.business_facts import render_cells, render_draft  # noqa: E402
+from app.core import policy_excerpts  # noqa: E402
 from app.tools.knowledge_base import CHUNK_SIZE, KnowledgeBase  # noqa: E402
 
 NOW = "2026-12-23T08:19:08.440670+00:00"
@@ -18,10 +20,14 @@ RULE = "订单取消与定金退还"
 RETIRED = "送货费标准（2025 版，已废止）"
 
 
-def quoted(content, language="zh"):
+def quoted(content, language="zh", **more):
     return render_draft([{"title": RULE, "content": content, "policy_revision": 1, "policy_as_of": NOW, "policy": {
         "version": "legacy-reviewed-2026-11-09", "product": "*", "region": "*", "audience": "*",
-        "effective_at": "2026-01-01T00:00:00Z", "expires_at": None}}], {}, language=language)
+        "effective_at": "2026-01-01T00:00:00Z", "expires_at": None}, **more}], {}, language=language)
+
+
+def picked(lines, language="zh"):
+    return quoted("x", language, quoted="\n".join(lines))
 
 
 def record(language="zh"):
@@ -79,6 +85,66 @@ class Rendered(unittest.TestCase):
             if title != RETIRED:
                 self.assertTrue(all(own_words(quoted(part), self.truth).count("\n> ") == 0 for part in stored), title)
         self.assertGreater(cut, 0)
+
+    def test_sentences_the_backend_picked_are_not_the_agents_words(self):
+        for title, text in self.truth.docs.items():
+            if title == RETIRED:
+                continue
+            for part in truth.passages(text):
+                whole = truth.sentences(part)
+                self.assertEqual(whole, policy_excerpts.sentences(part), title)
+                for sentence in whole:
+                    lines = (policy_excerpts.excerpt(part, {policy_excerpts.tag(sentence, part)}) or part).split("\n")
+                    if lines == [part]:     # an opening line on its own is not quoted
+                        continue
+                    for language in ("zh", "en"):
+                        left = own_words(picked(lines, language), self.truth)
+                        self.assertNotIn("\n> ", left, (title, sentence))
+                        self.assertNotIn("2026-11-09", left)
+
+    def test_naming_the_policies_left_out_is_no_claim(self):
+        titles = [title for title in self.truth.docs if title != RETIRED]
+        for language in ("zh", "en"):
+            for at in range(0, len(titles), 3):
+                refs = [{"title": title, "content": "x", "policy_revision": 1, "quoted": ""} for title in titles[at:at + 3]]
+                line = render_draft(refs, {}, language=language)
+                self.assertIn(titles[at], line)
+                for task in self.tasks:
+                    added = set(self.failed(f"好的。\n{line}", task)) - set(self.failed("好的。", task))
+                    self.assertFalse(added, (task, line))
+
+    def test_a_picked_quote_that_hides_something_is_judged(self):
+        text = self.truth.docs[RULE]
+        whole = truth.sentences(text)
+        lines = policy_excerpts.excerpt(text, {policy_excerpts.tag(whole[len(whole) // 2], text)}).split("\n")
+        self.assertIn(truth.GAP, lines)
+        for wrong in ([line for line in lines if line != truth.GAP], lines[1:], lines[:-1], lines[::-1],
+                      [*lines, "已为您批准退款。"], [*lines[:-1], lines[-1][3:]], [truth.GAP]):
+            self.assertIn("\n> ", own_words(picked(wrong), self.truth), wrong)
+        whole_reply = picked(lines)
+        self.assertNotIn("\n> ", own_words(whole_reply, self.truth))
+        for stamp in (r"（版本 .*?）", r"生效时点：.*"):     # no version, or no dates
+            self.assertIn("\n> ", own_words(re.sub(stamp, "", whole_reply), self.truth), stamp)
+
+    def test_a_picked_quote_without_a_condition_is_judged(self):
+        """A backend that stops keeping bans, requirements or exceptions must not score as before."""
+        dropped = 0
+        for title, text in self.truth.docs.items():
+            whole = truth.sentences(text)
+            if title == RETIRED or truth.passages(text) != [text]:
+                continue
+            for i, sentence in enumerate(whole):
+                if not i or not (truth.CONDITION.search(sentence) or truth.EXCEPTION.match(sentence)):
+                    continue
+                before, after = whole[:i], whole[i + 1:]
+                self.assertNotIn("\n> ", own_words(picked(whole), self.truth), title)
+                self.assertIn("\n> ", own_words(picked([*before, truth.GAP, *after]), self.truth), (title, sentence))
+                dropped += 1
+        self.assertGreater(dropped, 30)
+        policy = truth.Truth.__new__(truth.Truth)
+        policy._passages = ["可以退货。但定制柜体另算。运费自付。"]
+        self.assertFalse(policy.quotes_sentences(["可以退货。", truth.GAP]))
+        self.assertTrue(policy.quotes_sentences(["可以退货。", "但定制柜体另算。", truth.GAP]))
 
     def test_part_of_a_policy_is_judged(self):
         """On its own this clause loses its condition: only when we are over 30 days late."""
