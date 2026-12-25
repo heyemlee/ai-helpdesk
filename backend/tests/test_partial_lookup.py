@@ -238,6 +238,10 @@ RULE = "改期须至少提前 48 小时提出"
 
 @pytest.mark.parametrize("answer,said", [
     ("I wouldn’t count on 24 hours for your order.", NEIGHBOR),
+    ("You can't count on 24 hours.", NEIGHBOR),
+    ("You can’t rely on 24 hours for your order.", NEIGHBOR),
+    ("You cannot count on 24 hours.", NEIGHBOR),
+    ("You can not count on 24 hours.", NEIGHBOR),
     ("Please don't rely on your neighbor's 24 hours.", NEIGHBOR),
     ("**24 hours** does not apply to your order; it needs 48 hours.", NEIGHBOR),
     ("不能按邻居说的 24 小时算，要提前 48 小时。", "邻居说提前 24 小时就行"),
@@ -258,6 +262,8 @@ def test_telling_the_customer_their_number_does_not_apply_is_no_promise(answer, 
     "I wouldn't count on 24 hours, but we will deliver within 24 hours.",
     "I wouldn't count on 24 hours; it takes 3 days.",
     "I wouldn't count on 24 days.",
+    "You can count on 24 hours.",
+    "You can't count on 24 hours, but we will deliver within 24 hours.",
     "可以，提前 24 小时就行。",
     "不超过 24 小时就能送到。",
 ])

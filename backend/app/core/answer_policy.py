@@ -245,7 +245,7 @@ def _duration_of(norm: str) -> _Duration | None:
 # 客户自己报的时长，我们说「不能按这个算」：是在否认，不是承诺。只认时长就是被否认的那个东西的
 # 几种说法；「不超过 24 小时」「won't take more than 24 hours」这类带否定词的承诺不在里面。
 _DENIED_BEFORE_RE = re.compile(
-    r"(?:\b(?:would|do|does|can|could|should)(?:n['’]t|\s+not)|\bcannot)\s+"
+    r"(?:\b(?:would|do|does|could|should)(?:n['’]t|\s+not)|\bcan(?:['’]t|\s*not))\s+"
     r"(?:count|rely|depend|bank)\s+on\s+(?:(?:the|that|a|your\s+neighbou?r['’]s)\s+)?$"
     r"|(?:不能|不要|不应|别)(?:按|照|依据|参照)\s*(?:(?:您|你)?邻居(?:说)?的\s*)?$", re.I)
 _DENIED_AFTER_RE = re.compile(
