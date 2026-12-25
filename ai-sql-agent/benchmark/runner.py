@@ -966,7 +966,7 @@ class BenchmarkRunner:
         """
         生产入口对这句话的路由：(route, signals)；没给 router 时是 ("", [])。
 
-        上下文是空的会话——客服每次委派带的是这一轮的原话，这里按会话里的第一句算。
+        上下文是空的会话——客服每次委派带的是这一轮的原话，这里按会话里的第一句算，并照 A2A 入口标成委派。
         """
         if self.router is None:
             return "", []
@@ -975,7 +975,7 @@ class BenchmarkRunner:
         context = ConversationMemoryContext(
             short_term=ShortTermContext(session_id="benchmark", user_id="benchmark")
         )
-        decision = self.router.route(query, context)
+        decision = self.router.route(query, context, delegated=True)
         return decision.route.value, list(decision.signals)
 
     def _run_item(self, item: Dict) -> BenchmarkItemResult:

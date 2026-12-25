@@ -86,10 +86,13 @@ class DynamicSqlAgentService:
         long_term_top_k: Optional[int] = None,
         access=None,
         mode: Optional[str] = None,
+        delegated: bool = False,
     ) -> RoutedSqlAgentResult:
         """
         mode：这一次的查询模式（pipeline / loop），None 用服务端默认。只有 `/query` 在调用方
         可以切的时候传（`api.query_mode`）；A2A 不传。走数据问答、不查库时用不上。
+
+        delegated：别的 Agent 委派来的，只有 A2A 入口传（见 `DynamicIntentRouter.route`）。
         """
         with stage(
             "memory_context",
@@ -112,7 +115,9 @@ class DynamicSqlAgentService:
             )
 
         with stage("routing", _logger) as routing_stage:
-            decision = self.router.route(query, context)
+            decision = self.router.route(
+                query, context, **({"delegated": True} if delegated else {})
+            )
             routing_stage.set(
                 route=decision.route.value,
                 confidence=decision.confidence,

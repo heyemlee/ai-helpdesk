@@ -919,6 +919,10 @@ data_qa         → 解释历史结果 / 指标口径 / 业务知识,不该重�
 (`ModelCallError` 是 `RuntimeError` 的子类)一律回落规则**。只有取消不回落——
 `RunCancelled` 刻意不继承 `RuntimeError`(见 3.4)。
 
+**例外:别的 Agent 经 A2A 委派来、又带单据编号(如 `J26-00310`)的问题,一定走
+database_query,不问模型。** 调用方只认这一次查到的记录,凭会话里旧结果写的回答它用不了。
+人在数据页直接问(`/query`)不受影响。
+
 对话问答这条路自己也会用到模型。模型不可用时回答会标 `degraded=true`
 (`dynamic_service.py`)——不标的话,调用方拿到一句固定话术加 `degraded=false`,
 看起来就像模型认真答过。

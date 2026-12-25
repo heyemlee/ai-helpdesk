@@ -322,7 +322,7 @@ def _run_and_audit(request: Request, principal, parsed: ParsedMessage, started: 
     try:
         result = request.app.state.service.run(
             user_id=principal.user_id, session_id=parsed.session_id, query=parsed.query,
-            enable_long_term=False, access=principal.policy,
+            enable_long_term=False, access=principal.policy, delegated=True,
         )
     except Exception as exc:
         audit.success = False

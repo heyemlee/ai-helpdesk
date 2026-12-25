@@ -353,6 +353,37 @@ class RoutingTestCase(unittest.TestCase):
             finally:
                 memory.close()
 
+    def test_a_delegated_question_about_a_record_is_always_looked_up(self) -> None:
+        """
+        客户在同一段对话里再确认一次，客服又委派过来。模型以前看到会话里已有结果就选 data_qa，
+        客服拿不到可用的记录，只好说没查到、转人工（模拟客户评测 C01、C02）。
+        """
+        class PrefersChat:
+            calls = 0
+
+            def generate(self, prompt):
+                self.calls += 1
+                return '{"route":"data_qa","confidence":0.98,"reason":"上下文已有结果"}'
+
+        client = PrefersChat()
+        router = DynamicIntentRouter(model_classifier=ModelIntentClassifier(client))
+        context = build_context(sql_result_message())
+        follow_up = (
+            "客户前面说过（只用来看懂他这次问的是什么，和这次说的不一样时以这次为准）：\n"
+            "- 订单号是 J26-00276，门板现在还能换颜色吗？\n客户这次说：\n都到封边了，真的改不了了吗？"
+        )
+        for query in (follow_up, "Does SO-2024-006 need 48 hours' notice, not 24?"):
+            decision = router.route(query, context, delegated=True)
+            self.assertEqual(decision.route, RouteType.DATABASE_QUERY)
+            self.assertEqual(decision.signals, ["delegated_record"])
+        self.assertEqual(client.calls, 0)
+
+        # 人在数据页直接问，或者委派来的问题没指明单据：照旧由模型判
+        self.assertEqual(router.route(follow_up, context).route, RouteType.DATA_QA)
+        for query in ("各状态订单数怎么看？", "Is it 24 hours or 48 hours in 2026-12?"):
+            self.assertEqual(router.route(query, context, delegated=True).route, RouteType.DATA_QA)
+        self.assertEqual(client.calls, 3)
+
 
 if __name__ == "__main__":
     unittest.main()

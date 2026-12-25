@@ -77,6 +77,9 @@ python examples/memory_end_to_end.py
   only if the user has enabled it;
 - with a model API key configured, routing is model-classified, falling back to
   rules when no model is available or its output is malformed;
+- questions delegated by another agent over A2A that name a record number (such
+  as `J26-00310`) always go to `database_query`, without asking the model: the
+  caller only accepts records read for this request. `/query` is unaffected;
 - the routing decision is written into the assistant message's memory metadata.
 
 Example:

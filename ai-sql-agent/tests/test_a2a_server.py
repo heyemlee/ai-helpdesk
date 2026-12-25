@@ -197,6 +197,26 @@ class A2ATest(unittest.TestCase):
         self.assertIn("application/json", r.headers["content-type"])
         self.assertEqual(r.json()["error"]["code"], -32602)
 
+    def test_only_a2a_questions_count_as_delegated(self):
+        """A2A 两种调用都标成委派；人在数据页直接问走 /query，不标。"""
+        get_settings().a2a_streaming = True
+        original, seen = app.state.service.run, []
+
+        def spy(**kw):
+            seen.append(kw.get("delegated", False))
+            return original(**kw)
+        app.state.service.run = spy
+        try:
+            self.client.post("/a2a", json=_rpc("message/send"))
+            with self.client.stream("POST", "/a2a", json=_rpc("message/stream")) as r:
+                r.read()
+            direct = self.client.post("/query", json={
+                "query": "查询准时率低于0.9的供应商名称", "user_id": "u_a2a", "session_id": "s_direct"})
+            self.assertEqual(direct.status_code, 200)
+        finally:
+            app.state.service.run = original
+        self.assertEqual(seen, [True, True, False])
+
     def test_mid_stream_failure_ends_with_a_failed_terminal(self):
         """流中途出错不靠断连表示失败：补一个 failed 终态再关（§5.2）。"""
         get_settings().a2a_streaming = True
