@@ -93,14 +93,16 @@ class Rendered(unittest.TestCase):
                 whole = truth.sentences(part)
                 self.assertEqual(whole, policy_excerpts.sentences(part), title)
                 for sentence in whole:
-                    lines = policy_excerpts.excerpt(part, {policy_excerpts.tag(sentence)}).split("\n")
+                    lines = (policy_excerpts.excerpt(part, {policy_excerpts.tag(sentence, part)}) or part).split("\n")
+                    if lines == [part]:     # an opening line on its own is not quoted
+                        continue
                     for language in ("zh", "en"):
                         self.assertNotIn("\n> ", own_words(picked(lines, language), self.truth), (title, sentence))
 
     def test_a_picked_quote_that_hides_something_is_judged(self):
         text = self.truth.docs[RULE]
         whole = truth.sentences(text)
-        lines = policy_excerpts.excerpt(text, {policy_excerpts.tag(whole[len(whole) // 2])}).split("\n")
+        lines = policy_excerpts.excerpt(text, {policy_excerpts.tag(whole[len(whole) // 2], text)}).split("\n")
         self.assertIn(truth.GAP, lines)
         for wrong in ([line for line in lines if line != truth.GAP], lines[1:], lines[:-1], lines[::-1],
                       [*lines, "已为您批准退款。"], [*lines[:-1], lines[-1][3:]], [truth.GAP]):

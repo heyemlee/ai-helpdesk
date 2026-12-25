@@ -40,17 +40,24 @@ def test_the_model_sees_the_same_text_with_a_tag_on_every_sentence():
 
 
 def test_tags_tell_every_sentence_apart_and_carry_no_number():
-    known = {s for text in DOCS.values() for s in sentences(text)}
-    assert len({tag(s) for s in known}) == len(known) > 300
-    assert all(tag(s).isalpha() and tag(s) != "none" for s in known)
-    line = f"[[cite:{','.join(sorted(tag(s) for s in known)[:40])}]]"
-    assert AnswerPolicy().enforce(line, []).blocked_count == 0
+    tags = [tag(s, text) for text in DOCS.values() for s in sentences(text)]
+    assert len(set(tags)) == len(tags) > 350       # 「生效日期：2026-01-01。」在每条政策里各有各的记号
+    assert all(t.isalpha() and t != "none" for t in tags)
+    assert AnswerPolicy().enforce(f"[[cite:{','.join(tags[:40])}]]", []).blocked_count == 0
+
+
+def test_the_opening_lines_alone_are_no_excerpt():
+    scope, effective = sentences(STORAGE)[:2]
+    assert effective == "生效日期：2026-01-01。" and effective in sentences(OUT_OF_STATE)
+    assert excerpt(STORAGE, {tag(scope, STORAGE), tag(effective, STORAGE)}) is None
+    cites = {tag(effective, STORAGE), tag(_of(STORAGE, "免费存放 14 天"), STORAGE)}
+    assert effective in excerpt(STORAGE, cites) and excerpt(OUT_OF_STATE, cites) is None
 
 
 def test_an_excerpt_keeps_whom_it_covers_and_shows_what_was_left_out():
-    assert excerpt(DELIVERY, {tag(RULE)}).split("\n") == [sentences(DELIVERY)[0], GAP, RULE, GAP]
+    assert excerpt(DELIVERY, {tag(RULE, DELIVERY)}).split("\n") == [sentences(DELIVERY)[0], GAP, RULE, GAP]
     assert excerpt(DELIVERY, {"zzzz"}) is None and excerpt(DELIVERY, set()) is None
-    assert GAP not in excerpt(DELIVERY, {tag(s) for s in sentences(DELIVERY)})
+    assert GAP not in excerpt(DELIVERY, {tag(s, DELIVERY) for s in sentences(DELIVERY)})
 
 
 @pytest.mark.parametrize("text,cited,kept", [
@@ -63,7 +70,7 @@ def test_an_excerpt_keeps_whom_it_covers_and_shows_what_was_left_out():
     ("We ship daily. Samples cost $5. They are refunded.", "They are refunded.", [GAP, "Samples cost $5.", "They are refunded."]),
 ])
 def test_a_sentence_brings_its_exception_and_what_it_refers_to(text, cited, kept):
-    assert excerpt(text, {tag(cited)}).split("\n") == kept
+    assert excerpt(text, {tag(cited, text)}).split("\n") == kept
 
 
 # ── 标记 ──────────────────────────────────────────────────────────────────────
@@ -102,11 +109,11 @@ async def _shown(marker, said=SAID, *, business=False, language="zh", policy_loo
 
 
 async def test_only_the_cited_policy_is_shown_under_its_own_number():
-    text = await _shown(f"[[cite:{tag(RULE)}]]")
+    text = await _shown(f"[[cite:{tag(RULE, DELIVERY)}]]")
     assert text.startswith("政策摘录 [P2]：运费（只列相关条款）\n> 适用范围：") and f"> {RULE}" in text
     assert "[P1]" not in text and "[P3]" not in text and "尾板" not in text and "生效时点" not in text
     assert len(text) < 250 < 1000 < len(await _shown(""))
-    english = await _shown(f"[[cite:{tag(RULE)}]]", language="en")
+    english = await _shown(f"[[cite:{tag(RULE, DELIVERY)}]]", language="en")
     assert english.startswith("Policy excerpt [P2]: 运费 (relevant sentences only)\n> ")
 
 
@@ -127,7 +134,7 @@ async def test_policies_are_dropped_only_when_the_records_can_answer():
 async def test_a_policy_the_answer_rests_on_is_shown_even_when_it_was_not_cited():
     """模型说了 48 小时却点了别的句子：那段照登全文，别的照旧只登点到的。"""
     other = _of(STORAGE, "免费存放 14 天")
-    text = await _shown(f"[[cite:{tag(other)}]]")
+    text = await _shown(f"[[cite:{tag(other, STORAGE)}]]")
     assert RULE in text and "4 小时时间窗" in text and other in text
     assert "尾板" not in text and "保修期" not in text
     assert "尾板" not in await _shown("[[cite:none]]", business=True) and RULE in await _shown("[[cite:none]]", business=True)

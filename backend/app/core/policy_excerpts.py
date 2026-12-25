@@ -15,9 +15,10 @@ import re
 from app.core.answer_policy import split_sentences
 
 GAP = "……"
-# 只用辅音字母：没有数字，答案守卫不会把记号读成时长或金额；也拼不出 none。五位时全部政策三百多句没有重的
+# 只用辅音字母：没有数字，答案守卫不会把记号读成时长或金额；也拼不出 none。五位时全部政策近四百句没有重的
 _LETTERS = "bcdfghjklmnpqrstvwxz"
 _SCOPE_RE = re.compile(r"\s*(?:适用范围|适用对象|scope\b|applies to\b)", re.I)
+_HEADER_RE = re.compile(rf"{_SCOPE_RE.pattern}|\s*(?:生效日期|effective\b)", re.I)
 # 开头是例外或转折：前一句的条件在这里
 _EXCEPTION = r"但|不过|然而|除|例外|否则|只有|仅|(?:but|however|except|unless|otherwise|only)\b"
 _EXCEPTION_RE = re.compile(rf"\s*(?:{_EXCEPTION})", re.I)
@@ -30,9 +31,14 @@ def sentences(text: str) -> list[str]:
     return [s.strip() for s in (*whole, tail) if s.strip()]
 
 
-def tag(sentence: str) -> str:
-    """由句子内容决定，所以同一轮里预取和后来几次检索的记号不会互相撞上。"""
-    number = int.from_bytes(hashlib.sha256(sentence.encode()).digest()[:8])
+def tag(sentence: str, text: str) -> str:
+    """
+    由这一段政策和句子的内容决定，所以同一轮里预取和后来几次检索的记号不会互相撞上。
+
+    只看句子不行：「生效日期：2026-01-01。」在很多政策里一字不差，点到一处就成了处处都点到
+    （2026-12-25 真实模型验证）。
+    """
+    number = int.from_bytes(hashlib.sha256(f"{text}\n{sentence}".encode()).digest()[:8])
     return "".join(_LETTERS[number // len(_LETTERS) ** i % len(_LETTERS)] for i in range(5))
 
 
@@ -40,15 +46,18 @@ def tagged(text: str, limit: int) -> str:
     """给模型看的正文，最多 `limit` 字原文，每句前面加上记号。被截断的半句不带记号：它引用不了。"""
     whole = set(sentences(text))
     pieces, tail = split_sentences(text[:limit], final=True)
-    return "".join(piece.replace(s, f"〔{tag(s)}〕{s}", 1) if (s := piece.strip()) in whole else piece
+    return "".join(piece.replace(s, f"〔{tag(s, text)}〕{s}", 1) if (s := piece.strip()) in whole else piece
                    for piece in (*pieces, tail))
 
 
 def excerpt(text: str, cites) -> str | None:
-    """`cites` 点到的句子，连同不能丢的那几句；中间略去的写成「……」。一句都没点到时是 None。"""
+    """
+    `cites` 点到的句子，连同不能丢的那几句；中间略去的写成「……」。
+    一句都没点到，或者只点到适用范围、生效日期这类开头时是 None：光有开头答不了问题。
+    """
     whole = sentences(text)
-    kept = {i for i, s in enumerate(whole) if tag(s) in cites}
-    if not kept:
+    kept = {i for i, s in enumerate(whole) if tag(s, text) in cites}
+    if all(_HEADER_RE.match(whole[i]) for i in kept):
         return None
     kept |= {i for i, s in enumerate(whole) if _SCOPE_RE.match(s)}
     for i in range(1, len(whole)):
