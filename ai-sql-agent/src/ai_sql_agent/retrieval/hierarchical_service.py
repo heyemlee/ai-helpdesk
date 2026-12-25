@@ -24,6 +24,7 @@ from ai_sql_agent.retrieval.rrf_fusion_client import (
     RouteRecallResult,
 )
 from ai_sql_agent.core import ModelCallError, get_logger, log_event
+from ai_sql_agent.core.record_numbers import RECORD_NO, is_business_identifier
 from ai_sql_agent.retrieval.vector_backend import create_vector_index, search_or_skip
 
 _logger = get_logger("retrieval")
@@ -462,6 +463,10 @@ class ThreeTierSchemaRetrievalService:
             result.schema_graph = self._cover_table_hits(
                 result.schema_graph, service, tables, self._access_for(access, database), database
             )
+            if RECORD_NO.search(query):
+                self._keep_record_columns(
+                    result.schema_graph, service, self._access_for(access, database), database
+                )
 
             column_results[database] = result
             schema_graphs[database] = result.schema_graph
@@ -715,6 +720,24 @@ class ThreeTierSchemaRetrievalService:
             )
 
         return hits
+
+    @staticmethod
+    def _keep_record_columns(graph, service, access, database) -> None:
+        """
+        问题给了单据编号时，选中的每张表都带上放业务编号的列（有权限的）。
+
+        字段按关键词选，问「配送方式」就可能只选到 delivery_method。没有 order_no，规划和写 SQL
+        两步都没法按单号筛选，只能写说明文字或者 `WHERE 0`（模拟客户评测 C02）。补的列放在最前面：
+        预算不够时从后面的字段开始丢。
+        """
+        for name, chosen in graph.columns.items():
+            present = {column.column_name for column in chosen}
+            graph.columns[name] = [
+                column for column in service.columns
+                if column.table_name == name and column.column_name not in present
+                and is_business_identifier(column)
+                and access.allows_column(database, name, column.column_name)
+            ] + chosen
 
     @staticmethod
     def _cover_table_hits(graph, service, table_hits, access, database):

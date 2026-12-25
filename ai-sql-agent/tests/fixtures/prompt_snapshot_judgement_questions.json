@@ -1,6 +1,6 @@
 {
   "base_snapshot_sha256": "6a2307b2540bd97f320ee17360c7a0afaa0a0152dbc7fe3cd0a1fe06db968f4e",
-  "reason": "Planning rule 7 and generation rules 17-18: look up the record a judgement question is about instead of writing a placeholder query, and add no current-time column. Prompt text only; model-call and SQL-execution sequences are unchanged.",
+  "reason": "Planning rule 7 and generation rules 17-19: look up the record a judgement question is about instead of writing a placeholder query, return a text field whole instead of parsing a part out of it, and add no current-time column. Prompt text only; model-call and SQL-execution sequences are unchanged.",
   "changes": {
     "5": {
       "before_sha256": "9d60d1c646402a06cae925d1541f3751dd0b6d78fa887ff8ef96bde10dbae6a1",
@@ -8,8 +8,8 @@
         "call": "ThinkingModelClient.generate",
         "args": [
           {
-            "sha256": "a8dbe40c999330c8",
-            "len": 10523
+            "sha256": "00e5b3a594e6a720",
+            "len": 10661
           }
         ],
         "kwargs": {}
@@ -21,8 +21,8 @@
         "call": "CoderModelClient.generate_sql",
         "args": [
           {
-            "sha256": "f3ac4de3c0122bfe",
-            "len": 2213
+            "sha256": "621238724ecc95ea",
+            "len": 2324
           }
         ],
         "kwargs": {}
@@ -34,8 +34,8 @@
         "call": "ThinkingModelClient.generate",
         "args": [
           {
-            "sha256": "50528638505d11e5",
-            "len": 10901
+            "sha256": "1645b349ce5db0c2",
+            "len": 11039
           }
         ],
         "kwargs": {}
@@ -47,8 +47,8 @@
         "call": "CoderModelClient.generate_sql",
         "args": [
           {
-            "sha256": "b997243dea215aef",
-            "len": 2484
+            "sha256": "3614eea920fe80f6",
+            "len": 2595
           }
         ],
         "kwargs": {}
@@ -60,8 +60,8 @@
         "call": "ThinkingModelClient.generate",
         "args": [
           {
-            "sha256": "8d783fe25f7a6b73",
-            "len": 11950
+            "sha256": "63a026934b54f62a",
+            "len": 12088
           }
         ],
         "kwargs": {}
@@ -73,8 +73,8 @@
         "call": "CoderModelClient.generate_sql",
         "args": [
           {
-            "sha256": "94cc5001fce548bf",
-            "len": 2270
+            "sha256": "ad41507dd15fe53d",
+            "len": 2381
           }
         ],
         "kwargs": {}
@@ -86,8 +86,8 @@
         "call": "CoderModelClient.generate_sql",
         "args": [
           {
-            "sha256": "4458586fdd2e8356",
-            "len": 2711
+            "sha256": "005a265286701776",
+            "len": 2822
           }
         ],
         "kwargs": {}
@@ -99,8 +99,8 @@
         "call": "ThinkingModelClient.generate",
         "args": [
           {
-            "sha256": "961948e8cf780a5c",
-            "len": 12308
+            "sha256": "0d05d439db97ac1f",
+            "len": 12446
           }
         ],
         "kwargs": {}
@@ -112,8 +112,8 @@
         "call": "CoderModelClient.generate_sql",
         "args": [
           {
-            "sha256": "c87a6f32ad8faf50",
-            "len": 2136
+            "sha256": "3d75691c98e18785",
+            "len": 2247
           }
         ],
         "kwargs": {}
@@ -125,8 +125,8 @@
         "call": "CoderModelClient.generate_sql",
         "args": [
           {
-            "sha256": "5d7243acdad8a7f4",
-            "len": 2709
+            "sha256": "55ed0aba792c5ed5",
+            "len": 2820
           }
         ],
         "kwargs": {}

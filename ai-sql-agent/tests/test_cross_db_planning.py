@@ -73,6 +73,15 @@ class CrossDbFewShotTest(unittest.TestCase):
         self.assertIn("每一步都按这个编号筛选", prompt)
         self.assertIn("不要改为查询其他记录或列出全部记录", prompt)
 
+    def test_prompt_plans_the_whole_text_field_instead_of_a_piece_of_it(self):
+        """
+        「送到哪个州」只写在完整地址里。拆州名的 SQL 列了全部州，光写就用了 31.8 秒，
+        超过客服等待的 30 秒，客户被转了人工（模拟客户评测 C02）。按州筛选、统计不受影响。
+        """
+        prompt = CotPromptBuilder().build(CotPlanningRequest(user_query="Q", schema_context="S"))
+        self.assertIn("输出目标就写这个原始字段", prompt)
+        self.assertIn("要按这部分内容筛选、分组或计数时不适用", prompt)
+
 
 class PlanDatabaseConsistencyTest(unittest.TestCase):
     @classmethod

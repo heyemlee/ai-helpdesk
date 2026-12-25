@@ -638,7 +638,8 @@ class DialectInPromptTest(unittest.TestCase):
             )
         )
 
-        for rule in ("不要用 `NULL AS 列名` 顶替", "`WHERE 0`", "不得去掉筛选条件", "不要附加当前时间列"):
+        for rule in ("不要用 `NULL AS 列名` 顶替", "`WHERE 0`", "不得去掉筛选条件", "不要附加当前时间列",
+                     "直接返回这个原始字段", "筛选、分组或计数时不适用"):
             self.assertIn(rule, prompt)
 
 
