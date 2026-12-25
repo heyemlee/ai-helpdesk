@@ -14,7 +14,7 @@ from test_ask_marker import _request as _ask_request
 from app.agents.agent_orchestrator import BaseAgent, OrderAgent, _Trailers
 from app.core.answer_policy import AnswerPolicy
 from app.core.business_facts import render_draft, verified_cells
-from app.core.policy_excerpts import GAP, excerpt, missed, sentences, tag, tagged
+from app.core.policy_excerpts import GAP, closures, excerpt, missed, sentences, tag, tagged
 
 DOCS = {d["title"]: d["content"] for d in json.loads(
     (Path(__file__).parents[1] / "data/demo_docs/sample_ca_factory_knowledge.json").read_text(encoding="utf-8"))}
@@ -214,6 +214,29 @@ async def test_a_citation_that_misses_the_fee_the_customer_asked_about_is_not_en
     assert "只列相关条款" in await _shown(marker, said, business=True, asked="送货那天要在家等吗？")
     right = await _shown(f"[[cite:{tag(RULE, DELIVERY)}]]", said, business=True, asked="改期要提前多久，收费吗？")
     assert RULE in right and "只列相关条款" in right
+
+
+async def test_a_lead_time_comes_with_the_shutdown_from_another_policy():
+    """审查意见（PR #81）：年终停工期里问生产多久，模型只点了周期那句，停工政策不能只剩一个名字。"""
+    holidays, lead_time = DOCS["节假日与工厂停工安排"], DOCS["加急生产（Rush Order）"]
+    req = _ask_request("zh", business=False)
+    refs = [{"title": "加急", "content": lead_time}, {"title": "停工", "content": holidays}, {"title": "暂存", "content": STORAGE}]
+    req.reference_times, req.customer_said = {}, []
+    cites = {tag(_of(lead_time, "10 个工作日"), lead_time)}
+
+    def quoted(question):
+        req.message = question
+        shown = BaseAgent(None, "unused")._relevant_policies(req, "大约两周。", refs, {"attempted": False}, cites)
+        return [ref.get("quoted", ref["content"]) for ref in shown]
+    for question in ("加急生产要多久？", "加急的话什么时候能好？", "When would a rush order be ready?"):
+        _, closed, storage = quoted(question)
+        assert "12 月 24 日到次年 1 月 1 日为年终停工期" in closed and GAP in closed and storage == "", question
+    assert quoted("加急需要什么材料？")[1:] == ["", ""]
+
+
+def test_only_closures_of_the_factory_count():
+    found = {title: n for title, text in DOCS.items() if (n := len(closures("多久？", text)))}
+    assert found == {"节假日与工厂停工安排": 4, "展厅参观与预约": 1, "客服服务时间与联系方式": 1}
 
 
 @pytest.mark.parametrize("asked,quoted,full", [

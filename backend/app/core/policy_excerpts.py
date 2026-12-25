@@ -41,6 +41,13 @@ _ASKS_DURATION_RE = re.compile(
     r"多久|多长时间|提前|几天|几周|几个月|几年|几个?小时|几个工作日|期限|时限"
     r"|\b(?:how (?:long|far|early|soon|many (?:hours|days|weeks|months|years))|in advance|deadline|notice)\b", re.I)
 
+_ASKS_WHEN_RE = re.compile(
+    r"哪一?天|什么时候|啥时候|何时|几号|几点|日期|时间|交期|工期|周期|今天|明天|后天|(?:周|星期|礼拜)[一二三四五六日天末]|[本这下]个?[周月]"
+    r"|\b(?:when|what (?:day|date|time)|which day|lead time|today|tomorrow|(?:mon|tues|wednes|thurs|fri|satur|sun)day|weekend"
+    r"|(?:this|next) (?:week|month))\b", re.I)
+# 「现场缺件导致停工的」不是工厂停工
+_CLOSURE_RE = re.compile(r"停工期|停工时间|年终停工|假日|放假|假期|\bshut ?downs?\b|\bholidays?\b|\bclosed (?:from|on|for|between)\b", re.I)
+
 
 def _states_cost(text: str) -> bool:
     return bool(_PRICE_RE.search(text) or _COST_WORDS_RE.search(text))
@@ -119,6 +126,16 @@ def excerpt(text: str, cites) -> str | None:
 def cited(text: str, cites) -> str:
     """模型自己点到的那几句，不含程序补上的。"""
     return "\n".join(s for s in sentences(text) if tag(s, text) in cites)
+
+
+def closures(question: str, text: str) -> set[str]:
+    """
+    客户问的是时间时，停工和放假的句子的记号。它们改变每一个时间，却常在另一条政策里：
+    只登「标准线 N 周」，客户不知道 12 月 24 日起不生产。
+    """
+    if not (_ASKS_DURATION_RE.search(question or "") or _ASKS_WHEN_RE.search(question or "")):
+        return set()
+    return {tag(s, text) for s in sentences(text) if _CLOSURE_RE.search(s) and not _HEADER_RE.match(s)}
 
 
 def missed(question: str, texts: list[str], chosen: list[str]) -> set[int]:
