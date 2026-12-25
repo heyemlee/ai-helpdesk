@@ -23,6 +23,11 @@ _HEADER_RE = re.compile(rf"{_SCOPE_RE.pattern}|\s*(?:生效日期|effective\b)",
 _EXCEPTION = r"但|不过|然而|除|例外|否则|只有|仅|(?:but|however|except|unless|otherwise|only)\b"
 # 或者指着上一句说：单独看不知道说的是什么，少了它上一句又缺了限定。两句总是一起登
 _REFERS_BACK_RE = re.compile(rf"\s*(?:{_EXCEPTION}|该|此|这|其|上述|以上|超过|(?:this|these|that|those|it|they|such)\b)", re.I)
+# 管着前面所有句子，不只是上一句：「以上数字只用于估算，不是报价」
+_SUMS_UP_RE = re.compile(r"\s*(?:(?:所有|凡)?(?:以上|上述|前述)|(?:all (?:of )?)?(?:the )?(?:above|foregoing)\b)", re.I)
+# 管着后面的句子：「定制柜体不适用以下规则。」。「5 万美元以下」不算；「以下情况不能加急：……」的内容就在同一句里，也不算
+_INTRODUCES_RE = re.compile(r"(?<![\d\s元金天日周月年时尺寸里套个件％%])(?:以下|下列|下述)(?!.*[：:].)"
+                            r"|\b(?:the following|below)\b(?!\s*\$?\d)(?!.*:.)", re.I | re.S)
 
 _ASKS_COST_RE = re.compile(r"多少钱|几块钱|收费|收钱|要钱|费用|运费|手续费|价格|免费|扣多少|\b(?:how much|fees?|costs?|charged?|charges|prices?|free)\b", re.I)
 _COST_WORDS_RE = re.compile(r"免费|免收|不收|\d\s*[%％]|\b(?:free|no charge)\b", re.I)
@@ -65,6 +70,22 @@ def tagged(text: str, limit: int) -> str:
                    for piece in (*pieces, tail))
 
 
+def _with_conditions(whole: list[str], cited: set[int]) -> set[int]:
+    """补上点到的句子离不开的那些：例外、限定、所指的上一句。补进来的句子也可能带出别的，所以做到不再增加为止。"""
+    kept, before = set(cited), None
+    while kept != before:
+        before = set(kept)
+        for i, s in enumerate(whole):
+            earlier = any(k < i and not _HEADER_RE.match(whole[k]) for k in before)
+            if _SUMS_UP_RE.match(s) and earlier:
+                kept.add(i)
+            elif i and _REFERS_BACK_RE.match(s) and (i in before or i - 1 in before):
+                kept |= {i - 1, i}
+            if _INTRODUCES_RE.search(s) and any(k > i for k in before):
+                kept.add(i)
+    return kept
+
+
 def excerpt(text: str, cites) -> str | None:
     """
     `cites` 点到的句子，连同不能丢的那几句；中间略去的写成「……」。
@@ -74,13 +95,7 @@ def excerpt(text: str, cites) -> str | None:
     kept = {i for i, s in enumerate(whole) if tag(s, text) in cites}
     if all(_HEADER_RE.match(whole[i]) for i in kept):
         return None
-    kept |= {i for i, s in enumerate(whole) if _SCOPE_RE.match(s)}
-    for i in range(1, len(whole)):
-        if i - 1 in kept and _REFERS_BACK_RE.match(whole[i]):      # 例外，或「以上价格不含税」这类限定
-            kept.add(i)
-    for i in range(len(whole) - 1, 0, -1):
-        if i in kept and _REFERS_BACK_RE.match(whole[i]):
-            kept.add(i - 1)
+    kept = _with_conditions(whole, kept) | {i for i, s in enumerate(whole) if _SCOPE_RE.match(s)}
     lines, last = [], -1
     for i in sorted(kept):
         if i != last + 1:

@@ -71,10 +71,26 @@ def test_an_excerpt_keeps_whom_it_covers_and_shows_what_was_left_out():
      ["标准送货费 95 美元。", "以上价格不含税。", "该费用不退。", GAP]),
     ("Delivery is $95. This fee does not apply over $5000. We ship daily.", "Delivery is $95.",
      ["Delivery is $95.", "This fee does not apply over $5000.", GAP]),
+    ("标准送货费 95 美元。周末送货加收 30 美元。以上价格均不含税。", "标准送货费 95 美元。",
+     ["标准送货费 95 美元。", GAP, "以上价格均不含税。"]),
+    ("Delivery is $95. Weekends add $30. All the above prices exclude tax.", "Delivery is $95.",
+     ["Delivery is $95.", GAP, "All the above prices exclude tax."]),
+    ("定制柜体不适用以下改期规则。改期须至少提前 48 小时提出。周末不送。", "改期须至少提前 48 小时提出。",
+     ["定制柜体不适用以下改期规则。", "改期须至少提前 48 小时提出。", GAP]),
+    ("Custom units are excluded from the following. We ship daily. Give 48 hours.", "Give 48 hours.",
+     ["Custom units are excluded from the following.", GAP, "Give 48 hours."]),
+    ("5 万美元以下没有折扣。以下情况不能加急：定制色。改期提前 48 小时。", "改期提前 48 小时。", [GAP, "改期提前 48 小时。"]),
     ("We ship daily. Samples cost $5. They are refunded.", "They are refunded.", [GAP, "Samples cost $5.", "They are refunded."]),
 ])
 def test_a_sentence_brings_its_exception_and_what_it_refers_to(text, cited, kept):
     assert excerpt(text, {tag(cited, text)}).split("\n") == kept
+
+
+def test_an_estimate_is_never_quoted_without_saying_it_is_no_quote():
+    text = DOCS["价格参考：每延英尺估价"]
+    warning = _of(text, "以上数字只用于")
+    for sentence in sentences(text)[2:]:
+        assert warning in excerpt(text, {tag(sentence, text)})
 
 
 # ── 标记 ──────────────────────────────────────────────────────────────────────
