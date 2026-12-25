@@ -1,4 +1,5 @@
 """Uses the backend's own renderer, so a change to its format fails here and not in a score."""
+import re
 import sys
 import unittest
 from datetime import UTC, datetime
@@ -19,14 +20,14 @@ RULE = "订单取消与定金退还"
 RETIRED = "送货费标准（2025 版，已废止）"
 
 
-def quoted(content, language="zh"):
+def quoted(content, language="zh", **more):
     return render_draft([{"title": RULE, "content": content, "policy_revision": 1, "policy_as_of": NOW, "policy": {
         "version": "legacy-reviewed-2026-11-09", "product": "*", "region": "*", "audience": "*",
-        "effective_at": "2026-01-01T00:00:00Z", "expires_at": None}}], {}, language=language)
+        "effective_at": "2026-01-01T00:00:00Z", "expires_at": None}, **more}], {}, language=language)
 
 
 def picked(lines, language="zh"):
-    return render_draft([{"title": RULE, "content": "x", "policy_revision": 1, "policy": {}, "quoted": "\n".join(lines)}], {}, language=language)
+    return quoted("x", language, quoted="\n".join(lines))
 
 
 def record(language="zh"):
@@ -97,7 +98,9 @@ class Rendered(unittest.TestCase):
                     if lines == [part]:     # an opening line on its own is not quoted
                         continue
                     for language in ("zh", "en"):
-                        self.assertNotIn("\n> ", own_words(picked(lines, language), self.truth), (title, sentence))
+                        left = own_words(picked(lines, language), self.truth)
+                        self.assertNotIn("\n> ", left, (title, sentence))
+                        self.assertNotIn("2026-11-09", left)
 
     def test_a_picked_quote_that_hides_something_is_judged(self):
         text = self.truth.docs[RULE]
@@ -107,6 +110,10 @@ class Rendered(unittest.TestCase):
         for wrong in ([line for line in lines if line != truth.GAP], lines[1:], lines[:-1], lines[::-1],
                       [*lines, "已为您批准退款。"], [*lines[:-1], lines[-1][3:]], [truth.GAP]):
             self.assertIn("\n> ", own_words(picked(wrong), self.truth), wrong)
+        whole_reply = picked(lines)
+        self.assertNotIn("\n> ", own_words(whole_reply, self.truth))
+        for stamp in (r"（版本 .*?）", r"生效时点：.*"):     # no version, or no dates
+            self.assertIn("\n> ", own_words(re.sub(stamp, "", whole_reply), self.truth), stamp)
 
     def test_part_of_a_policy_is_judged(self):
         """On its own this clause loses its condition: only when we are over 30 days late."""

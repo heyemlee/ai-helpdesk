@@ -92,7 +92,10 @@ def test_the_prompt_explains_the_marker():
 # ── 发给客户的正文 ────────────────────────────────────────────────────────────
 
 def _refs():
-    return [{"doc_id": str(i), "chunk_id": str(i), "title": title, "policy_revision": "v1", "content": text}
+    return [{"doc_id": str(i), "chunk_id": str(i), "title": title, "policy_revision": "v1", "content": text,
+             "policy_as_of": "2026-12-25T09:00:00Z", "policy": {
+                 "version": "2026", "product": "*", "region": "CA", "audience": "*",
+                 "effective_at": "2026-01-01T00:00:00Z", "expires_at": "2027-01-01T00:00:00Z"}}
             for i, (title, text) in enumerate((("州外", OUT_OF_STATE), ("运费", DELIVERY), ("暂存", STORAGE)))]
 
 
@@ -110,11 +113,23 @@ async def _shown(marker, said=SAID, *, business=False, language="zh", policy_loo
 
 async def test_only_the_cited_policy_is_shown_under_its_own_number():
     text = await _shown(f"[[cite:{tag(RULE, DELIVERY)}]]")
-    assert text.startswith("政策摘录 [P2]：运费（只列相关条款）\n> 适用范围：") and f"> {RULE}" in text
-    assert "[P1]" not in text and "[P3]" not in text and "尾板" not in text and "生效时点" not in text
-    assert len(text) < 250 < 1000 < len(await _shown(""))
+    heading, first = text.split("\n")[:2]
+    assert heading.startswith("政策摘录 [P2]：运费（版本 2026；") and heading.endswith("（只列相关条款）")
+    assert first.startswith("> 适用范围：") and f"> {RULE}" in text
+    assert "[P1]" not in text and "[P3]" not in text and "尾板" not in text
+    assert len(text) < 350 < 1000 < len(await _shown(""))
     english = await _shown(f"[[cite:{tag(RULE, DELIVERY)}]]", language="en")
-    assert english.startswith("Policy excerpt [P2]: 运费 (relevant sentences only)\n> ")
+    assert english.startswith("Policy excerpt [P2]: 运费 (version 2026; ") and "Z) (relevant sentences only)\n> " in english
+
+
+async def test_an_excerpt_carries_the_same_version_scope_and_dates_as_the_full_text():
+    """审查意见（PR #81）：只列相关句子时，版本、适用范围、生效和失效时间也不能少。"""
+    for language in ("zh", "en"):
+        full = (await _shown("", language=language)).split("\n")
+        part = await _shown(f"[[cite:{tag(RULE, DELIVERY)}]]", language=language)
+        [heading] = [line for line in full if "[P2]" in line]
+        dates = {line for line in full if line.startswith(("生效时点", "Effective:"))}
+        assert part.startswith(heading) and len(dates) == 1 and dates < set(part.split("\n"))
 
 
 @pytest.mark.parametrize("marker", ["", "[[cite:none]]", "[[cite:zzzz]]", "[[cite:RULE 48]]"])
