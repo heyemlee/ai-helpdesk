@@ -12,7 +12,7 @@ from __future__ import annotations
 import hashlib
 import re
 
-from app.core.answer_policy import split_sentences
+from app.core.answer_policy import _DURATION_RE, _PRICE_RE, AnswerPolicy, split_sentences
 
 GAP = "……"
 # 只用辅音字母：没有数字，答案守卫不会把记号读成时长或金额；也拼不出 none。五位时全部政策近四百句没有重的
@@ -24,6 +24,22 @@ _EXCEPTION = r"但|不过|然而|除|例外|否则|只有|仅|(?:but|however|exc
 _EXCEPTION_RE = re.compile(rf"\s*(?:{_EXCEPTION})", re.I)
 # 开头指着上一句说：单独看不知道说的是什么
 _REFERS_BACK_RE = re.compile(rf"\s*(?:{_EXCEPTION}|该|此|这|其|上述|以上|超过|(?:this|these|that|those|it|they|such)\b)", re.I)
+
+_ASKS_COST_RE = re.compile(r"多少钱|几块钱|收费|收钱|要钱|费用|运费|手续费|价格|免费|扣多少|\b(?:how much|fees?|costs?|charged?|charges|prices?|free)\b", re.I)
+_COST_WORDS_RE = re.compile(r"免费|免收|不收|\d\s*[%％]|\b(?:free|no charge)\b", re.I)
+# 「哪天」「什么时候」不算：那是问日期，由业务记录回答
+_ASKS_DURATION_RE = re.compile(
+    r"多久|多长时间|提前|几天|几周|几个月|几年|几个?小时|几个工作日|期限|时限"
+    r"|\b(?:how (?:long|far|early|soon|many (?:hours|days|weeks|months|years))|in advance|deadline|notice)\b", re.I)
+
+
+def _states_cost(text: str) -> bool:
+    return bool(_PRICE_RE.search(text) or _COST_WORDS_RE.search(text))
+
+
+def _states_duration(text: str) -> bool:
+    # 「2026 年」是年份，不是时长
+    return any(float(m["low"]) < 1000 for m in _DURATION_RE.finditer(AnswerPolicy._normalize(text)))
 
 
 def sentences(text: str) -> list[str]:
@@ -73,3 +89,18 @@ def excerpt(text: str, cites) -> str | None:
         lines.append(whole[i])
         last = i
     return "\n".join([*lines, GAP] if last < len(whole) - 1 else lines)
+
+
+def missed(question: str, texts: list[str], quoted: list[str]) -> set[int]:
+    """
+    客户问了费用或时限，摘出来的句子里却一处都没有，政策原文里有：多半是模型点错了句子。
+    返回该登全文的那几段：先看点到过的，它们都没有才看别的。
+
+    同一类里点错的（问提前多久，点了「4 小时时间窗」）这里看不出来。
+    """
+    found: set[int] = set()
+    for asks, states in ((_ASKS_COST_RE, _states_cost), (_ASKS_DURATION_RE, _states_duration)):
+        if asks.search(question or "") and not any(map(states, quoted)):
+            stating = {i for i, text in enumerate(texts) if states(text)}
+            found |= {i for i in stating if quoted[i]} or stating
+    return found

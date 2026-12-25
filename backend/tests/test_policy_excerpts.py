@@ -14,7 +14,7 @@ from test_ask_marker import _request as _ask_request
 from app.agents.agent_orchestrator import BaseAgent, OrderAgent, _Trailers
 from app.core.answer_policy import AnswerPolicy
 from app.core.business_facts import render_draft, verified_cells
-from app.core.policy_excerpts import GAP, excerpt, sentences, tag, tagged
+from app.core.policy_excerpts import GAP, excerpt, missed, sentences, tag, tagged
 
 DOCS = {d["title"]: d["content"] for d in json.loads(
     (Path(__file__).parents[1] / "data/demo_docs/sample_ca_factory_knowledge.json").read_text(encoding="utf-8"))}
@@ -99,8 +99,9 @@ def _refs():
             for i, (title, text) in enumerate((("州外", OUT_OF_STATE), ("运费", DELIVERY), ("暂存", STORAGE)))]
 
 
-async def _shown(marker, said=SAID, *, business=False, language="zh"):
+async def _shown(marker, said=SAID, *, business=False, language="zh", asked="送货能改期吗？"):
     req = _ask_request(language, business=business)
+    req.message = asked
     req.fact_evidence["knowledge"] = {"attempted": True, "sources": _refs(), "lookup_status": "found"}
     req.reference_times, req.customer_said = {}, []
     trailers = _Trailers()
@@ -150,6 +151,34 @@ async def test_saying_no_policy_helps_hides_none_even_with_verified_records():
     assert text.count("政策摘录") == 3 and RULE in text and "只列相关条款" not in text
     picked = await _shown(f"[[cite:{tag(RULE, DELIVERY)}]]", "可以改期。", business=True)
     assert picked.count("政策摘录") == 1 and RULE in picked
+
+
+async def test_a_citation_that_misses_the_fee_the_customer_asked_about_is_not_enough():
+    """审查意见（PR #81）：问收不收费，模型只点了时间窗那句，回答里又没有数字。"""
+    window = _of(DELIVERY, "4 小时时间窗")
+    marker, said = f"[[cite:{tag(window, DELIVERY)}]]", "可以改期。"
+    text = await _shown(marker, said, business=True, asked="能改送货日期吗？要收费吗？")
+    assert RULE in text and text.count("政策摘录") == 1 and "只列相关条款" not in text
+    assert "只列相关条款" in await _shown(marker, said, business=True, asked="送货那天要在家等吗？")
+    right = await _shown(f"[[cite:{tag(RULE, DELIVERY)}]]", said, business=True, asked="改期要提前多久，收费吗？")
+    assert RULE in right and "只列相关条款" in right
+
+
+@pytest.mark.parametrize("asked,quoted,full", [
+    ("改期要收费吗？", ["送货当天有时间窗。", ""], {0}), ("Is there a fee?", ["送货当天有时间窗。", ""], {0}),
+    ("改期要提前多久？", ["收取 95 美元。", ""], {0}), ("How early must I ask?", ["收取 95 美元。", ""], {0}),
+    ("能免费放多久？", ["免费存放 14 天。", ""], set()), ("扣多少？", ["扣除 15%。", ""], set()),
+    ("保修几年？", ["", "2026 年起执行。"], {1}),
+    ("订单哪天能送到？", ["没有确认的日期不承诺。", ""], set()), ("周末能自提吗？", ["周末不办理。", ""], set()),
+])
+def test_what_was_asked_is_checked_against_what_is_quoted(asked, quoted, full):
+    texts = ["改期提前 48 小时，否则收取 95 美元。", "台面保修 3 年，2026 年起执行。"]
+    assert missed(asked, texts, quoted) == full
+
+
+def test_nothing_is_added_when_no_policy_states_it():
+    assert missed("要收费吗？多久？", ["周末不办理自提。"], ["周末不办理自提。"]) == set()
+    assert missed("要收费吗？", ["周末不办理。", "收取 95 美元。"], ["周末不办理。", ""]) == {1}
 
 
 async def test_a_policy_the_answer_rests_on_is_shown_even_when_it_was_not_cited():
