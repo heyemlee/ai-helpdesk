@@ -563,14 +563,14 @@ class BaseAgent:
         客户问了费用或时限、点到的句子里却没有的，照登全文（见 `missed`）。
         模型的回答靠哪段才站得住、它却没点全的，那段也照登全文：它自己说了 48 小时，客户不能看不到 48 小时那句。
         """
-        from app.core.policy_excerpts import excerpt, missed
+        from app.core.policy_excerpts import cited, excerpt, missed
         if not cites or not sources:
             return sources
         texts = [ref.get("content") or ref.get("excerpt") or "" for ref in sources]
         quoted = [excerpt(text, cites) or "" for text in texts]
         if not any(quoted):
             return sources
-        for i in missed(req.message, texts, quoted):
+        for i in missed(req.message, texts, [cited(text, cites) for text in texts]):
             quoted[i] = texts[i]
         blocked = self._policy_check(req, answer, business)
         missing = blocked(quoted) - blocked(texts)

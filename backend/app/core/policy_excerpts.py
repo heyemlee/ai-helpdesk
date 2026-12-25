@@ -5,7 +5,8 @@
 （2026-12-25 生产实测：「送货改期要提前多久？」）。现在给模型看的每一句前面带一个记号，模型在末尾列出
 用到的几句（[[cite:…]]），程序照登这几句的原文。模型只挑句子，写不进自己的话。
 
-摘句最怕丢条件，所以「适用范围」那句一定带上，句子和它的例外、限定、和它所指的上一句也一起带。
+摘句最怕丢条件，所以「适用范围」和说了「不能、必须」的句子一定带上，句子和它的例外、限定、和它所指的
+上一句也一起带。多带几句没关系：生产政策上平均 130 字，全文是 368 字。
 """
 from __future__ import annotations
 
@@ -28,6 +29,10 @@ _SUMS_UP_RE = re.compile(r"\s*(?:(?:所有|凡)?(?:以上|上述|前述)|(?:all 
 # 管着后面的句子：「定制柜体不适用以下规则。」。「5 万美元以下」不算；「以下情况不能加急：……」的内容就在同一句里，也不算
 _INTRODUCES_RE = re.compile(r"(?<![\d\s元金天日周月年时尺寸里套个件％%])(?:以下|下列|下述)(?!.*[：:].)"
                             r"|\b(?:the following|below)\b(?!\s*\$?\d)(?!.*:.)", re.I | re.S)
+# 说了什么不行、什么条件才行：「以下情况不能加急：定制线……」。引用到这条政策就一定带上，不管模型点没点
+_RESTRICTS_RE = re.compile(
+    r"不能|不可|不得|不适用|不接受|不支持|不提供|不办理|不予|不退|不承诺|不发往|不包|不含|无效|必须|除外|方可|才能|才成立"
+    r"|\b(?:cannot|can't|not|must|only|unless|except|void|exclud\w+)\b", re.I)
 
 _ASKS_COST_RE = re.compile(r"多少钱|几块钱|收费|收钱|要钱|费用|运费|手续费|价格|免费|扣多少|\b(?:how much|fees?|costs?|charged?|charges|prices?|free)\b", re.I)
 _COST_WORDS_RE = re.compile(r"免费|免收|不收|\d\s*[%％]|\b(?:free|no charge)\b", re.I)
@@ -100,6 +105,7 @@ def excerpt(text: str, cites) -> str | None:
         return None
     if "\n" in text.strip():
         return text
+    kept |= {i for i, s in enumerate(whole) if _RESTRICTS_RE.search(s)}
     kept = _with_conditions(whole, kept) | {i for i, s in enumerate(whole) if _SCOPE_RE.match(s)}
     lines, last = [], -1
     for i in sorted(kept):
@@ -110,16 +116,21 @@ def excerpt(text: str, cites) -> str | None:
     return "\n".join([*lines, GAP] if last < len(whole) - 1 else lines)
 
 
-def missed(question: str, texts: list[str], quoted: list[str]) -> set[int]:
+def cited(text: str, cites) -> str:
+    """模型自己点到的那几句，不含程序补上的。"""
+    return "\n".join(s for s in sentences(text) if tag(s, text) in cites)
+
+
+def missed(question: str, texts: list[str], chosen: list[str]) -> set[int]:
     """
-    客户问了费用或时限，摘出来的句子里却一处都没有，政策原文里有：多半是模型点错了句子。
+    客户问了费用或时限，模型点到的句子（`cited`）里却一处都没有，政策原文里有：多半是点错了句子。
     返回该登全文的那几段：先看点到过的，它们都没有才看别的。
 
     同一类里点错的（问提前多久，点了「4 小时时间窗」）这里看不出来。
     """
     found: set[int] = set()
     for asks, states in ((_ASKS_COST_RE, _states_cost), (_ASKS_DURATION_RE, _states_duration)):
-        if asks.search(question or "") and not any(map(states, quoted)):
+        if asks.search(question or "") and not any(map(states, chosen)):
             stating = {i for i, text in enumerate(texts) if states(text)}
-            found |= {i for i in stating if quoted[i]} or stating
+            found |= {i for i in stating if chosen[i]} or stating
     return found

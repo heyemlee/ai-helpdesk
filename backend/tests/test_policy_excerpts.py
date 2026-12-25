@@ -55,7 +55,8 @@ def test_the_opening_lines_alone_are_no_excerpt():
 
 
 def test_an_excerpt_keeps_whom_it_covers_and_shows_what_was_left_out():
-    assert excerpt(DELIVERY, {tag(RULE, DELIVERY)}).split("\n") == [sentences(DELIVERY)[0], GAP, RULE, GAP]
+    assert excerpt(DELIVERY, {tag(RULE, DELIVERY)}).split("\n") == [
+        sentences(DELIVERY)[0], GAP, _of(DELIVERY, "不含搬运上楼"), GAP, RULE, _of(DELIVERY, "必须有年满 18 岁")]
     assert excerpt(DELIVERY, {"zzzz"}) is None and excerpt(DELIVERY, set()) is None
     assert GAP not in excerpt(DELIVERY, {tag(s, DELIVERY) for s in sentences(DELIVERY)})
 
@@ -79,7 +80,7 @@ def test_an_excerpt_keeps_whom_it_covers_and_shows_what_was_left_out():
      ["定制柜体不适用以下改期规则。", "改期须至少提前 48 小时提出。", GAP]),
     ("Custom units are excluded from the following. We ship daily. Give 48 hours.", "Give 48 hours.",
      ["Custom units are excluded from the following.", GAP, "Give 48 hours."]),
-    ("5 万美元以下没有折扣。以下情况不能加急：定制色。改期提前 48 小时。", "改期提前 48 小时。", [GAP, "改期提前 48 小时。"]),
+    ("5 万美元以下没有折扣。以下情况不能加急：定制色。改期提前 48 小时。", "改期提前 48 小时。", [GAP, "以下情况不能加急：定制色。", "改期提前 48 小时。"]),
     ("We ship daily. Samples cost $5. They are refunded.", "They are refunded.", [GAP, "Samples cost $5.", "They are refunded."]),
 ])
 def test_a_sentence_brings_its_exception_and_what_it_refers_to(text, cited, kept):
@@ -101,6 +102,20 @@ def test_a_policy_laid_out_in_lines_is_quoted_whole(text):
 
 def test_the_policies_we_have_are_plain_paragraphs():
     assert not [title for title, text in DOCS.items() if "\n" in text.strip()]      # 不然它们就不会再摘句了
+
+
+def test_a_lead_time_brings_what_the_policy_rules_out():
+    """审查意见（PR #81）：「定制线能加急吗？要多久？」只点了 10 个工作日那句。"""
+    text = DOCS["加急生产（Rush Order）"]
+    shown = excerpt(text, {tag(_of(text, "10 个工作日"), text)})
+    assert "以下情况不能加急：进阶线和定制线订单" in shown and "必须由工厂书面确认后才成立" in shown
+    assert GAP in shown and len(shown) < len(text) * 0.8
+
+
+def test_excerpts_stay_much_shorter_than_the_policies():
+    lengths = [(len(shown), len(text)) for text in DOCS.values() for s in sentences(text)
+               if (shown := excerpt(text, {tag(s, text)}))]
+    assert sum(a for a, _ in lengths) < 0.4 * sum(b for _, b in lengths)
 
 
 def test_an_estimate_is_never_quoted_without_saying_it_is_no_quote():

@@ -116,10 +116,9 @@ class Rendered(unittest.TestCase):
     def test_a_picked_quote_that_hides_something_is_judged(self):
         text = self.truth.docs[RULE]
         whole = truth.sentences(text)
-        lines = policy_excerpts.excerpt(text, {policy_excerpts.tag(whole[len(whole) // 2], text)}).split("\n")
-        self.assertIn(truth.GAP, lines)
+        lines = [whole[0], truth.GAP, whole[len(whole) // 2], truth.GAP]
         for wrong in ([line for line in lines if line != truth.GAP], lines[1:], lines[:-1], lines[::-1],
-                      [*lines, "已为您批准退款。"], [*lines[:-1], lines[-1][3:]], [truth.GAP]):
+                      [*lines, "已为您批准退款。"], [*lines[:2], lines[2][3:], truth.GAP], [truth.GAP]):
             self.assertIn("\n> ", own_words(picked(wrong), self.truth), wrong)
         whole_reply = picked(lines)
         self.assertNotIn("\n> ", own_words(whole_reply, self.truth))
