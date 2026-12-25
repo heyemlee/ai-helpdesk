@@ -395,9 +395,10 @@ async def test_an_earlier_lookup_that_expired_is_dropped_before_the_reply():
 def test_earlier_lookups_survive_the_event_log_as_text():
     from app.events.shapes import merge_trace, split_trace
 
-    kept = collected(order_lookup(METHOD), order_lookup(SIGNED))
+    kept = {**collected(order_lookup(METHOD), order_lookup(SIGNED)), 'unanswered': ['没有返回门板颜色']}
     structure, text = split_trace(kept)
-    assert '自送' not in json.dumps(structure, ensure_ascii=False) and merge_trace(structure, text) == kept
+    stored = json.dumps(structure, ensure_ascii=False)
+    assert '自送' not in stored and '门板颜色' not in stored and merge_trace(structure, text) == kept
 
 
 @pytest.mark.parametrize('observed_at', [None, '2020-01-01T00:00:00Z'])

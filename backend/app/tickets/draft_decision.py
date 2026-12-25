@@ -4,7 +4,7 @@ from __future__ import annotations
 import hashlib
 
 from app.agents.agent_orchestrator import AgentOrchestrator, AgentType
-from app.core.business_facts import lookups_hold, render_draft, rendered_images
+from app.core.business_facts import falls_short, lookups_hold, render_draft, rendered_images
 from app.core.intent_recognizer import IntentCategory, UrgencyLevel
 
 ORDER_IMAGE_FIELDS = frozenset({"order_ref", "model", "quantity", "date", "status"})
@@ -85,7 +85,8 @@ a different, entirely evidence-rendered draft. Other handoff reasons remain.
     if knowledge_state.get("degraded") or knowledge_state.get("evidence_ok") is False or business.get("evidence_issues"):
         return result
     if business.get("evidence"):
-        if not lookups_hold(business):
+        # Correct records that miss part of the question don't settle what the handoff was for.
+        if falls_short(business) or not lookups_hold(business):
             return result
     elif business and (business.get("outcome") not in {"not_applicable", "disabled", "skipped", "not_configured"}
                        or (policy_only and business.get("attempted"))):

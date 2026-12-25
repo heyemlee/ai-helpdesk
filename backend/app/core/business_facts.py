@@ -42,6 +42,11 @@ def lookups_hold(business):
                for lookup in lookups(business))
 
 
+def falls_short(business):
+    """Verified records that do not cover the question: the query left something out, or a follow-up failed."""
+    return bool(business.get("unanswered") or business.get("followup_unverified"))
+
+
 def _observations(lookup):
     """What a lookup says: [(entity, column, {values})], column None for the record itself."""
     seen = {}
@@ -475,7 +480,7 @@ def render_draft(knowledge, business, facts=None, language="zh", *, knowledge_st
         cells, issues = business.get("evidence", []), business.get("evidence_issues", [])
         if cells:
             parts.append(render_cells(shown_cells(business), language, staff_draft=True))
-            if business.get("unanswered") or business.get("followup_unverified"):
+            if falls_short(business):
                 # Fixed wording: which part is missing was written by the downstream's model.
                 parts.append("These records do not cover everything that was asked." if english else
                              "以上记录没有覆盖所问的全部内容。")

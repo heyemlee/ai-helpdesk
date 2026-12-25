@@ -65,7 +65,8 @@ async def _turn(validate, refs=(POLICY,)):
 async def test_an_earlier_policy_backs_the_answer_but_is_not_a_new_finding():
     request = (await _turn(AsyncMock(return_value=True))).request
     assert request.earlier_policies == [POLICY]
-    assert not any("48" in s for s in request.grounding_sources)
+    # 不能只找「48」：出处里带着执行时间，碰巧会有这两个数字
+    assert not any("48 小时" in s for s in request.grounding_sources)
     check = AnswerPolicy()
     assert check.enforce(ANSWER, request.grounding_sources).blocked
     assert not check.enforce(ANSWER, request.answer_sources).blocked
