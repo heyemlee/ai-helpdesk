@@ -4,7 +4,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime, timedelta, timezone
 
 from app.core.evidence import assess
 from app.core.metadata_sources import metadata_columns
@@ -410,6 +410,49 @@ def render_cells(cells, language="zh", *, include_metadata=True, model_context=F
     return "\n".join(lines)
 
 
+# Up to an hour late in summer, and never "passed" while it is still that day in California.
+_BUSINESS_DAY = timezone(timedelta(hours=-8))
+_UNDELIVERED = {"已签单", "生产中", "待发货", "配送中"}
+
+
+def overdue_notes(cells, language="zh"):
+    """
+    Say outright that an order's planned delivery date has passed without a delivery.
+
+    The date alone reads as the answer to "when will it arrive". It is compared with the day of
+    the query, not of the rendering, so a draft rendered again stays the same. Another lookup of
+    the turn may hold the status, or show that the order did arrive.
+    """
+    orders, notes = {}, []
+    for cell in cells:
+        meaning = cell.get("column_metadata") or {}
+        if meaning.get("table") in {"orders", "delivery"} and cell["value"] is not None:
+            number = cell["entity_keys"].get("order_no")
+            key = number or (cell["database"], cell["step_index"], cell["row_index"], cell.get("query_hash"))
+            orders.setdefault(key, {}).setdefault(meaning["column"], cell)
+    for found in orders.values():
+        planned, status = found.get("delivery_date"), found.get("order_status")
+        arrived = "delivered_date" in found or found.get("delivery_status", {}).get("value") == "已送达"
+        if not planned or arrived or (status and status["value"] not in _UNDELIVERED):
+            continue
+        try:
+            day = date.fromisoformat(str(planned["value"]))
+        except ValueError:
+            continue
+        if day >= stamp(planned["as_of"]).astimezone(_BUSINESS_DAY).date():
+            continue
+        order = display(planned["entity_keys"].get("order_no", ""))
+        if language == "en":
+            head = f"Order {order}: the" if order else "The"
+            state = f"the order status is still {shown_value(status, language)}" if status else "this query did not return the order status"
+            notes.append(f"{head} planned delivery date {day} has passed, and {state}. That is the original plan, not a new delivery date.")
+        else:
+            head = f"订单 {order}：" if order else ""
+            state = f"订单状态仍是「{shown_value(status, language)}」" if status else "这次没有查到订单状态"
+            notes.append(f"{head}计划交付日期 {day} 已经过了，{state}。这是原来的计划日期，不是新的送达日期。")
+    return notes
+
+
 def shown_cells(business):
     """Verified cells and unregistered fields of the turn's lookups, latest first, each value once."""
     shown, known = [], []
@@ -482,7 +525,9 @@ def render_draft(knowledge, business, facts=None, language="zh", *, knowledge_st
     if business and business.get("attempted"):
         cells, issues = business.get("evidence", []), business.get("evidence_issues", [])
         if cells:
-            parts.append(render_cells(shown_cells(business), language, staff_draft=True))
+            shown = shown_cells(business)
+            parts.append(render_cells(shown, language, staff_draft=True))
+            parts.extend(overdue_notes(shown, language))
             if falls_short(business):
                 # Fixed wording: which part is missing was written by the downstream's model.
                 parts.append("These records do not cover everything that was asked." if english else

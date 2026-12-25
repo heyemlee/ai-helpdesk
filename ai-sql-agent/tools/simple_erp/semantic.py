@@ -106,6 +106,8 @@ def build_semantic(db_dir: Path, out_dir: Path) -> list[Path]:
                         meta["value_range"] = " / ".join(column.values)
                     if column.unit:
                         meta["unit"] = column.unit
+                    if column.read_with:
+                        meta["read_with"] = list(column.read_with)
                     entry["columns"][column.name] = meta
                 doc["tables"][name] = entry
             documents[db + ".yaml"] = doc

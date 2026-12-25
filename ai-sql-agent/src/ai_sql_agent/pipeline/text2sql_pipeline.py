@@ -51,6 +51,7 @@ from ai_sql_agent.execution.dialects import get_dialect
 
 from . import backfill_use, provenance
 from .agent_loop import AgentLoop, LoopBudget, LoopModelUnavailable, LoopOutcome, report_finished
+from .companions import with_companions
 from .result_handles import HANDLE_MAX_BYTES, Expansion, HandleError, HandleTable
 from ai_sql_agent.retrieval.access import ALLOW_ALL, SchemaAccessFilter
 from ai_sql_agent.retrieval.hierarchical_service import (
@@ -1504,6 +1505,13 @@ class Text2SQLPipeline:
 
         if generation_error is not None:
             raise _ModelUnavailable("sql_generation", generation_error)
+
+        # 查一条具体记录时，补上语义层登记的要一起读的字段。带句柄引用的是模板，不动它
+        if not expansion.active and asks_about_a_record(effective_query):
+            sql_result.sql = with_companions(
+                sql_result.sql, database=sql_cot_step.database, dialect=step_dialect,
+                semantic=self.semantic, access=access,
+            )
 
         # 模型写的那条（给了句柄引用时是模板）和展开后实际要执行的那条；没给引用时两条一样
         template = sql_result.sql

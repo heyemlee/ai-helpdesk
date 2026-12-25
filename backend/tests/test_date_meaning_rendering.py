@@ -50,6 +50,42 @@ def test_independently_labelled_dates_keep_internal_ambiguity_without_blanket_ne
     assert checked["planning_only"] and checked["complete"] is False and data == before
 
 
+def planned_on(day, status="配送中", delivered=None):
+    row = {"order_no": ORDER, "delivery_date": day, **({"order_status": status} if status else {})}
+    data = payload("erp_db", "orders", [row])
+    if delivered:
+        other = payload("svc_db", "delivery", [{"order_no": ORDER, **delivered}])
+        data["steps"] += other["steps"]
+        data["selected_databases"] += other["selected_databases"]
+    return rebuild(data)
+
+
+@pytest.mark.parametrize("status,delivered,passed", [
+    ("配送中", None, True), ("生产中", None, True), (None, None, True), ("配送中", {"delivery_status": "配送中"}, True),
+    ("已交付", None, False), ("已取消", None, False), (None, {"delivered_date": "2020-01-03"}, False),
+    ("配送中", {"delivery_status": "已送达"}, False),
+])
+def test_a_planned_date_that_passed_without_a_delivery_is_said_outright(status, delivered, passed):
+    """「哪天能送到」只给出一个已经过去的日期，等于没回答（2026-12-25 生产实测）。"""
+    body, _, business = render(planned_on("2020-01-02", status, delivered))
+    assert ("计划交付日期 2020-01-02 已经过了" in body) is passed
+    assert ("这次没有查到订单状态" in body) is (passed and status is None)
+    if passed and status:
+        assert f"订单状态仍是「{status}」" in body
+        assert "has passed, and the order status is still" in render_draft([], business, language="en")
+
+
+def test_a_planned_date_passes_only_after_that_day_ends_in_california():
+    from app.core.business_facts import overdue_notes
+
+    def notes(as_of):
+        entity = {"entity_keys": {"order_no": ORDER}, "database": "erp_db", "step_index": 0, "row_index": 0, "as_of": as_of}
+        return overdue_notes([{**entity, "value": "2026-12-20", "column_metadata": {"table": "orders", "column": "delivery_date"}}])
+
+    assert not notes("2026-12-20T20:00:00Z") and not notes("2026-12-21T07:59:00Z")
+    assert notes("2026-12-21T08:00:00Z")
+
+
 @pytest.mark.parametrize("restriction", ["LIMIT 1", "AND delivery_date>'2032-01-01'"])
 def test_actual_date_query_restrictions_remain_visible_when_meanings_are_labelled(restriction):
     body, checked, _ = render(dates(None, restriction=restriction))

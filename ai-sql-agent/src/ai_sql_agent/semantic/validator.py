@@ -204,6 +204,9 @@ def _check_database_offline(database: DatabaseSemantics, report: ValidationRepor
             aliases = column_meta.get("aliases") or []
             if not isinstance(aliases, list):
                 report.add("error", column_where, "aliases 必须是列表。")
+            read_with = column_meta.get("read_with") or []
+            if not isinstance(read_with, list) or any(name not in columns for name in read_with):
+                report.add("error", column_where, "read_with 必须是同一张表里登记过的字段名列表。")
 
     if total:
         report.coverage[name] = described / total
