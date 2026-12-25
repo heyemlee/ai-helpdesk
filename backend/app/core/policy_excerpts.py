@@ -48,6 +48,17 @@ _ASKS_WHEN_RE = re.compile(
 # 「现场缺件导致停工的」不是工厂停工
 _CLOSURE_RE = re.compile(r"停工期|停工时间|年终停工|假日|放假|假期|\bshut ?downs?\b|\bholidays?\b|\bclosed (?:from|on|for|between)\b", re.I)
 
+# 标题里到处都有的词，对上了也说明不了什么
+_COMMON_WORDS = frozenset({"订单", "客户", "标准", "说明", "流程", "政策", "安排", "工厂", "时间", "方式", "办理", "常见", "要求",
+                           "处理", "产品", "柜体", "橱柜", "服务", "问题", "order", "policy"})
+
+
+def _words(text: str) -> set[str]:
+    """中文按相邻两字切（虚词处断开），英文取四个字母以上的词。"""
+    runs = re.findall(r"[\u4e00-\u9fff]+", re.sub(r"[的与和及或了吗呢其它]", " ", text))
+    pairs = {run[i:i + 2] for run in runs for i in range(len(run) - 1)}
+    return (pairs | {w.lower() for w in re.findall(r"[A-Za-z]{4,}", text)}) - _COMMON_WORDS
+
 
 def _states_cost(text: str) -> bool:
     return bool(_PRICE_RE.search(text) or _COST_WORDS_RE.search(text))
@@ -136,6 +147,17 @@ def closures(question: str, text: str) -> set[str]:
     if not (_ASKS_DURATION_RE.search(question or "") or _ASKS_WHEN_RE.search(question or "")):
         return set()
     return {tag(s, text) for s in sentences(text) if _CLOSURE_RE.search(s) and not _HEADER_RE.match(s)}
+
+
+def limits(question: str, title: str, text: str) -> set[str]:
+    """
+    标题里的词客户说到了的政策，它说了「不能、必须」的句子的记号。
+    「定制线能加急吗？」只点了交期那条，《加急生产》里「定制线不能加急」才是答案。
+    不相干的政策不算，不然每条回复又是三段政策。中文标题对不上英文问题，那时只能靠模型点对。
+    """
+    if not _words(title) & _words(question or ""):
+        return set()
+    return {tag(s, text) for s in sentences(text) if _RESTRICTS_RE.search(s) and not _HEADER_RE.match(s)}
 
 
 def missed(question: str, texts: list[str], chosen: list[str]) -> set[int]:

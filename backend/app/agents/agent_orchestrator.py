@@ -560,17 +560,20 @@ class BaseAgent:
 
         只有点到了别的句子，才省掉没点到的正文。没标、标的一句也对不上、标了「都用不上」，都照登全文：
         模型说一句「都用不上」就让客户看不到任何政策，判断错了没有东西能发现。
-        客户问了费用或时限、点到的句子里却没有的，照登全文（见 `missed`）；问时间的，停工和放假的句子一定带上。
+        客户问了费用或时限、点到的句子里却没有的，照登全文（见 `missed`）；问时间的，停工和放假的句子一定带上；
+        没点到、但明显和问题有关的政策，说了「不能、必须」的句子也带上（见 `limits`）。
         模型的回答靠哪段才站得住、它却没点全的，那段也照登全文：它自己说了 48 小时，客户不能看不到 48 小时那句。
         """
-        from app.core.policy_excerpts import cited, closures, excerpt, missed
+        from app.core.policy_excerpts import cited, closures, excerpt, limits, missed
         if not cites or not sources:
             return sources
         texts = [ref.get("content") or ref.get("excerpt") or "" for ref in sources]
         quoted = [excerpt(text, cites) or "" for text in texts]
         if not any(quoted):
             return sources
-        quoted = [excerpt(text, cites | closures(req.message, text)) or "" for text in texts]
+        quoted = [excerpt(text, cites | closures(req.message, text)
+                          | limits(req.message, ref.get("title") or "", text)) or ""
+                  for ref, text in zip(sources, texts, strict=True)]
         for i in missed(req.message, texts, [cited(text, cites) for text in texts]):
             quoted[i] = texts[i]
         blocked = self._policy_check(req, answer, business)

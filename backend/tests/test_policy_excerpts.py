@@ -14,7 +14,7 @@ from test_ask_marker import _request as _ask_request
 from app.agents.agent_orchestrator import BaseAgent, OrderAgent, _Trailers
 from app.core.answer_policy import AnswerPolicy
 from app.core.business_facts import render_draft, verified_cells
-from app.core.policy_excerpts import GAP, closures, excerpt, missed, sentences, tag, tagged
+from app.core.policy_excerpts import GAP, closures, excerpt, limits, missed, sentences, tag, tagged
 
 DOCS = {d["title"]: d["content"] for d in json.loads(
     (Path(__file__).parents[1] / "data/demo_docs/sample_ca_factory_knowledge.json").read_text(encoding="utf-8"))}
@@ -232,6 +232,29 @@ async def test_a_lead_time_comes_with_the_shutdown_from_another_policy():
         _, closed, storage = quoted(question)
         assert "12 月 24 日到次年 1 月 1 日为年终停工期" in closed and GAP in closed and storage == "", question
     assert quoted("加急需要什么材料？")[1:] == ["", ""]
+
+
+async def test_a_ban_in_the_policy_asked_about_is_shown_even_when_another_was_cited():
+    """审查意见（PR #81）：问定制线能不能加急，模型只点了交期那条。"""
+    rush, lead_time = DOCS["加急生产（Rush Order）"], DOCS["订单状态说明与进度通知"]
+    req = _ask_request("zh", business=False)
+    refs = [{"title": t, "content": c} for t, c in (("订单状态说明与进度通知", lead_time), ("加急生产（Rush Order）", rush), ("完工后暂存与延期收货", STORAGE))]
+    req.reference_times, req.customer_said = {}, []
+    cites = {tag(_of(lead_time, "工厂已确认的计划日期"), lead_time)}
+    for question in ("定制线能加急吗？", "Can custom cabinets be a rush order?"):
+        req.message = question
+        shown = BaseAgent(None, "unused")._relevant_policies(req, "可以。", refs, {"attempted": False}, cites)
+        assert "以下情况不能加急：进阶线和定制线订单" in shown[1]["quoted"] and shown[2]["quoted"] == "", question
+
+
+def test_only_a_policy_about_the_question_adds_its_limits():
+    rush = DOCS["加急生产（Rush Order）"]
+    assert limits("能加急吗？", "加急生产（Rush Order）", rush) and not limits("送货改期要提前多久？", "加急生产（Rush Order）", rush)
+    about = {q: {t for t, c in DOCS.items() if limits(q, t, c)}
+             for q in ("我的订单到哪了？", "送货改期要提前多久？", "能去工厂自提吗？")}
+    assert about["我的订单到哪了？"] == set()
+    assert about["送货改期要提前多久？"] <= {"送货区域与运费标准（2026 版）", "送货费标准（2025 版，已废止）"}
+    assert about["能去工厂自提吗？"] == {"工厂自提（Will-Call）须知"}
 
 
 def test_only_closures_of_the_factory_count():

@@ -30,6 +30,10 @@ IMPORTED = ROOT / "backend/data/demo_docs/sample_ca_factory_knowledge.json"
 PARITY = Path(__file__).with_name("parity.json")
 MONEY = {"contract_amount", "unit_price", "subtotal"}
 GAP = "……"      # where the backend left sentences of a policy out
+# What a shortened quote may not leave out. Written apart from the backend's own rules on purpose:
+# if those get worse, this has to notice
+CONDITION = re.compile(r"不能|不可|不得|不适用|不接受|不支持|不办理|不退|无效|必须|才能|才成立|\b(?:cannot|can't|must|unless|except)\b", re.I)
+EXCEPTION = re.compile(r"\s*(?:但|不过|然而|除非|否则|例外|(?:but|however|unless|except|otherwise)\b)", re.I)
 PASSAGE = 500   # the backend cuts longer documents, between sentences
 
 
@@ -74,7 +78,8 @@ class Truth:
     def quotes_sentences(self, lines: list[str]) -> bool:
         """
         Are these whole sentences of one policy passage in force, in order, with "……" wherever
-        some were left out? The line on whom the policy covers has to be among them.
+        some were left out? The line on whom the policy covers has to be among them, and so has
+        everything the passage forbids or requires and an exception to a sentence that was picked.
         """
         def fits(passage: str) -> bool:
             whole, picked = sentences(passage), [line for line in lines if line != GAP]
@@ -86,7 +91,9 @@ class Truth:
             for i in kept:
                 laid_out += [GAP] * (i > 0 and i - 1 not in kept) + [whole[i]]
             laid_out += [GAP] * (len(whole) - 1 not in kept)
-            return bool(kept) and laid_out == lines and all(s in picked for s in whole if s.startswith("适用范围"))
+            return bool(kept) and laid_out == lines and all(
+                i in kept for i, s in enumerate(whole)
+                if s.startswith("适用范围") or CONDITION.search(s) or (i - 1 in kept and EXCEPTION.match(s)))
         return any(fits(passage) for passage in self._passages)
 
     def problem(self, item: Value) -> str:

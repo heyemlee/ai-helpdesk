@@ -8,8 +8,8 @@ functions take such text out before the wording rules read a reply. They only ta
 fits the renderer's format and, for an excerpt, what is a whole passage of a policy in
 force. An excerpt marked as holding the relevant sentences only must be made of whole
 sentences of one such passage, in order, with every gap shown, the line on whom the
-policy covers kept, and the version and dates printed. Any other quote stays in and is
-judged like anything else.
+policy covers and everything it forbids or requires kept, and the version and dates printed.
+Any other quote stays in and is judged like anything else.
 """
 from __future__ import annotations
 
