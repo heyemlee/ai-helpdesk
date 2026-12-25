@@ -99,9 +99,9 @@ def _refs():
             for i, (title, text) in enumerate((("州外", OUT_OF_STATE), ("运费", DELIVERY), ("暂存", STORAGE)))]
 
 
-async def _shown(marker, said=SAID, *, business=False, language="zh", policy_lookup=False):
+async def _shown(marker, said=SAID, *, business=False, language="zh"):
     req = _ask_request(language, business=business)
-    req.fact_evidence["knowledge"] = {"attempted": True, "sources": _refs(), "policy_lookup": policy_lookup, "lookup_status": "found"}
+    req.fact_evidence["knowledge"] = {"attempted": True, "sources": _refs(), "lookup_status": "found"}
     req.reference_times, req.customer_said = {}, []
     trailers = _Trailers()
     trailers.strip(marker)
@@ -137,13 +137,17 @@ async def test_the_full_text_is_shown_when_the_marker_is_no_help(marker):
     assert await _shown(marker) == render_draft(_refs(), {}, language="zh", knowledge_state={"attempted": True})
 
 
-async def test_policies_are_dropped_only_when_the_records_can_answer():
+async def test_saying_no_policy_helps_hides_none_even_with_verified_records():
+    """
+    审查意见（PR #81）：「能改送货日期吗？要收费吗？」查到了订单，模型写 none 又没提数字，
+    客户就看不到提前多久、收多少钱。
+    """
     cells, _ = verified_cells(PAYLOAD)
     assert cells
-    said = "订单正在处理。"
-    assert "政策摘录" not in await _shown("[[cite:none]]", said, business=True)
-    assert "只列相关条款" not in await _shown("[[cite:none]]", said, business=True, policy_lookup=True)
-    assert (await _shown("[[cite:none]]", said, business=True, policy_lookup=True)).count("政策摘录") == 3
+    text = await _shown("[[cite:none]]", "可以改期。", business=True)
+    assert text.count("政策摘录") == 3 and RULE in text and "只列相关条款" not in text
+    picked = await _shown(f"[[cite:{tag(RULE, DELIVERY)}]]", "可以改期。", business=True)
+    assert picked.count("政策摘录") == 1 and RULE in picked
 
 
 async def test_a_policy_the_answer_rests_on_is_shown_even_when_it_was_not_cited():
@@ -152,7 +156,6 @@ async def test_a_policy_the_answer_rests_on_is_shown_even_when_it_was_not_cited(
     text = await _shown(f"[[cite:{tag(other, STORAGE)}]]")
     assert RULE in text and "4 小时时间窗" in text and other in text
     assert "尾板" not in text and "保修期" not in text
-    assert "尾板" not in await _shown("[[cite:none]]", business=True) and RULE in await _shown("[[cite:none]]", business=True)
 
 
 def test_drafts_without_a_selection_are_unchanged():

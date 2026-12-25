@@ -538,7 +538,7 @@ class BaseAgent:
             sources = [*sources, *earlier]
         selected["knowledge"]["sources"] = sources
         req.fact_evidence.update(selected)
-        shown = self._relevant_policies(req, fallback, sources, business, selected["knowledge"], trailers.cites if trailers else None)
+        shown = self._relevant_policies(req, fallback, sources, business, trailers.cites if trailers else None)
         rendered = render_draft(shown, business, language=language, knowledge_state=selected["knowledge"], lookup_goal=goal)
         return f"{ask}\n\n{rendered}" if ask else rendered
 
@@ -554,20 +554,20 @@ class BaseAgent:
                                   customer_said=req.customer_said).blocked_count
         return blocked
 
-    def _relevant_policies(self, req, answer, sources, business, knowledge, cites) -> list[dict[str, Any]]:
+    def _relevant_policies(self, req, answer, sources, business, cites) -> list[dict[str, Any]]:
         """
         每段政策只留模型点到的句子（`quoted`），没点到的整段不发；序号不变，照旧对得上依据卡片。
 
-        模型没标、标的一句也对不上时照登全文。标了「都用不上」时，要有核验过的业务记录能答、
-        客户又不是在问政策，才一段都不发。模型的回答靠哪段才站得住、它却没点全的，那段也照登全文：
-        它自己说了 48 小时，客户不能看不到 48 小时那句。
+        只有点到了别的句子，才省掉没点到的。没标、标的一句也对不上、标了「都用不上」，都照登全文：
+        模型说一句「都用不上」就让客户看不到任何政策，判断错了没有东西能发现。
+        模型的回答靠哪段才站得住、它却没点全的，那段也照登全文：它自己说了 48 小时，客户不能看不到 48 小时那句。
         """
         from app.core.policy_excerpts import excerpt
-        if cites is None or not sources:
+        if not cites or not sources:
             return sources
         texts = [ref.get("content") or ref.get("excerpt") or "" for ref in sources]
         quoted = [excerpt(text, cites) or "" for text in texts]
-        if not any(quoted) and (cites or not business.get("evidence") or knowledge.get("policy_lookup")):
+        if not any(quoted):
             return sources
         blocked = self._policy_check(req, answer, business)
         missing = blocked(quoted) - blocked(texts)
