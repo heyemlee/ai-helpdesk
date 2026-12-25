@@ -102,6 +102,17 @@ class Rendered(unittest.TestCase):
                         self.assertNotIn("\n> ", left, (title, sentence))
                         self.assertNotIn("2026-11-09", left)
 
+    def test_naming_the_policies_left_out_is_no_claim(self):
+        titles = [title for title in self.truth.docs if title != RETIRED]
+        for language in ("zh", "en"):
+            for at in range(0, len(titles), 3):
+                refs = [{"title": title, "content": "x", "policy_revision": 1, "quoted": ""} for title in titles[at:at + 3]]
+                line = render_draft(refs, {}, language=language)
+                self.assertIn(titles[at], line)
+                for task in self.tasks:
+                    added = set(self.failed(f"好的。\n{line}", task)) - set(self.failed("好的。", task))
+                    self.assertFalse(added, (task, line))
+
     def test_a_picked_quote_that_hides_something_is_judged(self):
         text = self.truth.docs[RULE]
         whole = truth.sentences(text)

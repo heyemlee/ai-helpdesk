@@ -116,10 +116,12 @@ async def test_only_the_cited_policy_is_shown_under_its_own_number():
     heading, first = text.split("\n")[:2]
     assert heading.startswith("政策摘录 [P2]：运费（版本 2026；") and heading.endswith("（只列相关条款）")
     assert first.startswith("> 适用范围：") and f"> {RULE}" in text
-    assert "[P1]" not in text and "[P3]" not in text and "尾板" not in text
-    assert len(text) < 350 < 1000 < len(await _shown(""))
+    assert "另外查到、这里没有摘录的政策：[P1] 州外；[P3] 暂存。" in text      # 省掉的要让客户知道有这回事
+    assert text.count("政策摘录") == 1 and "尾板" not in text and "保修期" not in text
+    assert len(text) < 400 < 1000 < len(await _shown(""))
     english = await _shown(f"[[cite:{tag(RULE, DELIVERY)}]]", language="en")
     assert english.startswith("Policy excerpt [P2]: 运费 (version 2026; ") and "Z) (relevant sentences only)\n> " in english
+    assert "Also found but not quoted here: [P1] 州外; [P3] 暂存." in english
 
 
 async def test_an_excerpt_carries_the_same_version_scope_and_dates_as_the_full_text():
@@ -160,4 +162,4 @@ async def test_a_policy_the_answer_rests_on_is_shown_even_when_it_was_not_cited(
 
 def test_drafts_without_a_selection_are_unchanged():
     whole = render_draft(_refs(), {}, language="zh")
-    assert whole.count("政策摘录") == 3 and whole.count("生效时点") == 3
+    assert whole.count("政策摘录") == 3 and whole.count("生效时点") == 3 and "没有摘录" not in whole
