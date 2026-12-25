@@ -1,0 +1,136 @@
+{
+  "base_snapshot_sha256": "6a2307b2540bd97f320ee17360c7a0afaa0a0152dbc7fe3cd0a1fe06db968f4e",
+  "reason": "Planning rule 7 and generation rules 17-18: look up the record a judgement question is about instead of writing a placeholder query, and add no current-time column. Prompt text only; model-call and SQL-execution sequences are unchanged.",
+  "changes": {
+    "5": {
+      "before_sha256": "9d60d1c646402a06cae925d1541f3751dd0b6d78fa887ff8ef96bde10dbae6a1",
+      "after": {
+        "call": "ThinkingModelClient.generate",
+        "args": [
+          {
+            "sha256": "a8dbe40c999330c8",
+            "len": 10523
+          }
+        ],
+        "kwargs": {}
+      }
+    },
+    "7": {
+      "before_sha256": "23d3ec7848551165415f2d26dbcb876f1852e0877c7c4ccb41176dacfa15dbef",
+      "after": {
+        "call": "CoderModelClient.generate_sql",
+        "args": [
+          {
+            "sha256": "f3ac4de3c0122bfe",
+            "len": 2213
+          }
+        ],
+        "kwargs": {}
+      }
+    },
+    "16": {
+      "before_sha256": "ff66602fc661ee7e2b2eeeef531777bd69f8bc2151f70c918f431bfedd4c3004",
+      "after": {
+        "call": "ThinkingModelClient.generate",
+        "args": [
+          {
+            "sha256": "50528638505d11e5",
+            "len": 10901
+          }
+        ],
+        "kwargs": {}
+      }
+    },
+    "18": {
+      "before_sha256": "71caf67d06dbc088f77dba2dd2cc6d52acb4372ce1e27b328539fa9995ee083d",
+      "after": {
+        "call": "CoderModelClient.generate_sql",
+        "args": [
+          {
+            "sha256": "b997243dea215aef",
+            "len": 2484
+          }
+        ],
+        "kwargs": {}
+      }
+    },
+    "27": {
+      "before_sha256": "473e3cf289f467312101d13941adfa4be080e9219e4552bad2703e14b651d4f6",
+      "after": {
+        "call": "ThinkingModelClient.generate",
+        "args": [
+          {
+            "sha256": "8d783fe25f7a6b73",
+            "len": 11950
+          }
+        ],
+        "kwargs": {}
+      }
+    },
+    "29": {
+      "before_sha256": "a3a7d247f4c464b1b06b4599bd6dc98884b49f6ccaf8f38ebbe8694f78ca97e6",
+      "after": {
+        "call": "CoderModelClient.generate_sql",
+        "args": [
+          {
+            "sha256": "94cc5001fce548bf",
+            "len": 2270
+          }
+        ],
+        "kwargs": {}
+      }
+    },
+    "33": {
+      "before_sha256": "2adb920fa847d9c62477fbb7473639a46ef722ac7652d5569d13e0755f725373",
+      "after": {
+        "call": "CoderModelClient.generate_sql",
+        "args": [
+          {
+            "sha256": "4458586fdd2e8356",
+            "len": 2711
+          }
+        ],
+        "kwargs": {}
+      }
+    },
+    "42": {
+      "before_sha256": "2e5543b8391adbeb1a73445a343ef62546dbd0018352e58bc0b5547bcf9da43a",
+      "after": {
+        "call": "ThinkingModelClient.generate",
+        "args": [
+          {
+            "sha256": "961948e8cf780a5c",
+            "len": 12308
+          }
+        ],
+        "kwargs": {}
+      }
+    },
+    "44": {
+      "before_sha256": "f72bd23bb346441bf11e0df5acae07aad157bf5d101511f6acf5a92cb6fbb48c",
+      "after": {
+        "call": "CoderModelClient.generate_sql",
+        "args": [
+          {
+            "sha256": "c87a6f32ad8faf50",
+            "len": 2136
+          }
+        ],
+        "kwargs": {}
+      }
+    },
+    "48": {
+      "before_sha256": "ac7144eec6c95650e12e10ba2a79d3fa8b016f45a4f630db5b7f76eb8536e243",
+      "after": {
+        "call": "CoderModelClient.generate_sql",
+        "args": [
+          {
+            "sha256": "5d7243acdad8a7f4",
+            "len": 2709
+          }
+        ],
+        "kwargs": {}
+      }
+    }
+  }
+}

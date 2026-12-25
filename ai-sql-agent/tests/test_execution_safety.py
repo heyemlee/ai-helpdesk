@@ -618,6 +618,29 @@ class DialectInPromptTest(unittest.TestCase):
         self.assertIn("不要用中文别名", prompt)
         self.assertIn("直接输出的字段保持原名", prompt)
 
+    def test_generation_prompt_rules_out_placeholder_queries(self):
+        """
+        缺一个字段就写 `NULL AS …`、`WHERE 0`，查得到的也没查；自己加的当前时间列会原样给客户看到。
+        没给编号时这条不适用：不能为了有结果就去掉筛选条件。
+        """
+        from ai_sql_agent.generation.objects import CotStep, LocalSchema, SqlGenerationRequest
+        from ai_sql_agent.generation.prompt_builder import SqlPromptBuilder
+
+        prompt = SqlPromptBuilder().build(
+            SqlGenerationRequest(
+                cot_step=CotStep(
+                    database="prod_db",
+                    processing_objects="work_order.current_stage",
+                    operation_instruction="按订单号查询当前工序",
+                    output_target="order_no, current_stage",
+                ),
+                local_schema=LocalSchema(),
+            )
+        )
+
+        for rule in ("不要用 `NULL AS 列名` 顶替", "`WHERE 0`", "不得去掉筛选条件", "不要附加当前时间列"):
+            self.assertIn(rule, prompt)
+
 
 if __name__ == "__main__":
     unittest.main()

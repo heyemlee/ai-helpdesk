@@ -62,6 +62,17 @@ class CrossDbFewShotTest(unittest.TestCase):
         )
         self.assertIn("预期输出量级", prompt)
 
+    def test_prompt_plans_the_record_behind_a_judgement_question(self):
+        """
+        「现在还能换颜色吗」「要提前几小时」的结论在政策里，不在库里。规划以前为结论列一个输出，
+        写 SQL 那一步只好用 `NULL AS can_change_door_color`、`WHERE 0` 顶上（模拟客户评测 C01、C02）。
+        没给编号时不能反过来去查别人的记录。
+        """
+        prompt = CotPromptBuilder().build(CotPlanningRequest(user_query="Q", schema_context="S"))
+        self.assertIn("不要为结论规划输出列", prompt)
+        self.assertIn("每一步都按这个编号筛选", prompt)
+        self.assertIn("不要改为查询其他记录或列出全部记录", prompt)
+
 
 class PlanDatabaseConsistencyTest(unittest.TestCase):
     @classmethod
