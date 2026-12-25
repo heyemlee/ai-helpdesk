@@ -94,9 +94,7 @@ class Rendered(unittest.TestCase):
                 whole = truth.sentences(part)
                 self.assertEqual(whole, policy_excerpts.sentences(part), title)
                 for sentence in whole:
-                    lines = (policy_excerpts.excerpt(part, {policy_excerpts.tag(sentence, part)}) or part).split("\n")
-                    if lines == [part]:     # an opening line on its own is not quoted
-                        continue
+                    lines = policy_excerpts.excerpt(part, {policy_excerpts.tag(sentence, part)}).split("\n")
                     for language in ("zh", "en"):
                         left = own_words(picked(lines, language), self.truth)
                         self.assertNotIn("\n> ", left, (title, sentence))

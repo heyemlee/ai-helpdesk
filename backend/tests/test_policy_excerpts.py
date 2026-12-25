@@ -1,5 +1,5 @@
 """
-回复里只登和问题有关的政策句子：模型点句子，程序照登原文。
+回复里只登和问题有关的政策：模型点句子，程序把那条政策整条照登，别的只报名字。
 
 政策原文取自生产问答（2026-12-25）：「送货改期要提前多久？」的答案埋在三段、一千四百多字里。
 """
@@ -14,7 +14,7 @@ from test_ask_marker import _request as _ask_request
 from app.agents.agent_orchestrator import BaseAgent, OrderAgent, _Trailers
 from app.core.answer_policy import AnswerPolicy
 from app.core.business_facts import render_draft, verified_cells
-from app.core.policy_excerpts import GAP, closures, excerpt, limits, missed, sentences, tag, tagged
+from app.core.policy_excerpts import GAP, cited, closures, excerpt, limits, missed, sentences, tag, tagged
 
 DOCS = {d["title"]: d["content"] for d in json.loads(
     (Path(__file__).parents[1] / "data/demo_docs/sample_ca_factory_knowledge.json").read_text(encoding="utf-8"))}
@@ -46,12 +46,12 @@ def test_tags_tell_every_sentence_apart_and_carry_no_number():
     assert AnswerPolicy().enforce(f"[[cite:{','.join(tags[:40])}]]", []).blocked_count == 0
 
 
-def test_the_opening_lines_alone_are_no_excerpt():
-    scope, effective = sentences(STORAGE)[:2]
+def test_any_sentence_of_a_policy_cites_it_and_no_other():
+    effective = sentences(STORAGE)[1]
     assert effective == "生效日期：2026-01-01。" and effective in sentences(OUT_OF_STATE)
-    assert excerpt(STORAGE, {tag(scope, STORAGE), tag(effective, STORAGE)}) is None
-    cites = {tag(effective, STORAGE), tag(_of(STORAGE, "免费存放 14 天"), STORAGE)}
-    assert effective in excerpt(STORAGE, cites) and excerpt(OUT_OF_STATE, cites) is None
+    for sentence in sentences(STORAGE):
+        assert cited(STORAGE, {tag(sentence, STORAGE)}) and not cited(OUT_OF_STATE, {tag(sentence, STORAGE)})
+    assert not cited(STORAGE, {"zzzzz"}) and not cited("", {"zzzzz"})
 
 
 def test_an_excerpt_keeps_whom_it_covers_and_shows_what_was_left_out():
@@ -104,8 +104,7 @@ def test_the_policies_we_have_are_plain_paragraphs():
     assert not [title for title, text in DOCS.items() if "\n" in text.strip()]      # 不然它们就不会再摘句了
 
 
-def test_a_lead_time_brings_what_the_policy_rules_out():
-    """审查意见（PR #81）：「定制线能加急吗？要多久？」只点了 10 个工作日那句。"""
+def test_an_excerpt_brings_what_the_policy_rules_out():
     text = DOCS["加急生产（Rush Order）"]
     shown = excerpt(text, {tag(_of(text, "10 个工作日"), text)})
     assert "以下情况不能加急：进阶线和定制线订单" in shown and "必须由工厂书面确认后才成立" in shown
@@ -164,27 +163,60 @@ async def _shown(marker, said=SAID, *, business=False, language="zh", asked="送
     return text
 
 
-async def test_only_the_cited_policy_is_shown_under_its_own_number():
+async def test_only_the_cited_policy_is_shown_whole_and_under_its_own_number():
     text = await _shown(f"[[cite:{tag(RULE, DELIVERY)}]]")
     heading, first = text.split("\n")[:2]
-    assert heading.startswith("政策摘录 [P2]：运费（版本 2026；") and heading.endswith("（只列相关条款）")
-    assert first.startswith("> 适用范围：") and f"> {RULE}" in text
+    assert heading.startswith("政策摘录 [P2]：运费（版本 2026；") and "只列相关条款" not in text
+    assert first == f"> {DELIVERY}"
     assert "另外查到、这里没有摘录的政策：[P1] 州外；[P3] 暂存。" in text      # 省掉的要让客户知道有这回事
     assert text.count("政策摘录") == 1 and "尾板" not in text and "保修期" not in text
-    assert len(text) < 400 < 1000 < len(await _shown(""))
+    assert len(text) < 0.5 * len(await _shown(""))
     english = await _shown(f"[[cite:{tag(RULE, DELIVERY)}]]", language="en")
-    assert english.startswith("Policy excerpt [P2]: 运费 (version 2026; ") and "Z) (relevant sentences only)\n> " in english
+    assert english.startswith("Policy excerpt [P2]: 运费 (version 2026; ") and "relevant sentences only" not in english
     assert "Also found but not quoted here: [P1] 州外; [P3] 暂存." in english
 
 
-async def test_an_excerpt_carries_the_same_version_scope_and_dates_as_the_full_text():
+async def test_nothing_the_cited_policy_says_is_lost():
+    """
+    真实模型验证（2026-12-25）：「门板保修几年？」只点了年限那句，「以下不在保修范围」没登出来。
+    """
+    warranty = "柜体和门板质保 5 年，自安装验收签字之日起算。以下不在保修范围：客户自行拆改柜体。保修仅限原始购买人。"
+    req = _ask_request("zh", business=False)
+    req.message, req.reference_times, req.customer_said = "门板保修几年？", {}, []
+    policies = [*DOCS.values(), warranty]
+    for text in policies:
+        refs = [{"title": "甲", "content": text}, {"title": "乙", "content": "周末不送货。"}]
+        for sentence in sentences(text):
+            shown = BaseAgent(None, "unused")._relevant_policies(req, "好。", refs, {"attempted": False}, {tag(sentence, text)})
+            assert shown[0] == refs[0] and shown[1]["quoted"] == ""
+
+
+async def test_the_other_passages_found_of_a_cited_policy_are_shown_too():
+    """长的政策分几段存：例外在第二段时，不能只说「另外查到」同一条政策。"""
+    refs = [{"doc_id": "a", "title": "保修", "content": "门板质保 5 年。"}, {"doc_id": "b", "title": "清洁", "content": "用软布擦拭。"},
+            {"doc_id": "a", "title": "保修", "content": "以下不在保修范围：自行拆改。"}]
+    req = _ask_request("zh", business=False)
+    req.message, req.reference_times, req.customer_said = "门板保修几年？", {}, []
+    cites = {tag(refs[0]["content"], refs[0]["content"])}
+    shown = BaseAgent(None, "unused")._relevant_policies(req, "5 年。", refs, {"attempted": False}, cites)
+    assert shown == [refs[0], {**refs[1], "quoted": ""}, refs[2]]
+
+
+async def test_citing_only_whom_a_policy_covers_still_points_at_that_policy():
+    """真实模型验证（2026-12-25）：「哪天能送到？」只点了「适用范围」那句，又退回三段全文。"""
+    scope = sentences(DELIVERY)[0]
+    assert await _shown(f"[[cite:{tag(scope, DELIVERY)}]]") == await _shown(f"[[cite:{tag(RULE, DELIVERY)}]]")
+
+
+def test_an_excerpt_carries_the_same_version_scope_and_dates_as_the_full_text():
     """审查意见（PR #81）：只列相关句子时，版本、适用范围、生效和失效时间也不能少。"""
     for language in ("zh", "en"):
-        full = (await _shown("", language=language)).split("\n")
-        part = await _shown(f"[[cite:{tag(RULE, DELIVERY)}]]", language=language)
-        [heading] = [line for line in full if "[P2]" in line]
-        dates = {line for line in full if line.startswith(("生效时点", "Effective:"))}
-        assert part.startswith(heading) and len(dates) == 1 and dates < set(part.split("\n"))
+        [ref] = [r for r in _refs() if r["content"] == DELIVERY]
+        full, part = (render_draft([r], {}, language=language) for r in (ref, {**ref, "quoted": excerpt(DELIVERY, {tag(RULE, DELIVERY)})}))
+        heading, _, *rest = full.split("\n")
+        assert part.startswith(heading) and part.split("\n")[0] != heading and GAP in part
+        dates = {line for line in rest if line.startswith(("生效时点", "Effective:"))}
+        assert len(dates) == 1 and dates < set(part.split("\n"))
 
 
 @pytest.mark.parametrize("marker", ["", "[[cite:none]]", "[[cite:zzzz]]", "[[cite:RULE 48]]"])
@@ -206,14 +238,18 @@ async def test_saying_no_policy_helps_hides_none_even_with_verified_records():
 
 
 async def test_a_citation_that_misses_the_fee_the_customer_asked_about_is_not_enough():
-    """审查意见（PR #81）：问收不收费，模型只点了时间窗那句，回答里又没有数字。"""
-    window = _of(DELIVERY, "4 小时时间窗")
-    marker, said = f"[[cite:{tag(window, DELIVERY)}]]", "可以改期。"
-    text = await _shown(marker, said, business=True, asked="能改送货日期吗？要收费吗？")
-    assert RULE in text and text.count("政策摘录") == 1 and "只列相关条款" not in text
-    assert "只列相关条款" in await _shown(marker, said, business=True, asked="送货那天要在家等吗？")
-    right = await _shown(f"[[cite:{tag(RULE, DELIVERY)}]]", said, business=True, asked="改期要提前多久，收费吗？")
-    assert RULE in right and "只列相关条款" in right
+    """审查意见（PR #81）：问收不收费，模型点的政策里没有费用，回答里又没有数字。"""
+    plain, fee = "周末不送货。", "改期收取 95 美元。"
+    refs = [{"title": t, "content": c} for t, c in (("时间窗", plain), ("改期", fee), ("清洁", "用软布擦拭。"))]
+    req = _ask_request("zh", business=False)
+    req.reference_times, req.customer_said = {}, []
+
+    def quoted(question, cites):
+        req.message = question
+        return [r.get("quoted", r["content"]) for r in BaseAgent(None, "unused")._relevant_policies(req, "可以。", refs, {"attempted": False}, cites)]
+    assert quoted("能换一天吗？要收费吗？", {tag(plain, plain)}) == [plain, fee, ""]
+    assert quoted("周末送吗？", {tag(plain, plain)}) == [plain, "", ""]
+    assert quoted("要收费吗？", {tag(fee, fee)}) == ["", fee, ""]
 
 
 async def test_a_lead_time_comes_with_the_shutdown_from_another_policy():
@@ -263,14 +299,14 @@ def test_only_closures_of_the_factory_count():
 
 
 @pytest.mark.parametrize("asked,quoted,full", [
-    ("改期要收费吗？", ["送货当天有时间窗。", ""], {0}), ("Is there a fee?", ["送货当天有时间窗。", ""], {0}),
-    ("改期要提前多久？", ["收取 95 美元。", ""], {0}), ("How early must I ask?", ["收取 95 美元。", ""], {0}),
-    ("能免费放多久？", ["免费存放 14 天。", ""], set()), ("扣多少？", ["扣除 15%。", ""], set()),
-    ("保修几年？", ["", "2026 年起执行。"], {1}),
-    ("订单哪天能送到？", ["没有确认的日期不承诺。", ""], set()), ("周末能自提吗？", ["周末不办理。", ""], set()),
+    ("改期要收费吗？", ["", "", "送货当天有时间窗。"], {0}), ("Is there a fee?", ["", "", "送货当天有时间窗。"], {0}),
+    ("改期要提前多久？", ["", "", "收取 95 美元。"], {0, 1}), ("How early must I ask?", ["", "", "收取 95 美元。"], {0, 1}),
+    ("能免费放多久？", ["", "", "免费存放 14 天。"], set()), ("扣多少？", ["", "", "扣除 15%。"], set()),
+    ("保修几年？", ["", "", "2026 年起执行。"], {0, 1}),
+    ("订单哪天能送到？", ["", "", "没有确认的日期不承诺。"], set()), ("周末能自提吗？", ["", "", "周末不办理。"], set()),
 ])
 def test_what_was_asked_is_checked_against_what_is_quoted(asked, quoted, full):
-    texts = ["改期提前 48 小时，否则收取 95 美元。", "台面保修 3 年，2026 年起执行。"]
+    texts = ["改期提前 48 小时，否则收取 95 美元。", "台面保修 3 年，2026 年起执行。", quoted[2]]
     assert missed(asked, texts, quoted) == full
 
 
@@ -280,11 +316,10 @@ def test_nothing_is_added_when_no_policy_states_it():
 
 
 async def test_a_policy_the_answer_rests_on_is_shown_even_when_it_was_not_cited():
-    """模型说了 48 小时却点了别的句子：那段照登全文，别的照旧只登点到的。"""
+    """模型说了 48 小时却点了别的政策：那段也照登全文。"""
     other = _of(STORAGE, "免费存放 14 天")
     text = await _shown(f"[[cite:{tag(other, STORAGE)}]]")
-    assert RULE in text and "4 小时时间窗" in text and other in text
-    assert "尾板" not in text and "保修期" not in text
+    assert DELIVERY in text and STORAGE in text and text.count("政策摘录") == 2 and "尾板" not in text
 
 
 def test_drafts_without_a_selection_are_unchanged():

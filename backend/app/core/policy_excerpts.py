@@ -1,12 +1,12 @@
 """
-只把和问题有关的政策句子发给客户。
+只把和问题有关的政策发给客户。
 
-查过资料的轮次，回复里的政策是程序照登的原文。整段照登时一次三段、一千多字，客户问的那一句埋在里面
+查过资料的轮次，回复里的政策是程序照登的原文。整段照登时一次三段、近九百字，客户问的那一句埋在里面
 （2026-12-25 生产实测：「送货改期要提前多久？」）。现在给模型看的每一句前面带一个记号，模型在末尾列出
-用到的几句（[[cite:…]]），程序照登这几句的原文。模型只挑句子，写不进自己的话。
+用到的几句（[[cite:…]]），程序把这几句所在的政策整条照登，别的只报名字。模型只挑政策，写不进自己的话。
 
-摘句最怕丢条件，所以「适用范围」和说了「不能、必须」的句子一定带上，句子和它的例外、限定、和它所指的
-上一句也一起带。多带几句没关系：生产政策上平均 130 字，全文是 368 字。
+点到的政策不再摘句：靠词表认条件认不全，「门板保修几年？」只登了「质保 5 年」，「以下不在保修范围」
+没了（2026-12-25 真实模型验证）。只有没点到、但会改变答案的政策才摘句（见 `closures`、`limits`）。
 """
 from __future__ import annotations
 
@@ -29,7 +29,7 @@ _SUMS_UP_RE = re.compile(r"\s*(?:(?:所有|凡)?(?:以上|上述|前述)|(?:all 
 # 管着后面的句子：「定制柜体不适用以下规则。」。「5 万美元以下」不算；「以下情况不能加急：……」的内容就在同一句里，也不算
 _INTRODUCES_RE = re.compile(r"(?<![\d\s元金天日周月年时尺寸里套个件％%])(?:以下|下列|下述)(?!.*[：:].)"
                             r"|\b(?:the following|below)\b(?!\s*\$?\d)(?!.*:.)", re.I | re.S)
-# 说了什么不行、什么条件才行：「以下情况不能加急：定制线……」。引用到这条政策就一定带上，不管模型点没点
+# 说了什么不行、什么条件才行：「以下情况不能加急：定制线……」。摘这条政策就一定带上
 _RESTRICTS_RE = re.compile(
     r"不能|不可|不得|不适用|不接受|不支持|不提供|不办理|不予|不退|不承诺|不发往|不包|不含|无效|必须|除外|方可|才能|才成立"
     r"|\b(?:cannot|can't|not|must|only|unless|except|void|exclud\w+)\b", re.I)
@@ -94,7 +94,7 @@ def tagged(text: str, limit: int) -> str:
 
 
 def _with_conditions(whole: list[str], cited: set[int]) -> set[int]:
-    """补上点到的句子离不开的那些：例外、限定、所指的上一句。补进来的句子也可能带出别的，所以做到不再增加为止。"""
+    """补上摘出的句子离不开的那些：例外、限定、所指的上一句。补进来的句子也可能带出别的，所以做到不再增加为止。"""
     kept, before = set(cited), None
     while kept != before:
         before = set(kept)
@@ -109,17 +109,15 @@ def _with_conditions(whole: list[str], cited: set[int]) -> set[int]:
     return kept
 
 
-def excerpt(text: str, cites) -> str | None:
+def excerpt(text: str, tags) -> str | None:
     """
-    `cites` 点到的句子，连同不能丢的那几句；中间略去的写成「……」。
-    一句都没点到，或者只点到适用范围、生效日期这类开头时是 None：光有开头答不了问题。
+    `tags` 里的句子，连同不能丢的那几句；中间略去的写成「……」。一句都没有时是 None。
 
-    分了行的政策（小标题、列表、表格）点到就给全文：「7 天」只管定制柜体，是上面那行标题说的，
-    单看句子看不出来。
+    分了行的政策（小标题、列表、表格）给全文：「7 天」只管定制柜体，是上面那行标题说的，单看句子看不出来。
     """
     whole = sentences(text)
-    kept = {i for i, s in enumerate(whole) if tag(s, text) in cites}
-    if all(_HEADER_RE.match(whole[i]) for i in kept):
+    kept = {i for i, s in enumerate(whole) if tag(s, text) in tags}
+    if not kept:
         return None
     if "\n" in text.strip():
         return text
@@ -134,9 +132,9 @@ def excerpt(text: str, cites) -> str | None:
     return "\n".join([*lines, GAP] if last < len(whole) - 1 else lines)
 
 
-def cited(text: str, cites) -> str:
-    """模型自己点到的那几句，不含程序补上的。"""
-    return "\n".join(s for s in sentences(text) if tag(s, text) in cites)
+def cited(text: str, cites) -> bool:
+    """模型点到了这一段里的句子，哪怕只是「适用范围」那句：它指明了是哪条政策。"""
+    return any(tag(s, text) in cites for s in sentences(text))
 
 
 def closures(question: str, text: str) -> set[str]:
@@ -160,16 +158,13 @@ def limits(question: str, title: str, text: str) -> set[str]:
     return {tag(s, text) for s in sentences(text) if _RESTRICTS_RE.search(s) and not _HEADER_RE.match(s)}
 
 
-def missed(question: str, texts: list[str], chosen: list[str]) -> set[int]:
+def missed(question: str, texts: list[str], quoted: list[str]) -> set[int]:
     """
-    客户问了费用或时限，模型点到的句子（`cited`）里却一处都没有，政策原文里有：多半是点错了句子。
-    返回该登全文的那几段：先看点到过的，它们都没有才看别的。
-
-    同一类里点错的（问提前多久，点了「4 小时时间窗」）这里看不出来。
+    客户问了费用或时限，要登的政策（`quoted`，不登的是空串）里却一处都没有，别的政策里有：多半是点错了。
+    返回该补登全文的那几段。
     """
     found: set[int] = set()
     for asks, states in ((_ASKS_COST_RE, _states_cost), (_ASKS_DURATION_RE, _states_duration)):
-        if asks.search(question or "") and not any(map(states, chosen)):
-            stating = {i for i, text in enumerate(texts) if states(text)}
-            found |= {i for i in stating if chosen[i]} or stating
+        if asks.search(question or "") and not any(map(states, quoted)):
+            found |= {i for i, text in enumerate(texts) if states(text)}
     return found

@@ -567,8 +567,8 @@ def render_draft(knowledge, business, facts=None, language="zh", *, knowledge_st
                          if english else "政策查询尚未完成或通过核验，不能确定发布状态与适用性。")
     unquoted = []
     for index, ref in enumerate(knowledge or [], 1):
-        # `quoted` holds only the sentences the question needs (core/policy_excerpts.py); empty for a
-        # policy that has none, which is then named below. The number still points at the same card in
+        # `quoted` holds the few sentences the question needs of a policy the model did not cite
+        # (core/policy_excerpts.py); empty for a policy that has none, which is then named below. The number still points at the same card in
         # the evidence panel, which holds the whole passage.
         if ref.get("quoted") == "":
             unquoted.append(f"[P{index}] {display(ref.get('title', ''))}")
