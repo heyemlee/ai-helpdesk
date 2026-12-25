@@ -240,7 +240,7 @@ _ASK_RULE = (
     "listed above. The system asks the customer for them in fixed wording; a request written only in your answer "
     "may not be shown. Leave the marker out if nothing is missing, if the customer already gave it, or if you hand off."
 )
-# 用到了哪几句政策。模型只能点句子，照登的是原文（core/policy_excerpts.py）
+# 用到了哪几句政策。模型只能点句子，照登的是它们所在的政策原文（core/policy_excerpts.py）
 _CITE_RULE = (
     "\n\n[用到的政策句子 / Policy sentences used]\n"
     "知识库检索结果里每句话前面有一个记号，例如〔bqktv〕。用到了知识库时，在转人工标记的上一行单独写一个标记，"
@@ -556,26 +556,29 @@ class BaseAgent:
 
     def _relevant_policies(self, req, answer, sources, business, cites) -> list[dict[str, Any]]:
         """
-        每段政策只留模型点到的句子（`quoted`），没点到的只报名字；序号不变，照旧对得上依据卡片。
+        模型点到了哪条政策，就把那条整条照登；没点到的只报名字（`quoted` 为空）。序号不变，照旧对得上依据卡片。
 
-        只有点到了别的句子，才省掉没点到的正文。没标、标的一句也对不上、标了「都用不上」，都照登全文：
-        模型说一句「都用不上」就让客户看不到任何政策，判断错了没有东西能发现。
-        客户问了费用或时限、点到的句子里却没有的，照登全文（见 `missed`）；问时间的，停工和放假的句子一定带上；
-        没点到、但明显和问题有关的政策，说了「不能、必须」的句子也带上（见 `limits`）。
-        模型的回答靠哪段才站得住、它却没点全的，那段也照登全文：它自己说了 48 小时，客户不能看不到 48 小时那句。
+        没标、标的一句也对不上、标了「都用不上」，都照登全文：模型说一句「都用不上」就让客户看不到任何政策，
+        判断错了没有东西能发现。
+        没点到的政策，有三种情况也要登：问时间的，停工和放假的句子（见 `closures`）；明显和问题有关的，
+        说了「不能、必须」的句子（见 `limits`）；客户问了费用或时限、点到的政策里却没有的，登全文（见 `missed`）。
+        模型的回答靠哪段才站得住、它却没点的，那段也登全文：它自己说了 48 小时，客户不能看不到 48 小时那句。
         """
         from app.core.policy_excerpts import cited, closures, excerpt, limits, missed
         if not cites or not sources:
             return sources
         texts = [ref.get("content") or ref.get("excerpt") or "" for ref in sources]
-        quoted = [excerpt(text, cites) or "" for text in texts]
-        if not any(quoted):
+        # 长的政策分几段存，点到一段，查到的另外几段也是同一条
+        docs = {ref.get("doc_id") or text for ref, text in zip(sources, texts, strict=True) if cited(text, cites)}
+        quoted = [text if (ref.get("doc_id") or text) in docs else "" for ref, text in zip(sources, texts, strict=True)]
+        if not docs:
             return sources
-        quoted = [excerpt(text, cites | closures(req.message, text)
-                          | limits(req.message, ref.get("title") or "", text)) or ""
-                  for ref, text in zip(sources, texts, strict=True)]
-        for i in missed(req.message, texts, [cited(text, cites) for text in texts]):
-            quoted[i] = texts[i]
+        more = missed(req.message, texts, quoted)
+        for i, (ref, text) in enumerate(zip(sources, texts, strict=True)):
+            if i in more:
+                quoted[i] = text
+            elif not quoted[i]:
+                quoted[i] = excerpt(text, closures(req.message, text) | limits(req.message, ref.get("title") or "", text)) or ""
         blocked = self._policy_check(req, answer, business)
         missing = blocked(quoted) - blocked(texts)
         for i, text in enumerate(texts):
