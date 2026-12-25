@@ -566,6 +566,15 @@ def render_draft(knowledge, business, facts=None, language="zh", *, knowledge_st
             parts.append("The policy lookup was not completed or verified; publication and applicability remain unknown."
                          if english else "政策查询尚未完成或通过核验，不能确定发布状态与适用性。")
     for index, ref in enumerate(knowledge or [], 1):
+        if "quoted" in ref:
+            # Only the sentences the question needs (core/policy_excerpts.py), and nothing for a policy
+            # that has none. The number still points at the same card in the evidence panel, which
+            # holds the whole passage with its version and dates.
+            if ref["quoted"]:
+                heading = (f"Policy excerpt [P{index}]: {display(ref.get('title', ''))} (relevant sentences only)" if english else
+                           f"政策摘录 [P{index}]：{display(ref.get('title', ''))}（只列相关条款）")
+                parts.append(heading + "\n" + "\n".join("> " + line for line in ref["quoted"].splitlines()))
+            continue
         policy = {k: display(v) for k, v in (ref.get("policy") or {}).items()}
         body = ref.get("content") or ref.get("excerpt") or ""
         if body and ref.get("policy_revision"):

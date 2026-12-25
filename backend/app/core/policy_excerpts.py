@@ -1,0 +1,66 @@
+"""
+只把和问题有关的政策句子发给客户。
+
+查过资料的轮次，回复里的政策是程序照登的原文。整段照登时一次三段、一千多字，客户问的那一句埋在里面
+（2026-12-25 生产实测：「送货改期要提前多久？」）。现在给模型看的每一句前面带一个记号，模型在末尾列出
+用到的几句（[[cite:…]]），程序照登这几句的原文。模型只挑句子，写不进自己的话。
+
+摘句最怕丢条件，所以「适用范围」那句一定带上，句子和它的例外、和它所指的上一句也一起带。
+"""
+from __future__ import annotations
+
+import hashlib
+import re
+
+from app.core.answer_policy import split_sentences
+
+GAP = "……"
+# 只用辅音字母：没有数字，答案守卫不会把记号读成时长或金额；也拼不出 none。五位时全部政策三百多句没有重的
+_LETTERS = "bcdfghjklmnpqrstvwxz"
+_SCOPE_RE = re.compile(r"\s*(?:适用范围|适用对象|scope\b|applies to\b)", re.I)
+# 开头是例外或转折：前一句的条件在这里
+_EXCEPTION = r"但|不过|然而|除|例外|否则|只有|仅|(?:but|however|except|unless|otherwise|only)\b"
+_EXCEPTION_RE = re.compile(rf"\s*(?:{_EXCEPTION})", re.I)
+# 开头指着上一句说：单独看不知道说的是什么
+_REFERS_BACK_RE = re.compile(rf"\s*(?:{_EXCEPTION}|该|此|这|其|上述|以上|超过|(?:this|these|that|those|it|they|such)\b)", re.I)
+
+
+def sentences(text: str) -> list[str]:
+    whole, tail = split_sentences(text, final=True)
+    return [s.strip() for s in (*whole, tail) if s.strip()]
+
+
+def tag(sentence: str) -> str:
+    """由句子内容决定，所以同一轮里预取和后来几次检索的记号不会互相撞上。"""
+    number = int.from_bytes(hashlib.sha256(sentence.encode()).digest()[:8])
+    return "".join(_LETTERS[number // len(_LETTERS) ** i % len(_LETTERS)] for i in range(5))
+
+
+def tagged(text: str, limit: int) -> str:
+    """给模型看的正文，最多 `limit` 字原文，每句前面加上记号。被截断的半句不带记号：它引用不了。"""
+    whole = set(sentences(text))
+    pieces, tail = split_sentences(text[:limit], final=True)
+    return "".join(piece.replace(s, f"〔{tag(s)}〕{s}", 1) if (s := piece.strip()) in whole else piece
+                   for piece in (*pieces, tail))
+
+
+def excerpt(text: str, cites) -> str | None:
+    """`cites` 点到的句子，连同不能丢的那几句；中间略去的写成「……」。一句都没点到时是 None。"""
+    whole = sentences(text)
+    kept = {i for i, s in enumerate(whole) if tag(s) in cites}
+    if not kept:
+        return None
+    kept |= {i for i, s in enumerate(whole) if _SCOPE_RE.match(s)}
+    for i in range(1, len(whole)):
+        if i - 1 in kept and _EXCEPTION_RE.match(whole[i]):
+            kept.add(i)
+    for i in range(len(whole) - 1, 0, -1):
+        if i in kept and _REFERS_BACK_RE.match(whole[i]):
+            kept.add(i - 1)
+    lines, last = [], -1
+    for i in sorted(kept):
+        if i != last + 1:
+            lines.append(GAP)
+        lines.append(whole[i])
+        last = i
+    return "\n".join([*lines, GAP] if last < len(whole) - 1 else lines)

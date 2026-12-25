@@ -1,0 +1,138 @@
+"""
+回复里只登和问题有关的政策句子：模型点句子，程序照登原文。
+
+政策原文取自生产问答（2026-12-25）：「送货改期要提前多久？」的答案埋在三段、一千四百多字里。
+"""
+import json
+import re
+from pathlib import Path
+
+import pytest
+from test_ask_marker import PAYLOAD
+from test_ask_marker import _request as _ask_request
+
+from app.agents.agent_orchestrator import BaseAgent, OrderAgent, _Trailers
+from app.core.answer_policy import AnswerPolicy
+from app.core.business_facts import render_draft, verified_cells
+from app.core.policy_excerpts import GAP, excerpt, sentences, tag, tagged
+
+DOCS = {d["title"]: d["content"] for d in json.loads(
+    (Path(__file__).parents[1] / "data/demo_docs/sample_ca_factory_knowledge.json").read_text(encoding="utf-8"))}
+DELIVERY, OUT_OF_STATE, STORAGE = (DOCS[t] for t in ("送货区域与运费标准（2026 版）", "州外发货与长途货运", "完工后暂存与延期收货"))
+RULE = "改期须至少提前 48 小时提出，否则收取 95 美元的二次送货费。"
+SAID = "送货改期至少要提前 48 小时提出，否则收 95 美元。"
+
+
+def _of(text, words):
+    [found] = [s for s in sentences(text) if words in s]
+    return found
+
+
+# ── 句子和记号 ────────────────────────────────────────────────────────────────
+
+def test_the_model_sees_the_same_text_with_a_tag_on_every_sentence():
+    for text in [*DOCS.values(), "First rule. Costs $3.50 per item.\n- Second rule\n", "没有句号"]:
+        shown = tagged(text, 600)
+        assert re.sub("〔[a-z]{5}〕", "", shown) == text[:600]
+        assert len(text) > 600 or shown.count("〔") == len(sentences(text))
+    cut = tagged(DELIVERY, 60)
+    assert cut.count("〔") == len([s for s in sentences(DELIVERY) if s in DELIVERY[:60]])
+
+
+def test_tags_tell_every_sentence_apart_and_carry_no_number():
+    known = {s for text in DOCS.values() for s in sentences(text)}
+    assert len({tag(s) for s in known}) == len(known) > 300
+    assert all(tag(s).isalpha() and tag(s) != "none" for s in known)
+    line = f"[[cite:{','.join(sorted(tag(s) for s in known)[:40])}]]"
+    assert AnswerPolicy().enforce(line, []).blocked_count == 0
+
+
+def test_an_excerpt_keeps_whom_it_covers_and_shows_what_was_left_out():
+    assert excerpt(DELIVERY, {tag(RULE)}).split("\n") == [sentences(DELIVERY)[0], GAP, RULE, GAP]
+    assert excerpt(DELIVERY, {"zzzz"}) is None and excerpt(DELIVERY, set()) is None
+    assert GAP not in excerpt(DELIVERY, {tag(s) for s in sentences(DELIVERY)})
+
+
+@pytest.mark.parametrize("text,cited,kept", [
+    ("可以退货。但定制柜体不退。运费自付。", "可以退货。", ["可以退货。", "但定制柜体不退。", GAP]),
+    ("可以退货。但定制柜体不退。运费自付。", "但定制柜体不退。", ["可以退货。", "但定制柜体不退。", GAP]),
+    ("先付定金。免费存放 14 天。超过 14 天每周 40 美元。", "超过 14 天每周 40 美元。",
+     [GAP, "免费存放 14 天。", "超过 14 天每周 40 美元。"]),
+    ("Returns are accepted. Unless custom made. Unless opened. We ship daily.", "Returns are accepted.",
+     ["Returns are accepted.", "Unless custom made.", "Unless opened.", GAP]),
+    ("We ship daily. Samples cost $5. They are refunded.", "They are refunded.", [GAP, "Samples cost $5.", "They are refunded."]),
+])
+def test_a_sentence_brings_its_exception_and_what_it_refers_to(text, cited, kept):
+    assert excerpt(text, {tag(cited)}).split("\n") == kept
+
+
+# ── 标记 ──────────────────────────────────────────────────────────────────────
+
+@pytest.mark.parametrize("raw,cites", [
+    ("答。\n[[cite:bqktv,mzrwd]]\n[[handoff:no]]", {"bqktv", "mzrwd"}), ("答。\n[[CITE： BQKTV 、 mzrwd]]", {"bqktv", "mzrwd"}),
+    ("答。\n[[cite:〔bqktv〕]]", {"bqktv"}), ("答。\n[[cite:bqktv\n", {"bqktv"}), ("答。\n[[cite:none]]", set()),
+    ("答。\n[[cite]]", set()), ("答。", None),
+])
+def test_the_marker_is_read_and_removed(raw, cites):
+    trailers = _Trailers()
+    assert trailers.strip(raw).strip() == "答。" and trailers.cites == cites
+
+
+def test_the_prompt_explains_the_marker():
+    assert "[[cite:bqktv,mzrwd]]" in OrderAgent(None, "unused")._build_system_prompt()
+
+
+# ── 发给客户的正文 ────────────────────────────────────────────────────────────
+
+def _refs():
+    return [{"doc_id": str(i), "chunk_id": str(i), "title": title, "policy_revision": "v1", "content": text}
+            for i, (title, text) in enumerate((("州外", OUT_OF_STATE), ("运费", DELIVERY), ("暂存", STORAGE)))]
+
+
+async def _shown(marker, said=SAID, *, business=False, language="zh", policy_lookup=False):
+    req = _ask_request(language, business=business)
+    req.fact_evidence["knowledge"] = {"attempted": True, "sources": _refs(), "policy_lookup": policy_lookup, "lookup_status": "found"}
+    req.reference_times, req.customer_said = {}, []
+    trailers = _Trailers()
+    trailers.strip(marker)
+    text = await BaseAgent(None, "unused")._factual_text(req, said, trailers)
+    assert [r["content"] for r in req.fact_evidence["knowledge"]["sources"]] == [OUT_OF_STATE, DELIVERY, STORAGE]
+    assert not any("quoted" in r for r in req.fact_evidence["knowledge"]["sources"])   # 依据卡片仍是全文
+    return text
+
+
+async def test_only_the_cited_policy_is_shown_under_its_own_number():
+    text = await _shown(f"[[cite:{tag(RULE)}]]")
+    assert text.startswith("政策摘录 [P2]：运费（只列相关条款）\n> 适用范围：") and f"> {RULE}" in text
+    assert "[P1]" not in text and "[P3]" not in text and "尾板" not in text and "生效时点" not in text
+    assert len(text) < 250 < 1000 < len(await _shown(""))
+    english = await _shown(f"[[cite:{tag(RULE)}]]", language="en")
+    assert english.startswith("Policy excerpt [P2]: 运费 (relevant sentences only)\n> ")
+
+
+@pytest.mark.parametrize("marker", ["", "[[cite:none]]", "[[cite:zzzz]]", "[[cite:RULE 48]]"])
+async def test_the_full_text_is_shown_when_the_marker_is_no_help(marker):
+    assert await _shown(marker) == render_draft(_refs(), {}, language="zh", knowledge_state={"attempted": True})
+
+
+async def test_policies_are_dropped_only_when_the_records_can_answer():
+    cells, _ = verified_cells(PAYLOAD)
+    assert cells
+    said = "订单正在处理。"
+    assert "政策摘录" not in await _shown("[[cite:none]]", said, business=True)
+    assert "只列相关条款" not in await _shown("[[cite:none]]", said, business=True, policy_lookup=True)
+    assert (await _shown("[[cite:none]]", said, business=True, policy_lookup=True)).count("政策摘录") == 3
+
+
+async def test_a_policy_the_answer_rests_on_is_shown_even_when_it_was_not_cited():
+    """模型说了 48 小时却点了别的句子：那段照登全文，别的照旧只登点到的。"""
+    other = _of(STORAGE, "免费存放 14 天")
+    text = await _shown(f"[[cite:{tag(other)}]]")
+    assert RULE in text and "4 小时时间窗" in text and other in text
+    assert "尾板" not in text and "保修期" not in text
+    assert "尾板" not in await _shown("[[cite:none]]", business=True) and RULE in await _shown("[[cite:none]]", business=True)
+
+
+def test_drafts_without_a_selection_are_unchanged():
+    whole = render_draft(_refs(), {}, language="zh")
+    assert whole.count("政策摘录") == 3 and whole.count("生效时点") == 3

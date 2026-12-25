@@ -36,6 +36,7 @@ from pydantic import BaseModel, Field
 from app.agents.tool_loop import LoopTool, ToolOutcome, TurnContext
 from app.core import evidence
 from app.core.evidence import assess
+from app.core.policy_excerpts import tagged
 from app.core.policy_scope import asks_for_policy, current_scope, policy_only_query, policy_source_metadata
 from app.core.preflight import outer_tool_timeout_s
 from app.tools.knowledge_base import document_excerpt, should_use_knowledge
@@ -234,7 +235,7 @@ async def knowledge_lookup(
             used = True
             # 只走了关键词一路的结果没有向量分（score 是 None），不给模型看一行"相关度: None"
             relevance = f"   相关度: {score}\n" if isinstance(score, (int, float)) else ""
-            parts.append(f"{i}. 标题: {title}\n{relevance}   内容: {content[:PASSAGE_CHARS]}")
+            parts.append(f"{i}. 标题: {title}\n{relevance}   内容: {tagged(content, PASSAGE_CHARS)}")
             if applicability:
                 parts.append("   本条引用的已校验适用元数据（按查询时点判定，不按今天判定）："
                              + json.dumps(applicability, ensure_ascii=False))

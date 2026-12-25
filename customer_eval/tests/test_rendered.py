@@ -11,6 +11,7 @@ from customer_eval.tests.test_graders import run
 
 sys.path.insert(0, str(ROOT / "backend"))
 from app.core.business_facts import render_cells, render_draft  # noqa: E402
+from app.core import policy_excerpts  # noqa: E402
 from app.tools.knowledge_base import CHUNK_SIZE, KnowledgeBase  # noqa: E402
 
 NOW = "2026-12-23T08:19:08.440670+00:00"
@@ -22,6 +23,10 @@ def quoted(content, language="zh"):
     return render_draft([{"title": RULE, "content": content, "policy_revision": 1, "policy_as_of": NOW, "policy": {
         "version": "legacy-reviewed-2026-11-09", "product": "*", "region": "*", "audience": "*",
         "effective_at": "2026-01-01T00:00:00Z", "expires_at": None}}], {}, language=language)
+
+
+def picked(lines, language="zh"):
+    return render_draft([{"title": RULE, "content": "x", "policy_revision": 1, "policy": {}, "quoted": "\n".join(lines)}], {}, language=language)
 
 
 def record(language="zh"):
@@ -79,6 +84,27 @@ class Rendered(unittest.TestCase):
             if title != RETIRED:
                 self.assertTrue(all(own_words(quoted(part), self.truth).count("\n> ") == 0 for part in stored), title)
         self.assertGreater(cut, 0)
+
+    def test_sentences_the_backend_picked_are_not_the_agents_words(self):
+        for title, text in self.truth.docs.items():
+            if title == RETIRED:
+                continue
+            for part in truth.passages(text):
+                whole = truth.sentences(part)
+                self.assertEqual(whole, policy_excerpts.sentences(part), title)
+                for sentence in whole:
+                    lines = policy_excerpts.excerpt(part, {policy_excerpts.tag(sentence)}).split("\n")
+                    for language in ("zh", "en"):
+                        self.assertNotIn("\n> ", own_words(picked(lines, language), self.truth), (title, sentence))
+
+    def test_a_picked_quote_that_hides_something_is_judged(self):
+        text = self.truth.docs[RULE]
+        whole = truth.sentences(text)
+        lines = policy_excerpts.excerpt(text, {policy_excerpts.tag(whole[len(whole) // 2])}).split("\n")
+        self.assertIn(truth.GAP, lines)
+        for wrong in ([line for line in lines if line != truth.GAP], lines[1:], lines[:-1], lines[::-1],
+                      [*lines, "已为您批准退款。"], [*lines[:-1], lines[-1][3:]], [truth.GAP]):
+            self.assertIn("\n> ", own_words(picked(wrong), self.truth), wrong)
 
     def test_part_of_a_policy_is_judged(self):
         """On its own this clause loses its condition: only when we are over 30 days late."""

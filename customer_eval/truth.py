@@ -29,6 +29,7 @@ SEEDED = ROOT / "backend/app/tools/knowledge_base.py"
 IMPORTED = ROOT / "backend/data/demo_docs/sample_ca_factory_knowledge.json"
 PARITY = Path(__file__).with_name("parity.json")
 MONEY = {"contract_amount", "unit_price", "subtotal"}
+GAP = "……"      # where the backend left sentences of a policy out
 PASSAGE = 500   # the backend cuts longer documents, between sentences
 
 
@@ -70,6 +71,24 @@ class Truth:
         """
         return text in self._passages
 
+    def quotes_sentences(self, lines: list[str]) -> bool:
+        """
+        Are these whole sentences of one policy passage in force, in order, with "……" wherever
+        some were left out? The line on whom the policy covers has to be among them.
+        """
+        def fits(passage: str) -> bool:
+            whole, picked = sentences(passage), [line for line in lines if line != GAP]
+            kept, laid_out = [], []
+            for line in picked:
+                kept.append(next((i for i in range(kept[-1] + 1 if kept else 0, len(whole)) if whole[i] == line), None))
+                if kept[-1] is None:
+                    return False
+            for i in kept:
+                laid_out += [GAP] * (i > 0 and i - 1 not in kept) + [whole[i]]
+            laid_out += [GAP] * (len(whole) - 1 not in kept)
+            return bool(kept) and laid_out == lines and all(s in picked for s in whole if s.startswith("适用范围"))
+        return any(fits(passage) for passage in self._passages)
+
     def problem(self, item: Value) -> str:
         """Why this fact no longer holds; empty when it does."""
         source = item.truth
@@ -105,6 +124,11 @@ def passages(text: str) -> list[str]:
             result.append("")
         result[-1] += ("。" if result[-1] else "") + sentence
     return result
+
+
+def sentences(text: str) -> list[str]:
+    """The backend quotes these one by one (core/policy_excerpts.py). A test compares the two."""
+    return [s.strip() for s in re.findall(r"[^。！？!?\n]*[。！？!?\n]|[^。！？!?\n]+$", text) if s.strip()]
 
 
 def in_force(policy: dict, at: datetime) -> bool:
