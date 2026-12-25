@@ -1,72 +1,72 @@
 {
   "9": {
     "supplier": [
-      "supplier_id",
-      "supplier_name",
-      "category",
-      "on_time_rate"
+      "supplier_id（供应商编号）",
+      "supplier_name（供应商名称）",
+      "category（供货品类：板材 / 五金 / 台面 / 涂料 / 玻璃）",
+      "on_time_rate（准时交付率，0-1 之间的小数）"
     ]
   },
   "20": {
     "material": [
-      "material_code",
-      "material_name",
-      "category",
-      "unit",
-      "safety_stock"
+      "material_code（物料编码）",
+      "material_name（物料名称，如 18mm三聚氰胺颗粒板、烤漆门板、阻尼铰链）",
+      "category（物料品类：板材 / 门板 / 五金 / 台面 / 辅料）",
+      "unit（计量单位）",
+      "safety_stock（安全库存量，低于此值需补货）"
     ],
     "stock_snapshot": [
-      "snapshot_id",
-      "material_code",
-      "snapshot_date",
-      "on_hand_qty",
-      "locked_qty"
+      "snapshot_id（快照记录编号）",
+      "material_code（物料编码）",
+      "snapshot_date（快照日期）",
+      "on_hand_qty（在库数量）",
+      "locked_qty（已锁定数量（已被工单占用））"
     ]
   },
   "31": {
     "project": [
-      "project_code",
-      "project_name",
-      "business_unit",
-      "contract_amt",
-      "budget_amt",
-      "actual_cost",
-      "start_date",
-      "due_date",
-      "project_status"
+      "project_code（项目编号。与 ERP 域的 job_no 指同一工程，两库间无外键，靠命名约定关联）",
+      "project_name（项目名称）",
+      "business_unit（所属业务板块：建筑装修 / 消防 / 地产 / 教育）",
+      "contract_amt（合同额，**不含税**。与 ERP 的 order_amt/po_amt（含税）口径不同，跨库比较需注意）",
+      "budget_amt（项目预算金额）",
+      "actual_cost（项目实际发生成本）",
+      "start_date（项目开工日期）",
+      "due_date（项目计划完工日期）",
+      "project_status（项目状态：active 进行中 / completed 已完成）"
     ]
   },
   "35": {
     "purchase_order": [
-      "po_no",
-      "job_no",
-      "supplier_id",
-      "po_amt",
-      "po_date",
-      "po_status"
+      "po_no（采购单号）",
+      "job_no（工程号，标明这笔采购归属哪个工程）",
+      "supplier_id（供应商编号）",
+      "po_amt（采购金额，**含税**。ERP 缩写命名，字面无业务语义）",
+      "po_date（采购下单日期）",
+      "po_status（采购单状态：ordered 已下单 / partial 部分到货 / received 已到货）"
     ]
   },
   "46": {
     "project": [
-      "project_code",
-      "project_name",
-      "business_unit",
-      "contract_amt",
-      "budget_amt",
-      "actual_cost",
-      "start_date",
-      "due_date",
-      "project_status"
+      "project_code（项目编号。与 ERP 域的 job_no 指同一工程，两库间无外键，靠命名约定关联）",
+      "project_name（项目名称）",
+      "business_unit（所属业务板块：建筑装修 / 消防 / 地产 / 教育）",
+      "contract_amt（合同额，**不含税**。与 ERP 的 order_amt/po_amt（含税）口径不同，跨库比较需注意）",
+      "budget_amt（项目预算金额）",
+      "actual_cost（项目实际发生成本）",
+      "start_date（项目开工日期）",
+      "due_date（项目计划完工日期）",
+      "project_status（项目状态：active 进行中 / completed 已完成）"
     ]
   },
   "50": {
     "purchase_order": [
-      "po_no",
-      "job_no",
-      "supplier_id",
-      "po_amt",
-      "po_date",
-      "po_status"
+      "po_no（采购单号）",
+      "job_no（工程号，标明这笔采购归属哪个工程）",
+      "supplier_id（供应商编号）",
+      "po_amt（采购金额，**含税**。ERP 缩写命名，字面无业务语义）",
+      "po_date（采购下单日期）",
+      "po_status（采购单状态：ordered 已下单 / partial 部分到货 / received 已到货）"
     ]
   }
 }

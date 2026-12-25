@@ -30,6 +30,17 @@ class QueriedTableColumnsTest(unittest.TestCase):
         joined = self.columns("SELECT 1 FROM replacement_part r JOIN ticket t ON 1=1", "postgres")
         self.assertEqual(joined, {"replacement_part": PARTS, "ticket": ["ticket_no（工单号）"]})
 
+    def test_a_column_without_a_name_is_explained_by_its_description(self):
+        """只看字段名，自检把 `job_no` 当成了工单号，返回 `work_order_id` 反被判成不一致（门禁 q139）。"""
+        layer = SemanticLayer(databases={"mes_db": DatabaseSemantics(name="mes_db", tables={
+            "work_order": {"columns": {
+                "work_order_id": {"description": "生产工单号。"},
+                "job_no": {"label_zh": "工程号", "description": "标明工单归属哪个工程。"},
+                "remark": {"description": "长" * 201}, "qty": None}}})})
+        self.assertEqual(
+            queried_table_columns(layer, database="mes_db", sql="SELECT work_order_id FROM work_order", dialect="sqlite"),
+            {"work_order": ["work_order_id（生产工单号）", "job_no（工程号）", "remark", "qty"]})
+
     def test_nothing_is_claimed_when_a_table_is_unknown(self):
         for sql in ("SELECT 1 FROM replacement_part, elsewhere", "SELECT 1 FROM other.replacement_part",
                     "SELECT 1", "not sql ((("):

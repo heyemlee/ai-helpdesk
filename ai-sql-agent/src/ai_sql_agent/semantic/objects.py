@@ -254,12 +254,24 @@ class SemanticLayer:
         return {"status": "declared" if keys else "not_declared", "columns": list(keys)}
 
     def table_column_labels(self, database: str, table: str) -> Dict[str, str]:
-        """表里登记的全部字段名 → 中文名（没有就是空串）；没登记这张表时返回空字典。"""
+        """
+        表里登记的全部字段名 → 中文名；没登记中文名就用字段说明，都没有是空串。没登记这张表时返回空字典。
+
+        只给字段名不够：`work_order_id`（生产工单号）和 `job_no`（工程号）光看名字，自检会把后者
+        当成工单号，查对的结果被判成不一致（2026-12-25 的门禁 q139–q143）。
+        说明太长就不给，不截断，道理同 `column_description`。
+        """
         columns = self._table_meta(database, table).get("columns")
         if not isinstance(columns, dict):
             return {}
-        return {str(name): str(meta.get("label_zh") or "") if isinstance(meta, dict) else ""
-                for name, meta in columns.items()}
+
+        def label(meta) -> str:
+            if not isinstance(meta, dict):
+                return ""
+            text = " ".join(str(meta.get("label_zh") or meta.get("description") or "").split())
+            return text.rstrip("。") if len(text) <= 200 else ""
+
+        return {str(name): label(meta) for name, meta in columns.items()}
 
     def _table_meta(self, database: str, table: str) -> dict:
         semantics = self.databases.get(database)
