@@ -27,6 +27,7 @@ class Column:
     usage: str = ""
     unit: str = ""
     values: tuple[str, ...] = ()
+    read_with: tuple[str, ...] = ()
 
 
 def status(name: str, label: str, label_en: str, values: tuple[str, ...]) -> Column:
@@ -59,7 +60,8 @@ ERP_TABLES = {
                "美元、不含税的合同总额。明细小计之和不一定等于谈定的合同金额；没有回款记录，不能计算未付余额。", "USD"),
         Column("signed_date", "签单日期", "Signed date", "TEXT NOT NULL", "time"),
         Column("delivery_date", "交付日期", "Delivery date", "TEXT", "time",
-               "迁移自原配送记录的计划送货日期。没有送货计划时为空；不是安装日期。实际送达日期在 svc_db.delivery.delivered_date。"),
+               "迁移自原配送记录的计划送货日期。没有送货计划时为空；不是安装日期。实际送达日期在 svc_db.delivery.delivered_date。",
+               read_with=("order_status",)),
         status("order_status", "订单状态", "Order status", ORDER_STATUSES),
         Column("address", "地址", "Delivery address", "TEXT NOT NULL", usage="完整交付地址，包含街道、城市和州。"),
         Column("order_notes", "订单备注", "Order notes", "TEXT"),
@@ -121,7 +123,8 @@ SVC_TABLES = {
         status("delivery_status", "配送状态", "Delivery status", DELIVERY_STATUSES),
         Column("delivery_person", "配送人员", "Delivery person", "TEXT"),
         Column("phone", "联系电话", "Delivery phone", "TEXT"),
-        Column("delivered_date", "实际送达日期", "Actual delivery date", "TEXT", "time", "尚未送达时为空。"),
+        Column("delivered_date", "实际送达日期", "Actual delivery date", "TEXT", "time", "尚未送达时为空。",
+               read_with=("delivery_status",)),
         Column("delivery_notes", "配送备注", "Delivery notes", "TEXT"),
     )),
     "service_ticket": Table("售后工单", "Service tickets", "订单问题、报修日期、处理状态与解决日期。每张订单可以有多条售后记录。", (

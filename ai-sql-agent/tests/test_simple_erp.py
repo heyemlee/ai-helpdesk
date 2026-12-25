@@ -162,3 +162,16 @@ def test_when_will_it_arrive_points_at_the_planned_date():
     assert "哪天能送到" in planned["term"] and "delivered_date" in planned["wrong"]
     assert "已经送到了吗" in rules["svc_db.delivery.delivered_date"]["term"]
     assert "哪天能送到" not in rules["svc_db.delivery.delivered_date"]["term"]
+
+
+def test_a_planned_or_actual_delivery_date_is_read_with_its_status(migrated):
+    """只有日期答不了「哪天能送到」：日期过了，看不出货到底送到没有（2026-12-25 生产实测 J26-00810）。"""
+    from ai_sql_agent.pipeline.companions import with_companions
+
+    semantic = load_semantic_dir(migrated[2])
+    for database, sql, status in (
+        ("erp_db", "SELECT order_no, delivery_date FROM orders WHERE order_no = 'J26-00810'", "order_status"),
+        ("svc_db", "SELECT order_no, delivered_date FROM delivery WHERE order_no = 'J26-00810'", "delivery_status"),
+    ):
+        rewritten = with_companions(sql, database=database, dialect="sqlite", semantic=semantic, access=ALLOW_ALL)
+        assert rewritten == sql.replace(" FROM", f", {status} FROM")

@@ -226,6 +226,12 @@ class SemanticLayer:
             return {}
         return result
 
+    def companion_columns(self, database: str, table: str, column: str) -> List[str]:
+        """查一条具体记录时要和这个字段一起读的同表字段（`read_with`）；表里没登记的不算。"""
+        names = self._column_meta(database, table, column).get("read_with") or []
+        known = self._table_meta(database, table).get("columns") or {}
+        return [name for name in names if name in known] if isinstance(names, list) else []
+
     def primary_key_columns(self, database: str, table: str) -> List[str]:
         """
         主键列（契约 §4.6.6 的 `key_columns`）。没有声明就返回空列表。

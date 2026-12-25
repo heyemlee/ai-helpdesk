@@ -206,6 +206,16 @@ roles and sample values. `_shared.yaml` carries what spans databases: join keys
 steps correctly if you declare them), metric disambiguation (which field "purchase
 amount" actually means), and metric definitions (how "over budget" is computed).
 
+A column can name others in the same table to read along with it. A planned delivery
+date says little without the order's status, so when a question is about one record, the
+service adds the listed columns to the generated SQL if the model left them out. It does
+this only when that cannot change the rows, and never for a column the caller may not read:
+
+```yaml
+delivery_date:
+  read_with: [order_status]
+```
+
 `validate` connects to the real databases and reports both directions:
 
 | Finding | Why it matters |
