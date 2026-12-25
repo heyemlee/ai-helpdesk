@@ -90,11 +90,16 @@ def excerpt(text: str, cites) -> str | None:
     """
     `cites` 点到的句子，连同不能丢的那几句；中间略去的写成「……」。
     一句都没点到，或者只点到适用范围、生效日期这类开头时是 None：光有开头答不了问题。
+
+    分了行的政策（小标题、列表、表格）点到就给全文：「7 天」只管定制柜体，是上面那行标题说的，
+    单看句子看不出来。
     """
     whole = sentences(text)
     kept = {i for i, s in enumerate(whole) if tag(s, text) in cites}
     if all(_HEADER_RE.match(whole[i]) for i in kept):
         return None
+    if "\n" in text.strip():
+        return text
     kept = _with_conditions(whole, kept) | {i for i, s in enumerate(whole) if _SCOPE_RE.match(s)}
     lines, last = [], -1
     for i in sorted(kept):

@@ -86,6 +86,23 @@ def test_a_sentence_brings_its_exception_and_what_it_refers_to(text, cited, kept
     assert excerpt(text, {tag(cited, text)}).split("\n") == kept
 
 
+@pytest.mark.parametrize("text", [
+    "## 定制柜体\n改期须至少提前 7 天提出。\n## 标准柜体\n改期须至少提前 48 小时提出。",
+    "**适用范围**：零售订单。\n改期须至少提前 7 天提出。费用自付。",
+    "定制柜体\n改期须至少提前 7 天提出。\n\n标准柜体\n改期须至少提前 48 小时提出。",
+    "| 柜体 | 期限 |\n| 定制 | 改期须至少提前 7 天提出。 |\n| 标准 | 48 小时 |",
+])
+def test_a_policy_laid_out_in_lines_is_quoted_whole(text):
+    """审查意见（PR #81）：限定写在小标题里，单看句子看不出来。"""
+    [cited] = [s for s in sentences(text) if "7 天" in s]
+    assert excerpt(text, {tag(cited, text)}) == text
+    assert excerpt(text, {"zzzzz"}) is None
+
+
+def test_the_policies_we_have_are_plain_paragraphs():
+    assert not [title for title, text in DOCS.items() if "\n" in text.strip()]      # 不然它们就不会再摘句了
+
+
 def test_an_estimate_is_never_quoted_without_saying_it_is_no_quote():
     text = DOCS["价格参考：每延英尺估价"]
     warning = _of(text, "以上数字只用于")
