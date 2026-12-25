@@ -1327,6 +1327,7 @@ async def _prepare_request(req: "ChatRequest", conv_id: str, user_id: str, progr
             prefetch=prefetch,
             loop=_loop_setup(prefetch, degrade),
             bind_policy_projection=getattr(_knowledge_base, "bind_policy_projection", None),
+            validate_policy_refs=getattr(_knowledge_base, "validate_policy_refs", None),
         ),
         progress_cb=progress_cb,
         case_context=case_context,
@@ -1533,7 +1534,7 @@ async def chat(
             _tell_ticket(result, ticket_id, orch_req.response_language)
 
             # 5. 写入记忆 + 审计留档（审计写入不阻塞响应）
-            await _remember_turn(user_id, conv_id, req.message, result.response)
+            await _remember_turn(user_id, conv_id, req.message, result.response, orch_req.fact_evidence)
             _spawn_background(_log_turn(conv_id, user_id, req.message, result.response,
                                         result.agent_type.value, current_request_id(),
                                         turn.turn_id))
@@ -1851,7 +1852,7 @@ async def _finish_turn(
     from app.core.text_lang import reply_language
     if told := _tell_ticket(final, ticket_id, language or reply_language(req.message)):
         state.shown.append(told)
-    await _remember_turn(user_id, conv_id, req.message, final.response)
+    await _remember_turn(user_id, conv_id, req.message, final.response, evidence)
     _spawn_background(_log_turn(conv_id, user_id, req.message, final.response,
                                 final.agent_type.value, current_request_id(), turn.turn_id))
     state.audited = True
@@ -2796,20 +2797,30 @@ async def _log_turn(
                            turn_id=turn_id, instance=_INSTANCE, **once("assistant"))
 
 
-async def _remember_turn(user_id: str, conv_id: str, message: str, answer: str) -> None:
+_POLICY_REF_KEYS = ("doc_id", "chunk_id", "title", "content", "policy", "policy_revision",
+                    "policy_scope", "policy_as_of")
+
+
+async def _remember_turn(user_id: str, conv_id: str, message: str, answer: str, evidence=None) -> None:
     await _check_staff_work()
     """
     一轮的两条写进工作记忆。排队模式下按 run 只写一次（一轮可能跑不止一遍，客户的原话
     不能在记忆里出现两次），两条要么都写要么都不写；inline 和原来一样逐条写。
+
+    回复里给客户看过的政策片段记在助手那一条上：后面几轮追问时还能拿它当依据
+    （core/policy_scope.earlier_policies，用之前重新核对）。
     """
     from app.memory.conversation_memory import MsgRole
 
+    cited = [{k: ref.get(k) for k in _POLICY_REF_KEYS}
+             for ref in ((evidence or {}).get("knowledge") or {}).get("sources") or [] if ref.get("policy_revision")]
+    extra = {"metadata": {"policy_sources": cited}} if cited else {}
     scope = current_run()
     if scope is None:
         await _memory.add_message(user_id, conv_id, MsgRole.USER, message)
-        await _memory.add_message(user_id, conv_id, MsgRole.ASSISTANT, answer)
+        await _memory.add_message(user_id, conv_id, MsgRole.ASSISTANT, answer, **extra)
         return
-    await _memory.add_turn(user_id, conv_id, message, answer, dedup_key=scope.dedup_key("memory"))
+    await _memory.add_turn(user_id, conv_id, message, answer, dedup_key=scope.dedup_key("memory"), **extra)
 
 
 @app.get("/conversations/{conv_id}", tags=["Tickets"], dependencies=[Depends(require_api_key)])

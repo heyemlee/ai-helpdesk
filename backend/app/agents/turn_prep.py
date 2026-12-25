@@ -77,6 +77,8 @@ class TurnDeps:
     # 关着（默认）为 None，专家照旧只做一次生成
     loop: LoopSetup | None = None
     bind_policy_projection: Callable[..., Awaitable[Any]] | None = None
+    # 政策片段 → 现在还有没有效。没接就不拿前几轮引用过的政策当依据
+    validate_policy_refs: Callable[..., Awaitable[bool]] | None = None
 
 
 class PreparedTurn(NamedTuple):
@@ -215,8 +217,9 @@ async def prepare_turn(
     工作台显示的"回答依据"和学习模式的讲解都只来自这里——前端自己推断不出
     这一轮有没有查库，推断出来的也不能当事实显示。
     """
+    from app.core import policy_completion as pc
     from app.core.lookup_scope import make_goal
-    from app.core.policy_scope import policy_reference_times
+    from app.core.policy_scope import earlier_policies, policy_reference_times
     from app.core.text_lang import EN, reply_language
     from app.runs.memo import current_run
     from app.tools.turn_tools import business_grounding, knowledge_grounding
@@ -224,6 +227,7 @@ async def prepare_turn(
     original_message = message
     prefetch = deps.prefetch
     earlier: list[str] = []
+    cited: list[dict[str, Any]] = []
     recorder = events()
     report_stage(progress_cb, STAGE_UNDERSTANDING)
 
@@ -241,7 +245,10 @@ async def prepare_turn(
         response_language = reply_language(
             message, [m.content for m in mem_ctx.recent_messages or [] if m.role.value == "user"],
             default=getattr(mem_ctx, "earlier_language", "") or EN)
-        _record_memory(recorder, mem_ctx, memory_text, history, response_language)
+        # 指定了范围查政策的那种轮次，只按这一轮查到的答
+        if not pc.current_request(original_message):
+            cited = await earlier_policies(mem_ctx.recent_messages, deps.validate_policy_refs)
+        _record_memory(recorder, mem_ctx, memory_text, history, response_language, cited)
     else:
         # A durable, explicit Case snapshot replaces conversational memory. It
         # cannot leak another problem's history, even in the same conversation.
@@ -295,8 +302,6 @@ async def prepare_turn(
         lookup_goal["request_plan"] = request_plan
     lookup_goal["request_message"] = message
     lookup_goal["queries"] = list(dict.fromkeys([original_message, message]))
-    from app.core import policy_completion as pc
-
     policy_task = pc.current_request(original_message, case_id=(case_context or {}).get("case_id", ""))
     if task:
         lookup_goal["fact_task"] = task
@@ -372,6 +377,9 @@ async def prepare_turn(
                 raw=raw,
             )), trace=data_trace, raw=raw),
         )
+    if knowledge_trace.get("lookup_status") == "conflict":
+        # 现在就有几个版本对不上：前几轮引用过的那一版不能替这一轮定下来
+        cited = []
     if policy_task and deps.bind_policy_projection:
         bound = await deps.bind_policy_projection(policy_task, knowledge_trace)
         if bound:
@@ -386,8 +394,9 @@ async def prepare_turn(
         order_text=order_text, order_is_evidence=order_is_evidence,
         knowledge_evidence=knowledge_grounding(knowledge_text, knowledge_trace) if knowledge_used else "",
         order_evidence=business_grounding(order_text, data_trace) if order_is_evidence else "",
-        reference_times=policy_reference_times((case_context or {}).get("policy_scope"), knowledge_trace.get("sources", [])),
+        reference_times=policy_reference_times((case_context or {}).get("policy_scope"), [*knowledge_trace.get("sources", []), *cited]),
         lookup_goal=lookup_goal,
+        earlier_policies=cited,
     )
     if deps.loop is not None:
         orch_req.turn = _turn_context(
@@ -421,6 +430,7 @@ def build_request(
     order_evidence: str | None = None,
     reference_times: dict[str, list[str]] | None = None,
     lookup_goal: dict | None = None,
+    earlier_policies: list[dict[str, Any]] | None = None,
 ) -> Request:
     """
     准备阶段的产物 → 编排请求。上下文是记忆、知识、业务数据三段拼起来的；出处只算检索到的
@@ -446,6 +456,7 @@ def build_request(
         context=full_context,
         reference_times=reference_times or {},
         lookup_goal=lookup_goal,
+        earlier_policies=earlier_policies or [],
         history=history,
         entities=intent_result.entities,
         intent=intent_result.intent,
@@ -502,7 +513,7 @@ def _turn_context(
 # ── 事件日志（app/events/）────────────────────────────────────────────────────
 
 def _record_memory(recorder: TurnRecorder, mem_ctx: Any, text: str, history: list[dict] | None,
-                   response_language: str) -> None:
+                   response_language: str, cited: list[dict[str, Any]]) -> None:
     """
     memory_loaded：结构里只有条数、字数和定下来的回复语言，原文（记忆上下文、给意图识别的
     最近 5 条）放 body。回复语言要记：它可能来自这 5 条之外的话，重放时推不出来。
@@ -514,7 +525,8 @@ def _record_memory(recorder: TurnRecorder, mem_ctx: Any, text: str, history: lis
         "profile_keys": len(getattr(mem_ctx, "user_profile", None) or {}),
         "chars": len(text),
         "response_language": response_language,
-    }, {"text": text, "recent": history or []})
+        **({"earlier_policies": len(cited)} if cited else {}),
+    }, {"text": text, "recent": history or [], **({"earlier_policies": cited} if cited else {})})
 
 
 def _record_intent(recorder: TurnRecorder, result: Any) -> None:

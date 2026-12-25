@@ -336,6 +336,9 @@ class Request:
     # 本轮回答允许引用的出处（RAG 检索结果等）。AnswerPolicy 用它判断
     # 回复里的价格/时效是否"有依据"。
     grounding_sources: list[str] = field(default_factory=list)
+    # 同一会话前几轮给客户看过、现在仍有效的政策片段（core/policy_scope.earlier_policies）。
+    # 能给回答里的政策数字作证，但不算这一轮查到了资料，所以不并进 grounding_sources。
+    earlier_policies: list[dict[str, Any]] = field(default_factory=list)
     # Typed query/policy metadata, never sources for delivery promises.
     reference_times: dict[str, list[str]] = field(default_factory=dict)
     fact_evidence: dict[str, Any] | None = None
@@ -350,6 +353,11 @@ class Request:
     # 工具循环打开时由准备阶段挂上（agents/tool_loop.TurnContext）：这一轮能用的工具、
     # 可信身份、去重表和轨迹。为 None 时专家照旧只做一次生成。
     turn:        TurnContext | None = None
+
+    @property
+    def answer_sources(self) -> list[str]:
+        """答案守卫认的出处：这一轮查到的，加上前几轮引用过、仍有效的政策。"""
+        return [*self.grounding_sources, *(p["content"] for p in self.earlier_policies)]
 
     @property
     def customer_said(self) -> list[str]:
@@ -504,10 +512,38 @@ class BaseAgent:
         if business.get("evidence"):
             cells, issues = verified_cells(business.get("evidence_payload") or {})
             business.update(evidence=cells, evidence_issues=issues)
+        earlier = self._earlier_policies_used(req, fallback, sources, business)
+        if earlier and req.policy_ref_validator is not None and await req.policy_ref_validator(earlier):
+            sources = [*sources, *earlier]
         selected["knowledge"]["sources"] = sources
         req.fact_evidence.update(selected)
         rendered = render_draft(sources, business, language=language, knowledge_state=selected["knowledge"], lookup_goal=goal)
         return f"{ask}\n\n{rendered}" if ask else rendered
+
+    @staticmethod
+    def _earlier_policies_used(req, answer, sources, business) -> list[dict[str, Any]]:
+        """
+        回答靠哪几条前几轮的政策才站得住。模型的话不发给客户，这一轮又没搜到那条政策的话，
+        得把原文再给一次，不然客户问「要提前多久」，回复里没有答案。
+        """
+        earlier = getattr(req, "earlier_policies", None) or []
+        if not earlier:
+            return []
+        from app.tools.turn_tools import business_grounding, knowledge_grounding
+        # 另起一个守卫：这里只是比对，不能算进线上的拦截统计
+        policy = AnswerPolicy()
+        base = [knowledge_grounding("", {"sources": sources}), business_grounding("", business)]
+
+        def blocked(extra):
+            return policy.enforce(answer, [*base, *extra], reference_times=req.reference_times,
+                                  customer_said=req.customer_said).blocked_count
+
+        shown = {(s.get("doc_id"), s.get("chunk_id")) for s in sources}
+        without, used = blocked([]), []
+        for ref in earlier:
+            if (ref.get("doc_id"), ref.get("chunk_id")) not in shown and blocked([ref["content"]]) < without:
+                used.append(ref)
+        return used
 
     async def _handle_inner(self, req: Request) -> AgentResponse:
         t0 = time.monotonic()
@@ -524,7 +560,7 @@ class BaseAgent:
             self._record(ok=True, ms=ms)
 
             # 出站策略校验：拦截无依据的价格/时效承诺
-            sources = list(req.grounding_sources)
+            sources = req.answer_sources
             if skill_prompt:
                 sources.append(skill_prompt)
             policy_result = self._policy.enforce(content, sources, reference_times=req.reference_times,
@@ -588,7 +624,7 @@ class BaseAgent:
         skill_prompt = self._skill_prompt(req)
         self._record_started(req, skill_prompt, mode="single", stream=stream)
 
-        sources = list(req.grounding_sources)
+        sources = req.answer_sources
         if skill_prompt:
             sources.append(skill_prompt)
         guard = PolicyStreamGuard(self._policy, sources, reference_times=req.reference_times,
@@ -818,7 +854,7 @@ class BaseAgent:
         t0 = time.monotonic()
         skill_prompt = self._skill_prompt(req)
         self._record_started(req, skill_prompt, mode="loop", stream=stream, tools=tools)
-        sources = list(req.grounding_sources)
+        sources = req.answer_sources
         if skill_prompt:
             sources.append(skill_prompt)
         guard = PolicyStreamGuard(self._policy, sources, reference_times=req.reference_times,

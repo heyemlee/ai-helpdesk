@@ -109,7 +109,8 @@ def rebuild_request(events) -> RebuiltTurn:
     from app.core.policy_scope import policy_reference_times
     from app.events.shapes import merge_trace
     knowledge_trace = merge_trace(knowledge["data"].get("trace", {}), knowledge.get("body")) if knowledge else {}
-    reference_times = policy_reference_times(sources=knowledge_trace.get("sources", []))
+    cited = [] if knowledge_trace.get("lookup_status") == "conflict" else memory.get("earlier_policies") or []
+    reference_times = policy_reference_times(sources=[*knowledge_trace.get("sources", []), *cited])
     reference_times.update(memory.get("reference_times") or {})
     request = build_request(
         started.get("message", ""),
@@ -127,6 +128,7 @@ def rebuild_request(events) -> RebuiltTurn:
         order_evidence=((order.get("body") or {}).get("evidence", _context_text(order))
                         if order and order["data"].get("evidence") else ""),
         reference_times=reference_times,
+        earlier_policies=cited,
     )
     # 加这个字段之前记的事件里没有它：那时脚手架的语言是拿原话按 detect_language 判的，
     # 照旧规则来。换成现在的规则，重建出来的脚手架会变，本来能自证的轮次就对不上哈希了
@@ -208,7 +210,7 @@ def rebuild_loop_state(events, agent: str) -> LoopState:
     for call in [*_rule_calls(evs).values(), *(results.get(e["call_id"]) for e in executed)]:
         if call is not None and call["body"] is not None:
             memo[_memo_key(call["data"]["tool"], call["body"].get("args") or {})] = call["body"].get("content", "")
-    sources = list(rebuilt.request.grounding_sources)
+    sources = rebuilt.request.answer_sources
     for call in results.values():
         if call["data"].get("evidence") and call["body"] is not None:
             sources.append(call["body"].get("evidence") or call["body"].get("content", ""))
@@ -259,7 +261,7 @@ def replay_guard(events, policy: AnswerPolicy | None = None) -> list[GuardReplay
             continue
         system = _needs_body(started, "agent_started").get("system", "")
         skill_prompt = system.split(_SKILLS_MARK, 1)[1] if _SKILLS_MARK in system else ""
-        sources = [*rebuilt.request.grounding_sources, *([skill_prompt] if skill_prompt else [])]
+        sources = [*rebuilt.request.answer_sources, *([skill_prompt] if skill_prompt else [])]
         steps = sorted((e for e in evs if e["type"] == "model_call" and e["agent"] == agent
                         and e["data"].get("purpose") == "answer" and e["data"].get("status") == "ok"
                         and started["seq"] < e["seq"] < answered["seq"]), key=lambda e: e["step"] or 0)

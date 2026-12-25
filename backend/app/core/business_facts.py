@@ -54,6 +54,15 @@ def collect_evidence(evidence, trajectory=(), *, lookup_goal=None):
                 # be evidence. It says nothing about what an earlier delegation in this
                 # turn returned, so it replaces neither that data nor that failure.
                 continue
+            if (business.get("outcome") == "evidence" and business.get("evidence")
+                    and trace.get("outcome") in {"unverified", "failed", "unavailable", "error"}
+                    and not is_empty_trace(trace)
+                    and "conflicting_records" not in (trace.get("evidence_issues") or [])):
+                # A follow-up that came back unusable says nothing against records already
+                # verified in this turn. Keep them and say the answer is not complete. Records
+                # that contradict each other are not covered: that is a finding of its own.
+                business = {**business, "followup_unverified": True}
+                continue
             if is_empty_trace(trace) and not assess_lookup(trace, lookup_goal)["covers_goal"]:
                 limited = restrict_lookup(trace, lookup_goal)
                 if business.get("attempted"):
@@ -376,7 +385,7 @@ def render_draft(knowledge, business, facts=None, language="zh", *, knowledge_st
         if cells:
             missing = verified_nulls(business.get("evidence_payload") or {})
             parts.append(render_cells([*cells, *missing], language, staff_draft=True))
-            if business.get("unanswered"):
+            if business.get("unanswered") or business.get("followup_unverified"):
                 # Fixed wording: which part is missing was written by the downstream's model.
                 parts.append("These records do not cover everything that was asked." if english else
                              "以上记录没有覆盖所问的全部内容。")

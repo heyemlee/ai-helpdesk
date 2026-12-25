@@ -373,11 +373,11 @@ STEPS_FAILED = {"answer": "", "queried_database": True, "execution_status": "fai
                            "rows": [], "error": "statement timeout"}]}
 
 
-async def test_after_a_later_delegation_failed_a_declined_one_does_not_call_the_earlier_data_valid():
+async def test_a_later_failure_and_a_declined_query_leave_the_verified_data_in_place():
     """
     预取查到（evidence），模型再委派一次失败了（failed），又委派一次走了 data_qa（not_applicable）。
-    失败那次已经换掉了预取的数据，这一轮记下的是 failed。交给模型的仍是那句不看本轮状态的
-    not_applicable，不说之前的数据仍然有效，模型就不会照旧数字作答，和记下的结果对得上。
+    后面两次都没带回能用的数据，也说明不了预取的数据有错：记下的仍是核验过的那份，客户看得到，
+    同时说明没有覆盖所问的全部。交给模型的仍是那句不看本轮状态的 not_applicable。
     """
     tools = _Sequence(_status_counts(), dict(STEPS_FAILED), dict(DATA_QA))
     prepared = await _prepared(tools, message="现在各个订单状态分别有多少单？", intent=_CountsIntent,
@@ -397,16 +397,17 @@ async def test_after_a_later_delegation_failed_a_declined_one_does_not_call_the_
         ("model", "order_data_query", "not_applicable"),
     ]
     business = prepared.request.fact_evidence["business_data"]
-    assert (business.get("outcome"), business.get("trace_id")) == ("failed", "t-fail")
+    assert (business.get("outcome"), business.get("trace_id")) == ("evidence", "t-counts")
+    assert business["followup_unverified"] is True and "以上记录没有覆盖所问的全部内容。" in result.response
     [declined] = model.requests[2]["messages"][-1]["content"]
     assert declined["content"] == NOT_APPLICABLE
-    assert "12 单" not in result.response
+    assert "12 单" in result.response
 
 
-async def test_repeating_a_declined_query_after_a_failure_does_not_call_the_earlier_data_valid():
+async def test_repeating_a_declined_query_after_a_failure_keeps_the_verified_data():
     """
     去重会把第一次的结果原样交回：模型查 Q 走了 data_qa，换个说法再查一次失败了，又原样查 Q。
-    这时记下的是 failed，复用的那句话也不能说之前的数据仍然有效。
+    记下的仍是预取核验过的数据；复用的那句话照旧不看本轮状态。
     """
     tools = _Sequence(_status_counts(), dict(DATA_QA), dict(STEPS_FAILED))
     prepared = await _prepared(tools, message="现在各个订单状态分别有多少单？", intent=_CountsIntent,
@@ -427,13 +428,14 @@ async def test_repeating_a_declined_query_after_a_failure_does_not_call_the_earl
         ("model", "not_applicable", True),
     ]
     business = prepared.request.fact_evidence["business_data"]
-    assert (business.get("outcome"), business.get("trace_id")) == ("failed", "t-fail")
+    assert (business.get("outcome"), business.get("trace_id")) == ("evidence", "t-counts")
+    assert business["followup_unverified"] is True and "以上记录没有覆盖所问的全部内容。" in result.response
     [first] = model.requests[1]["messages"][-1]["content"]
     [repeat] = model.requests[3]["messages"][-1]["content"]
     assert "仍然有效" not in repeat["content"]
     assert first["content"] == NOT_APPLICABLE
     assert repeat["content"] == f"（与本轮之前的查询相同，结果复用）\n{NOT_APPLICABLE}"
-    assert "12 单" not in result.response
+    assert "12 单" in result.response
 
 
 async def test_a_model_outage_mid_loop_is_not_a_handoff():
@@ -506,7 +508,7 @@ class _Memory:
     async def get_context(self, user_id, conv_id, query=""):
         return MemoryContext(recent_messages=[], relevant_history=[], user_profile={}, summary="")
 
-    async def add_message(self, user_id, conv_id, role, content):
+    async def add_message(self, user_id, conv_id, role, content, metadata=None):
         return None
 
     async def update_profile(self, user_id, conv_id):

@@ -270,6 +270,29 @@ def test_a_later_delegation_that_did_not_query_never_replaces_an_earlier_one(ear
     assert collect_evidence({'business_data': skipped}, trajectory[1:])['business_data'] == declined
 
 
+@pytest.mark.parametrize('outcome', ['unverified', 'failed', 'unavailable', 'error'])
+def test_a_later_unusable_lookup_keeps_the_records_already_verified(outcome):
+    """查到「封边」之后模型又查一次，那次没过核验：客户以前连「封边」也看不到了。"""
+    from app.core.business_facts import collect_evidence
+
+    raw = evidence_payload()
+    cells, issues = verified_cells(raw)
+    first = {'attempted': True, 'outcome': 'evidence', 'evidence': cells, 'evidence_issues': issues, 'evidence_payload': raw}
+    later = {'attempted': True, 'outcome': outcome, 'evidence': [], 'evidence_issues': ['has_risk=true']}
+    rule, follow = ({'tool': 'order_data_query', 'trace': t} for t in (first, later))
+    kept = collect_evidence({'business_data': first}, [rule, follow])
+    assert kept['business_data'] == {**first, 'followup_unverified': True}
+    assert collect_evidence(kept, [rule, follow]) == kept
+    draft = render_draft([], kept['business_data'])
+    assert render_draft([], first).split('\n\n')[0] in draft and '以上记录没有覆盖所问的全部内容。' in draft
+    # 之前没有核验过的记录，或者新结果说明记录互相矛盾：照旧以后一次为准
+    assert collect_evidence({'business_data': later}, [follow])['business_data'] == later
+    clash = {**later, 'evidence_issues': ['conflicting_records']}
+    assert collect_evidence({'business_data': first}, [rule, {**follow, 'trace': clash}])['business_data'] == clash
+    # 后一次查到了，就用后一次的
+    assert collect_evidence({'business_data': later}, [follow, rule])['business_data'] == first
+
+
 @pytest.mark.parametrize('observed_at', [None, '2020-01-01T00:00:00Z'])
 def test_image_evidence_never_refreshes_age_from_snapshot(observed_at):
     from test_attachments import evidence, extraction

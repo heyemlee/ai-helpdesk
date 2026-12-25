@@ -75,10 +75,10 @@ class _OnceMemory:
             raise RedisConnectionError("Connection refused")
         return MemoryContext(recent_messages=[], relevant_history=[], user_profile={}, summary="")
 
-    async def add_message(self, user_id, conv_id, role, content):
+    async def add_message(self, user_id, conv_id, role, content, metadata=None):
         self.turns.append((role.value, content))
 
-    async def add_turn(self, user_id, conv_id, user_text, answer, *, dedup_key=""):
+    async def add_turn(self, user_id, conv_id, user_text, answer, *, dedup_key="", metadata=None):
         if self.block_first is not None:
             gate, self.block_first = self.block_first, None
             await gate.wait()

@@ -243,17 +243,18 @@ return 0
         assistant_text: str,
         *,
         dedup_key: str = "",
+        metadata: dict[str, Any] | None = None,
     ) -> bool:
         """
         一轮对话的两条（客户原话、助手回答）写进工作记忆。返回这次是不是真的写了。
 
         dedup_key 非空时同一个键只写一次：排队模式下一轮可能跑不止一遍（app/runs/），客户的
         原话不能在记忆里出现两次——下一轮的模型会以为客户把同一句话说了两遍。没有去重键就和
-        原来一样，逐条 add_message。
+        原来一样，逐条 add_message。metadata 记在助手那一条上。
         """
         if not dedup_key:
             await self.add_message(user_id, conv_id, MsgRole.USER, user_text)
-            await self.add_message(user_id, conv_id, MsgRole.ASSISTANT, assistant_text)
+            await self.add_message(user_id, conv_id, MsgRole.ASSISTANT, assistant_text, metadata)
             return True
         user_id = self._safe_text(user_id)
         conv_id = self._safe_text(conv_id)
@@ -261,7 +262,7 @@ return 0
         written = await self._redis.eval(
             self._APPEND_ONCE_LUA, 2, key, f"{key}:once:{dedup_key}",
             self._encode(MsgRole.USER, user_text, {}),
-            self._encode(MsgRole.ASSISTANT, assistant_text, {}),
+            self._encode(MsgRole.ASSISTANT, assistant_text, self._safe_metadata_value(metadata or {})),
             86400,
         )
         if written and await self._redis.llen(key) >= self.COMPRESS_AT:

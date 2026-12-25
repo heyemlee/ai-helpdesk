@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import re
 from contextlib import contextmanager
 from contextvars import ContextVar
@@ -10,6 +11,8 @@ from datetime import UTC, datetime
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+
+logger = logging.getLogger(__name__)
 
 
 def now() -> datetime:
@@ -168,6 +171,39 @@ def policy_source_metadata(source):
                 "revision": source["policy_revision"]}
     except (ValueError, TypeError, KeyError, AttributeError):
         return None
+
+
+_EARLIER_POLICIES = 4
+
+
+async def earlier_policies(messages, validate) -> list[dict]:
+    """
+    同一会话前几轮给客户看过、现在仍然有效的政策片段，最近的在前。
+
+    客户追问「所以是 48 小时吧」时，这一轮的检索不一定还能搜到那条政策；模型照着前文答对了，
+    答案守卫却只认这一轮的资料，会把它当成无依据承诺。
+
+    只认我们自己写进记忆的片段。每条都按库里现在的版本重新核对：改过、撤回、过期的不算；
+    当时的适用范围和现在不一样的也不算。核对不了就当没有。
+    """
+    if validate is None:
+        return []
+    scope = current_scope().model_dump(mode="json")
+    found: dict[tuple, dict] = {}
+    for message in reversed(messages or []):
+        for ref in (getattr(message, "metadata", None) or {}).get("policy_sources") or []:
+            if len(found) >= _EARLIER_POLICIES:
+                break
+            key = (ref.get("doc_id"), ref.get("chunk_id"), ref.get("policy_revision"))
+            if key in found or not ref.get("content") or ref.get("policy_scope") != scope:
+                continue
+            try:
+                if await validate([ref]):
+                    found[key] = ref
+            except Exception:
+                logger.warning("核对前几轮引用的政策失败，这一轮不拿它当依据", exc_info=True)
+                return []
+    return list(found.values())
 
 
 def policy_reference_times(scope=None, sources=()):
