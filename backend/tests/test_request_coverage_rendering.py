@@ -275,3 +275,13 @@ async def test_internal_context_keeps_unknown_plan_diagnostics_without_draft_or_
     assert not any(k in business for k in ["answer_origin", "fact_receipt", "handoff", "needs_clarification"])
     body = render_draft([], business)
     assert "1170.25 USD" in body and "尚未核实：" not in body
+
+
+def test_a_field_an_earlier_lookup_established_is_not_called_unverified():
+    plan = make_request_plan(f"查询订单 {ORDER} 合同金额与订单状态。")
+    amount, status = (payload("erp_db", "orders", [{"order_no": ORDER, **row}])
+                      for row in ({"contract_amount": 1170.25}, {"order_status": "已取消"}))
+    first, later = (trace(data, diagnosed(plan, data)) for data in (amount, status))
+    assert "尚未核实：合同金额" in render_draft([], later)
+    body = render_draft([], {**later, "earlier_lookups": [first]})
+    assert "1170.25 USD" in body and "已取消" in body and "尚未核实" not in body

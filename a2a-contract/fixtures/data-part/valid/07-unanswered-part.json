@@ -1,0 +1,78 @@
+{
+  "route": "database_query",
+  "confidence": 0.9,
+  "queried_database": true,
+  "execution_status": "success",
+  "has_risk": false,
+  "degraded": false,
+  "degrade_reason": "",
+  "selected_databases": [
+    "prod_db"
+  ],
+  "trace_id": "e2c9f3a4b5d6c7a8",
+  "steps": [
+    {
+      "database": "prod_db",
+      "sql": "SELECT order_no, current_stage FROM work_order WHERE order_no = 'J26-00276'",
+      "final_sql": "SELECT order_no, current_stage FROM work_order WHERE order_no = 'J26-00276'",
+      "success": true,
+      "row_count": 1,
+      "truncated": false,
+      "rows": [
+        {
+          "order_no": "J26-00276",
+          "current_stage": "封边"
+        }
+      ],
+      "error": null,
+      "repair_attempts": [],
+      "risk_findings": [],
+      "unanswered": "没有返回门板颜色现在还能不能改的依据",
+      "as_of": "2026-12-15T00:00:00Z",
+      "as_of_source": "query_time",
+      "column_units": {},
+      "source_records": []
+    }
+  ],
+  "evidence": [
+    {
+      "evidence_id": "ev_046da1cfb6125ffa781d90fb3f3e560ca0e8879b732fa8dad79780b66964fcbf",
+      "entity": {
+        "kind": "query_row",
+        "query_hash": "580e8ed1d8978de2e1df5a33fb5ffff0aa4538204fad586dde9c247cc7790c10",
+        "row_index": 0
+      },
+      "field": "order_no",
+      "value": "J26-00276",
+      "unit": null,
+      "as_of": "2026-12-15T00:00:00Z",
+      "as_of_source": "query_time",
+      "database": "prod_db",
+      "step_index": 0,
+      "row_index": 0,
+      "query_hash": "580e8ed1d8978de2e1df5a33fb5ffff0aa4538204fad586dde9c247cc7790c10",
+      "source_records": [],
+      "issues": []
+    },
+    {
+      "evidence_id": "ev_e1e2003ef996de4b5877b333bde00e765c9f596e937f5eff70998f98c12ed4ae",
+      "entity": {
+        "kind": "query_row",
+        "query_hash": "580e8ed1d8978de2e1df5a33fb5ffff0aa4538204fad586dde9c247cc7790c10",
+        "row_index": 0
+      },
+      "field": "current_stage",
+      "value": "封边",
+      "unit": null,
+      "as_of": "2026-12-15T00:00:00Z",
+      "as_of_source": "query_time",
+      "database": "prod_db",
+      "step_index": 0,
+      "row_index": 0,
+      "query_hash": "580e8ed1d8978de2e1df5a33fb5ffff0aa4538204fad586dde9c247cc7790c10",
+      "source_records": [],
+      "issues": []
+    }
+  ],
+  "observed_at": "2026-12-15T00:00:00Z"
+}

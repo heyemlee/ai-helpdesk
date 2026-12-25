@@ -58,6 +58,14 @@ class StepLogResponse(BaseModel):
     如果提示只写进服务端日志，那对用户来说它依然是静默的。
     """
 
+    unanswered: Optional[str] = None
+    """
+    所问里这一步没有覆盖到的部分（契约 §4.6.2，v1.18）。
+
+    有值时返回的行是对的、`risk_findings` 不因此非空，只是不完整：调用方可以用这些行，
+    但要把缺的部分说出来，不得当成已经回答。模型写的一句话，不是数据。
+    """
+
     row_limit: Optional[int] = None
     """
     这一步生效的行数上限（契约 §4.6.3）。`truncated=true` 时必须有值——
@@ -241,6 +249,7 @@ def summarize_result(result) -> ResultSummary:
                 error=execution.get("error"),
                 repair_attempts=list(log.repair_attempts),
                 risk_findings=list((log.validation or {}).get("findings") or []),
+                unanswered=((log.validation or {}).get("unanswered") or None),
                 # §4.6.3：truncated 为真时 row_limit 必须有值。执行器一定会给，
                 # 这里兜的是「历史记录回放 / 旧格式」这类拿不到的情况。
                 row_limit=(int(row_limit) if row_limit is not None else None),

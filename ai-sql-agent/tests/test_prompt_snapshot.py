@@ -319,6 +319,11 @@ class PromptSnapshotTest(unittest.TestCase):
         for index, facts in key_facts.items():
             self.assertEqual(expected[int(index)]["call"], "ResultValidator.validate")
             expected[int(index)]["kwargs"]["key_facts"] = facts
+        # 自检多收到 SQL 读到的表有哪些字段（表里没有编号时不能要求返回编号），同样只加这一项
+        columns = json.loads(SNAPSHOT_PATH.with_name("prompt_snapshot_table_columns.json").read_text(encoding="utf-8"))
+        for index, tables in columns.items():
+            self.assertEqual(expected[int(index)]["call"], "ResultValidator.validate")
+            expected[int(index)]["kwargs"]["table_columns"] = tables
         # Keep the original and key-facts snapshots immutable. This versioned
         # delta changes only the aligned planning/generation prompts and the
         # explicit user_query input to generation; call order stays exact.
@@ -331,6 +336,10 @@ class PromptSnapshotTest(unittest.TestCase):
             self.assertIn(previous["call"], {"ThinkingModelClient.generate", "CoderModelClient.generate_sql", "SqlGenerator.generate"})
             self.assertEqual(previous["call"], change["after"]["call"])
             expected[int(index)] = change["after"]
+        # 规划多收一个参数。这几个问题都没带单号（会话记忆里的不算），提示词一字没变
+        for call in expected:
+            if call.get("call") == "CotPlanner.plan":
+                call["kwargs"]["about_a_record"] = False
         for index, (got, want) in enumerate(zip(records, expected)):
             self.assertEqual(
                 got, want,

@@ -113,6 +113,9 @@ def arguments(argv: list[str] | None) -> argparse.Namespace:
     parser.add_argument("--budget", help="name of the approved budget; needed with --real")
     parser.add_argument("--requests", type=int, help=f"chat requests the budget allows; {LIMITS['chat']} offline")
     parser.add_argument("--model", help="chat model of both agents, instead of production's; the report says so")
+    parser.add_argument("--support", action="append", default=[], metavar="NAME=VALUE",
+                        help="a support setting from parity.json to change on purpose, such as one that is about to be"
+                             " deployed; can be repeated, and the report says so")
     parser.add_argument("--task", action="append", help="only this task, whatever its split; can be repeated")
     parser.add_argument("--split", choices=("dev", "holdout", "all"), default="dev",
                         help="which tasks to run; holdout is only for comparing major versions, see the README")
@@ -125,6 +128,10 @@ def arguments(argv: list[str] | None) -> argparse.Namespace:
         parser.error("--real needs the approved budget: --budget NAME --requests N")
     if args.offline and args.budget:
         parser.error("--budget is for --real")
+    args.support = dict(pair.partition("=")[::2] for pair in args.support)
+    if wrong := [name for name, value in args.support.items()
+                 if not value or name == "OPENAI_MODEL" or name not in parity.expected()["support"]]:
+        parser.error(f"--support takes NAME=VALUE for a setting in parity.json (the model has --model): {', '.join(wrong)}")
     if unknown := set(args.task or []) - set(load_tasks()):
         parser.error(f"no such task: {', '.join(sorted(unknown))}")
     return args
@@ -152,7 +159,7 @@ def main(argv: list[str] | None = None) -> int:
         write(folder / kind / f"{name}.json", value, private=True)
 
     stack = Stack({**LIMITS, "chat": args.requests or LIMITS["chat"]}, args.real and args.real.resolve(),
-                  args.real and OUTPUT / "budgets" / args.budget, args.model)
+                  args.real and OUTPUT / "budgets" / args.budget, args.model, args.support)
     try:
         stack.start()
         header |= {"on_purpose": parity.differences(parity.expected(), stack.settings),

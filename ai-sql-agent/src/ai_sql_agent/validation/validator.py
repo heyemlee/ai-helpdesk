@@ -8,8 +8,10 @@ from .shape import (
     check_unrequested_aggregation,
 )
 from .objects import (
+    SELF_CHECK_MISMATCH,
     SELF_CHECK_NOT_APPLICABLE,
     SELF_CHECK_NOT_RUN,
+    SELF_CHECK_PARTIAL,
     SELF_CHECK_PASSED,
     AnomalyType,
     ValidationFinding,
@@ -52,6 +54,7 @@ class ResultValidator:
         step_objective: str = "",
         column_units: Optional[Dict[str, str]] = None,
         key_facts: Optional[dict] = None,
+        table_columns: Optional[Dict[str, list[str]]] = None,
     ) -> ValidationOutcome:
         findings: list[ValidationFinding] = []
         paraphrase: Optional[str] = None
@@ -88,6 +91,8 @@ class ResultValidator:
         target = query if is_final_step else step_objective
         self_check = SELF_CHECK_NOT_APPLICABLE
         self_check_error = ""
+        unanswered = ""
+        result = None
         if (
             self.enable_self_check
             and self.self_checker.available
@@ -100,11 +105,26 @@ class ResultValidator:
                 preceding_summary=preceding_summary if is_final_step else "",
                 known_units=column_units or None,
                 **({"known_keys": key_facts} if key_facts else {}),
+                **({"table_columns": table_columns} if table_columns else {}),
             )
             self_check, self_check_error = result.status, result.error
             paraphrase = result.paraphrase
             if result.finding is not None:
                 findings.append(result.finding)
+            if self_check == SELF_CHECK_PARTIAL:
+                if is_final_step and row_count > 0:
+                    unanswered = result.unanswered
+                else:
+                    # 0 行谈不上「数据是对的」；中间步骤缺了字段，后面的步骤就建在缺口上。
+                    # 这两种不放宽，和「不一致」一样处理。
+                    self_check = SELF_CHECK_MISMATCH
+                    findings.append(
+                        ValidationFinding(
+                            anomaly=AnomalyType.SEMANTIC_MISMATCH,
+                            detail=f"SQL 没有查全这一步要的内容：{result.unanswered}（复述：{paraphrase}）",
+                            severity="block",
+                        )
+                    )
             if self_check == SELF_CHECK_NOT_RUN:
                 # 该做的核对没做成：留一条发现，让它和「核对过、没问题」在响应里长得不一样。
                 # warn 而不是 block——结果未必是错的，没有理由为此回溯重跑。
@@ -139,4 +159,6 @@ class ResultValidator:
             self_check_paraphrase=paraphrase,
             self_check=self_check,
             self_check_error=self_check_error,
+            unanswered=unanswered,
+            self_check_reason=result.reason if result is not None else "",
         )

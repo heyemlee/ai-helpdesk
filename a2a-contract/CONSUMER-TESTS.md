@@ -1,6 +1,6 @@
 # 两侧 CI 必须跑的契约用例
 
-> 配套：`a2a-streaming-contract.md`（v1.17）、`schema/`、`fixtures/`。
+> 配套：`a2a-streaming-contract.md`（v1.18）、`schema/`、`fixtures/`。
 > 本文只说**跑什么、断言什么**，不规定用什么测试框架。
 >
 > 上面这个版本号由 `tools/check_contract.py version` 与契约状态行比对。

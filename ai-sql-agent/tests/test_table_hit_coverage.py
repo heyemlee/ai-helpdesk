@@ -134,6 +134,35 @@ class TableHitCoverageTest(unittest.TestCase):
         self.assertEqual(column.retrieve.call_count, 1)
         self.assertEqual(column.retrieve.call_args.kwargs["query"], query)
 
+    def retrieve_delivery(self, query, access=ALLOW_ALL):
+        """字段检索只命中 delivery_method 的一次三层检索。"""
+        table = TableSchema("svc_db", "delivery")
+        columns = [ColumnSchema("svc_db", "delivery", name, "TEXT", description=text) for name, text in (
+            ("delivery_id", "内部流水编号"), ("order_no", "订单号"), ("delivery_method", "配送方式"),
+            ("phone", "联系电话"))]
+        head = build_schema_graph([SchemaHit(columns[2].full_name, 1, columns[2])], {"delivery": table}, columns, [])
+        service = SimpleNamespace(tables={"delivery": table}, columns=columns, relations=[],
+            config=SimpleNamespace(min_columns_per_table=1, include_join_columns=True),
+            retrieve=Mock(return_value=SimpleNamespace(schema_graph=head)))
+        tier = ThreeTierSchemaRetrievalService.__new__(ThreeTierSchemaRetrievalService)
+        tier.config = ThreeTierRetrievalConfig(database_keyword_guard=False)
+        tier.sources = {"svc_db": DatabaseSource("svc_db", dialect="sqlite")}
+        tier.column_services = {"svc_db": service}
+        tier._prefetch_vectors = Mock()
+        tier._select_databases = Mock(return_value=[TierHit("svc_db", 1)])
+        tier._select_tables = Mock(return_value=[TierHit("svc_db.delivery", 1)])
+        graph = tier.retrieve(query, keywords=["配送方式"], access=access).schema_graphs["svc_db"]
+        return [column.column_name for column in graph.columns["delivery"]]
+
+    def test_a_question_with_a_record_number_always_gets_the_column_holding_it(self):
+        """没有 order_no 就没法按单号筛选，只能写说明文字或 `WHERE 0`（模拟客户评测 C02）。"""
+        self.assertEqual(self.retrieve_delivery("How is J26-00310 being delivered?"), ["order_no", "delivery_method"])
+        # 没给编号：检索结果原样，不多给字段
+        self.assertEqual(self.retrieve_delivery("How are orders delivered?"), ["delivery_method"])
+        # 无权的编号列补不进来
+        policy = DataPolicy(allow_tables=("*",), deny_columns=("svc_db.delivery.order_no",))
+        self.assertEqual(self.retrieve_delivery("How is J26-00310 being delivered?", policy), ["delivery_method"])
+
     def test_covered_schema_supports_one_generation_and_actual_detail_rows(self):
         graph = self.cover()
         store = LocalSchemaStore.from_schema_graph(graph)

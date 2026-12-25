@@ -869,6 +869,17 @@
             "default": false,
             "title": "Truncated",
             "type": "boolean"
+          },
+          "unanswered": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unanswered"
           }
         },
         "required": [

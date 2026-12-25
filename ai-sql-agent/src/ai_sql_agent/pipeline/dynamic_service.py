@@ -7,6 +7,7 @@ from typing import Optional
 from ai_sql_agent.core import get_logger, get_settings, log_event, stage
 from ai_sql_agent.core.errors import ModelCallError
 from ai_sql_agent.core.metrics import DEGRADED_RESPONSES
+from ai_sql_agent.core.record_numbers import delegated_question
 from ai_sql_agent.memory import ConversationMemoryContext, ConversationMemoryService, LongTermMemory
 from ai_sql_agent.planning import ThinkingModelClient, ThinkingModelConfig
 
@@ -86,10 +87,14 @@ class DynamicSqlAgentService:
         long_term_top_k: Optional[int] = None,
         access=None,
         mode: Optional[str] = None,
+        delegated: bool = False,
     ) -> RoutedSqlAgentResult:
         """
         mode：这一次的查询模式（pipeline / loop），None 用服务端默认。只有 `/query` 在调用方
         可以切的时候传（`api.query_mode`）；A2A 不传。走数据问答、不查库时用不上。
+
+        delegated：别的 Agent 委派来的，只有 A2A 入口传（见 `DynamicIntentRouter.route`），
+        提示词也因此加上查一条具体记录的规则（见 `asks_about_a_record`）。
         """
         with stage(
             "memory_context",
@@ -112,7 +117,9 @@ class DynamicSqlAgentService:
             )
 
         with stage("routing", _logger) as routing_stage:
-            decision = self.router.route(query, context)
+            decision = self.router.route(
+                query, context, **({"delegated": True} if delegated else {})
+            )
             routing_stage.set(
                 route=decision.route.value,
                 confidence=decision.confidence,
@@ -120,15 +127,16 @@ class DynamicSqlAgentService:
             )
 
         if decision.route == RouteType.DATABASE_QUERY:
-            response = self.memory_pipeline.run_with_context(
-                user_id=user_id,
-                session_id=session_id,
-                query=query,
-                context=context,
-                assistant_metadata={"route_decision": decision.to_dict()},
-                access=access,
-                **({"mode": mode} if mode is not None else {}),
-            )
+            with delegated_question(delegated):
+                response = self.memory_pipeline.run_with_context(
+                    user_id=user_id,
+                    session_id=session_id,
+                    query=query,
+                    context=context,
+                    assistant_metadata={"route_decision": decision.to_dict()},
+                    access=access,
+                    **({"mode": mode} if mode is not None else {}),
+                )
             return RoutedSqlAgentResult(
                 decision=decision,
                 answer=response.answer,

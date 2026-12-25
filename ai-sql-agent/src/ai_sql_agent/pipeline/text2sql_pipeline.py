@@ -17,6 +17,7 @@ from ai_sql_agent.auth import (
 )
 from ai_sql_agent.auth.identifiers import bind_dialect
 from ai_sql_agent.core.errors import ModelCallError
+from ai_sql_agent.core.record_numbers import asks_about_a_record
 from ai_sql_agent.core.run_context import check_cancelled
 from ai_sql_agent.core.tool_calls import AGENT_LOOP_COMPONENT
 from ai_sql_agent.core import (
@@ -855,6 +856,7 @@ class Text2SQLPipeline:
                     cot_result = self.cot_planner.plan(
                         user_query=contextual_query,
                         schema_graph=schema_context,
+                        about_a_record=asks_about_a_record(effective_query),
                         few_shots=few_shots_for(
                             len(retrieval_result.selected_databases)
                         ) if self.config.enable_cross_db_fewshot else [],
@@ -879,6 +881,7 @@ class Text2SQLPipeline:
                     replanned = self.cot_planner.plan(
                         user_query=contextual_query,
                         schema_graph=schema_context,
+                        about_a_record=asks_about_a_record(effective_query),
                         few_shots=few_shots_for(
                             len(retrieval_result.selected_databases)
                         ),
@@ -1639,6 +1642,9 @@ class Text2SQLPipeline:
                         else ""
                     ),
                     column_units=provenance.dictionary_units(units),
+                    table_columns=provenance.queried_table_columns(
+                        self.semantic, database=sql_cot_step.database, sql=final_sql,
+                        dialect=step_dialect),
                     key_facts=provenance.record_key_facts(
                         self.semantic, database=sql_cot_step.database, sql=final_sql,
                         dialect=step_dialect, columns=list(execution_result.columns or [])),
@@ -1654,6 +1660,9 @@ class Text2SQLPipeline:
                 validation_stage.set(
                     passed=outcome.passed,
                     findings=[f.anomaly.value for f in outcome.findings],
+                    self_check=outcome.self_check,
+                    # 只记发现的名字时，事后查不出自检为什么把查对的数据判成不一致
+                    self_check_reason=outcome.self_check_reason,
                 )
         elif backfill_finding is not None:
             # 软异常校验关着（消融时）也要记：这一条不是对结果的推测，是流水线自己知道的事实——

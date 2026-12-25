@@ -920,7 +920,7 @@ class BenchmarkRunner:
         用户这一侧看得到的风险信号，用于判定「静默错误」。
 
         answered：最终步骤执行成功、且不是降级答复——界面上呈现为一个正常答案。
-        flagged：任一步骤的软异常校验有 finding（空结果 / 基数异常 / 语义不一致）。
+        flagged：任一步骤的软异常校验有 finding（空结果 / 基数异常 / 语义不一致），或者说了没覆盖全部。
                  只要有一条，用户就被提醒了，错误不算「静默」。
         reasons：具体是哪几类校验打出来的，用于定位误报来源。
         """
@@ -934,6 +934,9 @@ class BenchmarkRunner:
             for log in step_logs
             for finding in (log.validation or {}).get("findings") or []
         ]
+        # 「数据对、但没覆盖所问的全部」不算风险，可用户照样看得到这句提示，所以也不算静默。
+        # 以前这种会判成 semantic_mismatch：算进来，前后两次跑分才是同一个口径
+        reasons += ["partial_answer" for log in step_logs if (log.validation or {}).get("unanswered")]
         return answered, bool(reasons), degraded, reasons
 
     @staticmethod
@@ -963,7 +966,7 @@ class BenchmarkRunner:
         """
         生产入口对这句话的路由：(route, signals)；没给 router 时是 ("", [])。
 
-        上下文是空的会话——客服每次委派带的是这一轮的原话，这里按会话里的第一句算。
+        上下文是空的会话——客服每次委派带的是这一轮的原话，这里按会话里的第一句算，并照 A2A 入口标成委派。
         """
         if self.router is None:
             return "", []
@@ -972,7 +975,7 @@ class BenchmarkRunner:
         context = ConversationMemoryContext(
             short_term=ShortTermContext(session_id="benchmark", user_id="benchmark")
         )
-        decision = self.router.route(query, context)
+        decision = self.router.route(query, context, delegated=True)
         return decision.route.value, list(decision.signals)
 
     def _run_item(self, item: Dict) -> BenchmarkItemResult:

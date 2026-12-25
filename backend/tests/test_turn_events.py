@@ -819,7 +819,7 @@ class _Memory:
             await asyncio.sleep(self.delay_s)
         return MemoryContext(recent_messages=[], relevant_history=[], user_profile={}, summary="")
 
-    async def add_message(self, user_id, conv_id, role, content):
+    async def add_message(self, user_id, conv_id, role, content, metadata=None):
         return None
 
     async def update_profile(self, user_id, conv_id):

@@ -24,6 +24,7 @@ from ai_sql_agent.retrieval.rrf_fusion_client import (
     RouteRecallResult,
 )
 from ai_sql_agent.core import ModelCallError, get_logger, log_event
+from ai_sql_agent.core.record_numbers import RECORD_NO, is_business_identifier
 from ai_sql_agent.retrieval.vector_backend import create_vector_index, search_or_skip
 
 _logger = get_logger("retrieval")
@@ -82,6 +83,15 @@ class ThreeTierRetrievalConfig:
     文档在 BM25 路都会有弱命中。库级候选很少，单字噪声足以把无关库
     带进后续检索，因此这里要求更强的证据：至少一个关键词以 bigram
     及以上长度字面命中库级文本。只要有库满足强证据，就丢弃不满足的库。
+    """
+
+    max_label_databases: int = 1
+    """
+    按字段名补选的数据库数量上限，在 max_databases 之外另算，0 表示不补。
+
+    库级文本里只有库和表的说明，没有字段名：问「签单日期」时，存着这个字段的库
+    可能一分都拿不到。关键词和字段名完全一致、选中的库又都没有这个字段时才补，
+    见 _databases_named_by_column。
     """
 
     column_config: Optional[HybridSchemaRetrievalConfig] = None
@@ -395,6 +405,11 @@ class ThreeTierSchemaRetrievalService:
                 if self._database_visible(name, access)
             ]
 
+        named_tables = self._databases_named_by_column(
+            resolved_keywords, selected_databases, access
+        )
+        selected_databases.extend(named_tables)
+
         # 第二层：表级
         table_hits = self._select_tables(resolved_keywords, selected_databases)
         table_hits = [
@@ -406,6 +421,11 @@ class ThreeTierSchemaRetrievalService:
         for hit in table_hits[: self.config.max_tables]:
             database, table_name = hit.name.split(".", 1)
             selected_tables.setdefault(database, []).append(table_name)
+
+        # 补选的库是冲着这张表来的，不能再被表级的名额挤掉
+        for database, tables in named_tables.items():
+            chosen = selected_tables.setdefault(database, [])
+            chosen.extend(table for table in tables if table not in chosen)
 
         # 表级没有任何命中时回退到候选库中有权限的全部表
         if not selected_tables:
@@ -443,6 +463,10 @@ class ThreeTierSchemaRetrievalService:
             result.schema_graph = self._cover_table_hits(
                 result.schema_graph, service, tables, self._access_for(access, database), database
             )
+            if RECORD_NO.search(query):
+                self._keep_record_columns(
+                    result.schema_graph, service, self._access_for(access, database), database
+                )
 
             column_results[database] = result
             schema_graphs[database] = result.schema_graph
@@ -486,6 +510,55 @@ class ThreeTierSchemaRetrievalService:
             self._allows_table(access, database, table_name)
             for table_name in service.tables
         )
+
+    def _databases_named_by_column(
+        self,
+        keywords: Sequence[str],
+        selected_databases: Sequence[str],
+        access: SchemaAccessFilter,
+    ) -> Dict[str, List[str]]:
+        """
+        关键词点名了某个字段、选中的库里都没有它时，返回该补的库和字段所在的表。
+
+        只认完全一致（字段名、业务名、别名，不分大小写），并且只有一个库有这个字段：
+        「地址」「备注」这类好几个库都有的名字说明不了该去哪个库。无权的字段不参与，
+        否则补选会泄露它在哪个库里。
+        """
+        limit = self.config.max_label_databases
+        if limit <= 0:
+            return {}
+
+        selected = set(selected_databases)
+        named: Dict[str, List[str]] = {}
+        for keyword in keywords:
+            term = self._label(keyword)
+            if not term:
+                continue
+            owners: Dict[str, List[str]] = {}
+            for database, service in self.column_services.items():
+                scoped = self._access_for(access, database)
+                for column in service.columns:
+                    labels = (column.column_name, column.description, *(column.aliases or []))
+                    if (
+                        term in {self._label(label) for label in labels}
+                        and scoped.allows_table(database, column.table_name)
+                        and scoped.allows_column(database, column.table_name, column.column_name)
+                    ):
+                        tables = owners.setdefault(database, [])
+                        if column.table_name not in tables:
+                            tables.append(column.table_name)
+            if len(owners) != 1 or selected & set(owners):
+                continue
+            database, tables = next(iter(owners.items()))
+            if database not in named and len(named) >= limit:
+                continue
+            chosen = named.setdefault(database, [])
+            chosen.extend(table for table in tables if table not in chosen)
+        return named
+
+    @staticmethod
+    def _label(text: str) -> str:
+        return " ".join((text or "").split()).strip("。.").lower()
 
     def _resolve_keywords(
         self,
@@ -647,6 +720,24 @@ class ThreeTierSchemaRetrievalService:
             )
 
         return hits
+
+    @staticmethod
+    def _keep_record_columns(graph, service, access, database) -> None:
+        """
+        问题给了单据编号时，选中的每张表都带上放业务编号的列（有权限的）。
+
+        字段按关键词选，问「配送方式」就可能只选到 delivery_method。没有 order_no，规划和写 SQL
+        两步都没法按单号筛选，只能写说明文字或者 `WHERE 0`（模拟客户评测 C02）。补的列放在最前面：
+        预算不够时从后面的字段开始丢。
+        """
+        for name, chosen in graph.columns.items():
+            present = {column.column_name for column in chosen}
+            graph.columns[name] = [
+                column for column in service.columns
+                if column.table_name == name and column.column_name not in present
+                and is_business_identifier(column)
+                and access.allows_column(database, name, column.column_name)
+            ] + chosen
 
     @staticmethod
     def _cover_table_hits(graph, service, table_hits, access, database):

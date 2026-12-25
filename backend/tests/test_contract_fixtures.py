@@ -346,6 +346,21 @@ def test_exists_unit_fixture_gives_a_verified_yes_or_no():
         [], {"attempted": True, "evidence": cells}).splitlines()
 
 
+def test_unanswered_fixture_keeps_the_rows_and_says_it_is_incomplete():
+    """dp-valid-07（v1.18）：行照常核验通过，正文说明答得不全，但不引用下游那句话。"""
+    from datetime import datetime
+
+    from app.core.business_facts import render_draft, verified_cells
+
+    payload = _load("fixtures/data-part/valid/07-unanswered-part.json")
+    at = datetime.fromisoformat(payload["observed_at"].replace("Z", "+00:00"))
+    cells, issues = verified_cells(payload, at=at)
+    gap = payload["steps"][0]["unanswered"]
+    assert not issues and {c["value"] for c in cells} == {"J26-00276", "封边"}
+    draft = render_draft([], {"attempted": True, "evidence": cells, "unanswered": [gap]})
+    assert "封边" in draft and "以上记录没有覆盖所问的全部内容。" in draft and gap not in draft
+
+
 def test_payload_without_execution_status_is_rejected_and_falls_back_safely():
     """
     dp-trust-01：**契约 v1.12 起这条用例的性质变了，xfail 摘掉了。**

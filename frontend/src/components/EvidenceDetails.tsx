@@ -23,12 +23,13 @@ export function EvidenceDetails({ records }: { records: unknown[] }) {
   const { lang } = useT()
   const en = lang === 'en'
   const text = (zh: string, english: string) => en ? english : zh
-  const items = records.map(record)
+  // A later lookup in the same turn carries the earlier ones it did not replace, in reply order.
+  const items = records.map(record).flatMap(r => [r, ...(Array.isArray(r.earlier_lookups) ? r.earlier_lookups.map(record) : [])])
   const business = items.filter(r => Array.isArray(r.evidence))
   const cells = business.flatMap(r => (r.evidence as unknown[]).map(record))
   const groups = new Map<string, RecordValue[]>()
   for (const cell of cells) {
-    const key = JSON.stringify([cell.database, cell.step_index, cell.row_index, cell.query_hash])
+    const key = JSON.stringify([cell.database, cell.step_index, cell.row_index, cell.query_hash, cell.as_of])
     groups.set(key, [...(groups.get(key) ?? []), cell])
   }
   const policies = items.filter(r => r.policy_revision)

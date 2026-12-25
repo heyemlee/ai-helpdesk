@@ -84,6 +84,15 @@ describe('System Explorer', () => {
     expect(container.textContent).not.toContain('SO-1 的补件已排产')
   })
 
+  it('ties the fields of an earlier lookup to its own query', () => {
+    const lookup = (field: string) => ({ outcome: 'evidence', evidence: [{ database: 'erp_db', step_index: 0, row_index: 0, field, value: 'v' }],
+      evidence_payload: { steps: [{ database: 'erp_db', final_sql: `SELECT ${field} FROM orders` }] } })
+    const m: ChatMessage = { ...empty, result: { ...answer, business_data: { ...lookup('signed_date'), earlier_lookups: [lookup('delivery_method')] } } }
+    const { sources, steps } = evidence(m)
+    const cells = sources.flatMap(s => s.cell ? [s.cell] : [])
+    expect(cells.map(c => steps[c.step_index as number]?.final_sql)).toEqual(['SELECT signed_date FROM orders', 'SELECT delivery_method FROM orders'])
+  })
+
   it('uses the actual sequence and shows safe inputs without revealing model output or raw tool responses', async () => {
     const turn_id = answer.turn_id
     const events: TurnEvent[] = [

@@ -12,6 +12,7 @@ from sqlglot import exp
 from sqlglot.optimizer.scope import Scope, build_scope
 
 from ai_sql_agent.auth.sql_analysis import _sqlglot_dialect
+from ai_sql_agent.core.record_numbers import is_business_identifier
 
 from .objects import CotStep, LocalSchema
 
@@ -20,11 +21,6 @@ class RawProjectionError(ValueError):
     def __init__(self, sql: str, issues: list[str]):
         self.sql = sql
         super().__init__("raw_projection_incomplete: " + "; ".join(issues))
-
-
-def is_business_identifier(column):
-    return bool(re.search(r"编号|单号|订单号|业务.*(?:编码|号码)|(?:business|order|invoice|account|reference).*(?:number|code|reference|identifier)", column.description, re.I)
-                and not re.search(r"内部|流水|快照|surrogate|internal", column.description, re.I))
 
 
 def _business_bindings(tree, schema, user_query, step):

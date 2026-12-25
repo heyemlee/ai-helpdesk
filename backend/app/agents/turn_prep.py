@@ -12,6 +12,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import re
 import time
 import uuid
 from collections.abc import Awaitable, Callable
@@ -76,6 +77,8 @@ class TurnDeps:
     # 关着（默认）为 None，专家照旧只做一次生成
     loop: LoopSetup | None = None
     bind_policy_projection: Callable[..., Awaitable[Any]] | None = None
+    # 政策片段 → 现在还有没有效。没接就不拿前几轮引用过的政策当依据
+    validate_policy_refs: Callable[..., Awaitable[bool]] | None = None
 
 
 class PreparedTurn(NamedTuple):
@@ -152,6 +155,40 @@ def _case_data_query(message: str, *, case_refs=(), request_plan=None, issue_typ
     )
 
 
+# 单据编号：J26-01109、SO-2024-006。只用来分清前文说的是不是同一张单
+_RECORD_NO = re.compile(r"(?<![A-Za-z0-9-])[A-Za-z]{1,6}-?\d{2,}(?:-\d+)+(?![A-Za-z0-9-])")
+_EARLIER_MESSAGES = 3
+_EARLIER_CHARS = 300
+
+
+def query_with_context(message: str, earlier: list[str]) -> str:
+    """
+    委派查库的那句话：客户这次说的，加上他在同一会话里前面说的几句。
+
+    SQL Agent 只看得到委派过去的文字。客户先问「哪些补件还没处理完」，我们问单号，他再回
+    「单号是 J26-01109，柜号不知道」——只转后一句，下游会当成他在问柜号，查对了的补件记录
+    反而被它的语义自检判成答非所问，整份作废。
+
+    只带客户自己说的话，不带我们的回复：回复里可能有没核实过的内容。前文里别的单号换成
+    「（另一张单）」，不然客户换了一张单问，查的还是上一张；这次没写单号时，以前文里最近
+    提到的那张为准。没有前文就原样返回。
+    """
+    kept = [text for text in dict.fromkeys(t.strip() for t in earlier) if text and text != message.strip()]
+    kept = kept[-_EARLIER_MESSAGES:]
+    if not kept:
+        return message
+    current = set(_RECORD_NO.findall(message))
+    for text in reversed(kept):
+        if current:
+            break
+        current = set(_RECORD_NO.findall(text))
+    lines = [_RECORD_NO.sub(lambda m: m[0] if m[0] in current else "（另一张单）", " ".join(text.split()))[:_EARLIER_CHARS]
+             for text in kept]
+    return ("客户前面说过（只用来看懂他这次问的是什么，和这次说的不一样时以这次为准）：\n"
+            + "\n".join("- " + line for line in lines)
+            + "\n客户这次说：\n" + message)
+
+
 async def _with_lookup_goal(goal, call):
     from app.core.lookup_scope import bind_goal
     with bind_goal(goal):
@@ -180,14 +217,17 @@ async def prepare_turn(
     工作台显示的"回答依据"和学习模式的讲解都只来自这里——前端自己推断不出
     这一轮有没有查库，推断出来的也不能当事实显示。
     """
+    from app.core import policy_completion as pc
     from app.core.lookup_scope import make_goal
-    from app.core.policy_scope import policy_reference_times
+    from app.core.policy_scope import earlier_policies, policy_reference_times
     from app.core.text_lang import EN, reply_language
     from app.runs.memo import current_run
     from app.tools.turn_tools import business_grounding, knowledge_grounding
     reference_times = policy_reference_times((case_context or {}).get("policy_scope"))
     original_message = message
     prefetch = deps.prefetch
+    earlier: list[str] = []
+    cited: list[dict[str, Any]] = []
     recorder = events()
     report_stage(progress_cb, STAGE_UNDERSTANDING)
 
@@ -199,12 +239,16 @@ async def prepare_turn(
             for m in mem_ctx.recent_messages[-5:]
         ] if mem_ctx.recent_messages else None
         memory_text = mem_ctx.to_prompt_text()
+        earlier = [m.content for m in mem_ctx.recent_messages or [] if m.role.value == "user"]
         # 这一轮用什么语言回客户，只在这里定一次，后面都用它。看的是整段工作记忆，
         # 不是上面截出来的 5 条：客户可能连着几句都只发了订单号
         response_language = reply_language(
             message, [m.content for m in mem_ctx.recent_messages or [] if m.role.value == "user"],
             default=getattr(mem_ctx, "earlier_language", "") or EN)
-        _record_memory(recorder, mem_ctx, memory_text, history, response_language)
+        # 指定了范围查政策的那种轮次，只按这一轮查到的答
+        if not pc.current_request(original_message):
+            cited = await earlier_policies(mem_ctx.recent_messages, deps.validate_policy_refs)
+        _record_memory(recorder, mem_ctx, memory_text, history, response_language, cited)
     else:
         # A durable, explicit Case snapshot replaces conversational memory. It
         # cannot leak another problem's history, even in the same conversation.
@@ -258,8 +302,6 @@ async def prepare_turn(
         lookup_goal["request_plan"] = request_plan
     lookup_goal["request_message"] = message
     lookup_goal["queries"] = list(dict.fromkeys([original_message, message]))
-    from app.core import policy_completion as pc
-
     policy_task = pc.current_request(original_message, case_id=(case_context or {}).get("case_id", ""))
     if task:
         lookup_goal["fact_task"] = task
@@ -297,6 +339,8 @@ async def prepare_turn(
         if querying and case_context is not None:
             order_query = _case_data_query(original_message, case_refs=refs, request_plan=request_plan,
                                            issue_type=case_context.get("issue_type", ""))
+        elif querying:
+            order_query = query_with_context(message, earlier)
         lookup_goal["queries"] = list(dict.fromkeys([*lookup_goal["queries"], order_query]))
         if searching or querying:
             report_stage(progress_cb, STAGE_GATHERING, knowledge=searching, order_data=querying)
@@ -324,7 +368,8 @@ async def prepare_turn(
                 order_query,
                 intent=intent_result.intent,
                 entities=query_entities,
-                **({"query_planned": querying} if request_plan else {}),
+                # 要不要查已经按客户这句话定了；带上前文的那句不再判一次
+                **({"query_planned": querying} if request_plan or order_query != message else {}),
                 user_id=user_id,
                 conv_id=conv_id,
                 progress_cb=progress_cb,
@@ -332,6 +377,9 @@ async def prepare_turn(
                 raw=raw,
             )), trace=data_trace, raw=raw),
         )
+    if knowledge_trace.get("lookup_status") == "conflict":
+        # 现在就有几个版本对不上：前几轮引用过的那一版不能替这一轮定下来
+        cited = []
     if policy_task and deps.bind_policy_projection:
         bound = await deps.bind_policy_projection(policy_task, knowledge_trace)
         if bound:
@@ -346,8 +394,9 @@ async def prepare_turn(
         order_text=order_text, order_is_evidence=order_is_evidence,
         knowledge_evidence=knowledge_grounding(knowledge_text, knowledge_trace) if knowledge_used else "",
         order_evidence=business_grounding(order_text, data_trace) if order_is_evidence else "",
-        reference_times=policy_reference_times((case_context or {}).get("policy_scope"), knowledge_trace.get("sources", [])),
+        reference_times=policy_reference_times((case_context or {}).get("policy_scope"), [*knowledge_trace.get("sources", []), *cited]),
         lookup_goal=lookup_goal,
+        earlier_policies=cited,
     )
     if deps.loop is not None:
         orch_req.turn = _turn_context(
@@ -381,6 +430,7 @@ def build_request(
     order_evidence: str | None = None,
     reference_times: dict[str, list[str]] | None = None,
     lookup_goal: dict | None = None,
+    earlier_policies: list[dict[str, Any]] | None = None,
 ) -> Request:
     """
     准备阶段的产物 → 编排请求。上下文是记忆、知识、业务数据三段拼起来的；出处只算检索到的
@@ -406,6 +456,7 @@ def build_request(
         context=full_context,
         reference_times=reference_times or {},
         lookup_goal=lookup_goal,
+        earlier_policies=earlier_policies or [],
         history=history,
         entities=intent_result.entities,
         intent=intent_result.intent,
@@ -462,7 +513,7 @@ def _turn_context(
 # ── 事件日志（app/events/）────────────────────────────────────────────────────
 
 def _record_memory(recorder: TurnRecorder, mem_ctx: Any, text: str, history: list[dict] | None,
-                   response_language: str) -> None:
+                   response_language: str, cited: list[dict[str, Any]]) -> None:
     """
     memory_loaded：结构里只有条数、字数和定下来的回复语言，原文（记忆上下文、给意图识别的
     最近 5 条）放 body。回复语言要记：它可能来自这 5 条之外的话，重放时推不出来。
@@ -474,7 +525,8 @@ def _record_memory(recorder: TurnRecorder, mem_ctx: Any, text: str, history: lis
         "profile_keys": len(getattr(mem_ctx, "user_profile", None) or {}),
         "chars": len(text),
         "response_language": response_language,
-    }, {"text": text, "recent": history or []})
+        **({"earlier_policies": len(cited)} if cited else {}),
+    }, {"text": text, "recent": history or [], **({"earlier_policies": cited} if cited else {})})
 
 
 def _record_intent(recorder: TurnRecorder, result: Any) -> None:

@@ -118,6 +118,12 @@ class Environment(unittest.TestCase):
         self.assertEqual([line.split(":")[0] for line in parity.differences(parity.expected(), made.settings)],
                          ["support.OPENAI_MODEL", "sql.chat_model", "sql.coder_model"])
 
+    def test_a_support_setting_changed_on_purpose_reaches_the_process_and_the_report(self):
+        made = self.make(changed={"SQL_AGENT_A2A_SILENCE_S": "31"})
+        self.assertEqual(made._backend_env()["SQL_AGENT_A2A_SILENCE_S"], "31")
+        self.assertEqual([line.split(":")[0] for line in parity.differences(parity.expected(), made.settings)],
+                         ["support.SQL_AGENT_A2A_SILENCE_S"])
+
     def test_the_models_are_the_ones_the_running_backend_reports(self):
         answer = {"chat": {"provider": "openai", "model": "saved-in-the-console", "api_mode": "chat"},
                   "embedding": {"backend": "remote", "model": "e", "dim": 1024, "query_prefix": ""}}

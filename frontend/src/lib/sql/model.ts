@@ -42,6 +42,8 @@ export interface ResultStep {
   error: string
   repairs: unknown[]
   findings: RiskFinding[]
+  /** 契约 §4.6.2：行是对的，但没覆盖所问的哪部分。服务端模型写的一句话，不是风险。 */
+  unanswered: string
   asOf: string | null
   asOfSource: string | null
   units: Record<string, string>
@@ -106,6 +108,7 @@ function normalizeStep(raw: Record<string, unknown>, index: number): ResultStep 
     error: raw.error ? String(raw.error) : '',
     repairs: Array.isArray(raw.repair_attempts) ? raw.repair_attempts : [],
     findings: Array.isArray(raw.risk_findings) ? (raw.risk_findings as RiskFinding[]) : [],
+    unanswered: typeof raw.unanswered === 'string' ? raw.unanswered.trim() : '',
     asOf: typeof raw.as_of === 'string' ? raw.as_of : null,
     asOfSource: typeof raw.as_of_source === 'string' ? raw.as_of_source : null,
     units,

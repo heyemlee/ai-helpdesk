@@ -176,6 +176,83 @@ class SemanticSelfCheckTest(unittest.TestCase):
         self.assertIn("po_amt=USD", client.prompts[1])
 
 
+class PartialAnswerTest(unittest.TestCase):
+    """
+    查对了、只是没覆盖所问的全部（契约 §4.6.2 的 `unanswered`）。
+
+    客户问「这单开料了没，门板是什么颜色」，SQL 只查到当前工序是封边。以前自检只能说一致或
+    不一致，于是判成不一致，对的那一行也整份作废。
+    """
+
+    VERDICT = "结论：部分\n理由：没有返回门板颜色"
+
+    def _validate(self, verdict=VERDICT, **kwargs):
+        client = _StubClient("筛选出该订单，输出订单号和当前工序", verdict)
+        arguments = {"query": "J26-00276 开料了没，门板是什么颜色", "row_count": 1,
+                     "sql": "SELECT order_no, current_stage FROM work_order WHERE order_no='J26-00276'", **kwargs}
+        return ResultValidator(self_checker=SemanticSelfChecker(client)).validate(**arguments), client
+
+    def test_right_rows_with_a_gap_are_not_a_risk(self):
+        outcome, _ = self._validate()
+        self.assertEqual((outcome.passed, outcome.findings, outcome.self_check), (True, [], "partial"))
+        self.assertEqual(outcome.to_dict()["unanswered"], "没有返回门板颜色")
+
+    def test_the_last_step_of_a_cross_database_plan_can_be_partial_too(self):
+        outcome, client = self._validate(preceding_summary="第 1 步查到了订单")
+        self.assertEqual((outcome.passed, outcome.self_check), (True, "partial"))
+        self.assertIn("前置步骤已完成：第 1 步查到了订单", client.prompts[1])
+
+    def test_no_rows_cannot_be_partially_right(self):
+        """`WHERE 0`、占位符没替换：0 行谈不上数据是对的。"""
+        outcome, _ = self._validate(row_count=0)
+        self.assertFalse(outcome.passed)
+        self.assertEqual({f.anomaly for f in outcome.findings},
+                         {AnomalyType.EMPTY_RESULT, AnomalyType.SEMANTIC_MISMATCH})
+        self.assertEqual((outcome.unanswered, outcome.self_check), ("", "mismatch"))
+
+    def test_an_intermediate_step_with_a_gap_is_still_a_mismatch(self):
+        outcome, _ = self._validate(is_final_step=False, step_objective="查出订单号和计划日期")
+        self.assertEqual([f.anomaly for f in outcome.findings], [AnomalyType.SEMANTIC_MISMATCH])
+        self.assertEqual(outcome.unanswered, "")
+
+    def test_a_mismatch_that_mentions_partial_stays_a_mismatch(self):
+        outcome, _ = self._validate("结论：不一致（部分字段来源错误）\n理由：查了别的订单")
+        self.assertEqual((outcome.passed, outcome.self_check, outcome.unanswered), (False, "mismatch", ""))
+
+    def test_other_findings_still_count(self):
+        outcome, _ = self._validate(row_count=800, expected_cardinality="数条",
+                                    sql="SELECT a.x, SUM(b.y) FROM a JOIN b ON a.id=b.id GROUP BY 1")
+        self.assertFalse(outcome.passed)
+        self.assertIn(AnomalyType.CARDINALITY_DEVIATION, [f.anomaly for f in outcome.findings])
+
+    def test_the_prompt_sends_doubt_to_mismatch(self):
+        _, client = self._validate()
+        self.assertIn("拿不准是「部分」还是「不一致」时，选「不一致」", client.prompts[1])
+        self.assertIn("条件恒为假", client.prompts[1])
+
+    def test_an_identifier_the_customer_does_not_have_is_not_a_gap(self):
+        """「订单号 J26-00038，柜号我不知道，查下哪天送到的」：以前因为没返回柜号判成不一致。"""
+        for arguments in ({}, {"preceding_summary": "第 1 步查到了订单"}):
+            _, client = self._validate(**arguments)
+            self.assertIn("用户说不知道的编号不是他要的内容，没有返回它不算缺", client.prompts[1])
+            self.assertIn("问的是有哪些、每一个怎么样，就要返回每一条自己的标识", client.prompts[1])
+
+    def test_a_policy_conclusion_is_not_a_gap(self):
+        """「我这单是不是要提前 48 小时」：政策适不适用由客服对照资料回答，数据库里没有这个结论。"""
+        for arguments in ({}, {"preceding_summary": "第 1 步查到了订单"}):
+            _, client = self._validate(**arguments)
+            self.assertIn("某条政策适不适用、合同怎么规定，这类结论业务数据库里本来就没有", client.prompts[1])
+            self.assertIn("只看问题里的记录和条件查到没有", client.prompts[1])
+            partial = next(line for line in client.prompts[1].splitlines() if line.startswith("- 部分"))
+            self.assertNotIn("政策", partial)
+
+    def test_the_reviewers_reason_is_kept_for_every_verdict(self):
+        for verdict in ("一致", "部分", "不一致"):
+            outcome, _ = self._validate(f"结论：{verdict}\n理由：按订单号查的")
+            self.assertEqual(outcome.self_check_reason, "按订单号查的")
+            self.assertNotIn("self_check_reason", outcome.to_dict())
+
+
 class ResultValidatorTest(unittest.TestCase):
     def test_empty_result_warns_but_does_not_block(self):
         outcome = ResultValidator().validate(

@@ -91,6 +91,43 @@ def record_key_facts(semantic: Any, *, database: str, sql: str, dialect: str, co
             "result_grain": grain, "tables": facts}
 
 
+def queried_table_columns(semantic: Any, *, database: str, sql: str, dialect: str) -> Dict[str, List[str]]:
+    """
+    SQL 读到的每张表都登记了哪些字段，交给语义自检。
+
+    审阅者只看得到 SQL 的复述。问「有哪些补件」时它会要求返回每条补件的编号，而这张表
+    根本没有编号，查对的结果就被判成不一致。把字段列给它，它才分得清「漏了」和「没有」。
+
+    有一张表的字段不知道就整个不给：缺了那张表，「没有编号」就不能成立。
+    """
+    lookup = getattr(semantic, "table_column_labels", None)
+    if not callable(lookup):
+        return {}
+    import sqlglot
+    from sqlglot import exp
+    from ai_sql_agent.auth.identifiers import referenced_name
+
+    try:
+        tree = sqlglot.parse_one(sql, read=dialect or None)
+    except Exception:
+        return {}
+    if tree is None:
+        return {}
+    ctes = {cte.alias_or_name.lower() for cte in tree.find_all(exp.CTE)}
+    found: Dict[str, List[str]] = {}
+    for source in tree.find_all(exp.Table):
+        if not isinstance(source.this, exp.Identifier) or source.db or source.catalog:
+            return {}
+        if source.name.lower() in ctes:
+            continue
+        table = referenced_name(source.name, quoted=bool(source.this.args.get("quoted")), dialect=dialect)
+        columns = lookup(database, table)
+        if not columns:
+            return {}
+        found[table] = [f"{name}（{label}）" if label else name for name, label in columns.items()]
+    return found
+
+
 def _reported_output_name(projection, dialect: str, exp) -> str:
     """
     输出列在执行结果里的名字。PostgreSQL 把没加引号的名字折成小写（`AS N` 返回 `n`），

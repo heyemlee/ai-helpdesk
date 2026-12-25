@@ -456,7 +456,7 @@ gold 只输出问到的事实）和离线跑通由 `tests/test_customer_cases.py
 | `duration_s` | 墙钟耗时 |
 | `max_progress_gap_s` | A2A 客户端最长多久收不到一条进度。时间点是开头、每个会发到 A2A 的 stage 的进入时刻（以 `a2a/server.py` 的 `_STAGE_MAP` 为准，引用、不另抄）、结束，所以开头到第一条、最后一条到结束都算。`max_progress_gap_after` 记这一段从哪里开始，`progress` 是时间线 |
 
-客服走 A2A 流式委派时 20 秒收不到消息就放弃，所有委派还受客服外层超时管（`SQL_AGENT_TIMEOUT_S`，
+客服走 A2A 流式委派时 30 秒收不到消息就放弃，所有委派还受客服外层超时管（`SQL_AGENT_TIMEOUT_S`，
 默认 45 秒），所以进度最大间隔和 p95 耗时就是拿来核对这两道余量的。间隔只量 `pipeline.run()`；
 生产上路由在它前面。没有模型凭证时 Mock 模型不经过 transport，离线跑调用数和 token 都是 0。
 

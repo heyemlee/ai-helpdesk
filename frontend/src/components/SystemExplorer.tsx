@@ -142,12 +142,11 @@ function SourceCard({ source, select, hasSql }: { source: Source; select: PickSo
 }
 
 function SqlPanel({ message, selected, select }: { message: ChatMessage; selected?: Source; select: PickSource }) {
-  const { data, sources } = evidence(message, useT().lang)
+  const { data, sources, steps } = evidence(message, useT().lang)
   const en = useT().lang === 'en'
   const id = data?.run_id || ''
   const run = useSqlRun(id)
   const log = useSqlRunEvents(id, run.data?.status === 'running', !!run.data?.persisted)
-  const steps = data?.evidence_payload?.steps ?? []
   const ref = useRef<HTMLDivElement>(null)
   useEffect(() => {
     ref.current?.querySelector('.is-selected')?.scrollIntoView?.({ block: 'nearest' })

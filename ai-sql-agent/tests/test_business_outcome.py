@@ -47,6 +47,54 @@ def _step(success: bool, row_count: int = 0, **kwargs) -> StepLogResponse:
     )
 
 
+class UnansweredPartTest(unittest.TestCase):
+    """契约 §4.6.2 的 `steps[].unanswered`（v1.18）：数据对、只是不全，经响应交给调用方。"""
+
+    @staticmethod
+    def _result(validation):
+        from types import SimpleNamespace
+
+        log = SimpleNamespace(
+            database="prod_db", sql="SELECT current_stage FROM work_order", backfill=None, repair_attempts=[],
+            final_sql="SELECT current_stage FROM work_order", validation=validation,
+            execution_result={"success": True, "row_count": 1, "rows": [{"current_stage": "封边"}],
+                              "as_of": "2026-12-15T00:00:00Z", "as_of_source": "query_time",
+                              "observed_at": "2026-12-15T00:00:00Z"},
+        )
+        pipeline = SimpleNamespace(
+            selected_databases=["prod_db"], selected_tables={}, step_logs=[log], degraded=False, degrade_reason="",
+            explored_sqls=[], denied_tables=[], mode="pipeline",
+        )
+        return SimpleNamespace(
+            pipeline_result=pipeline, answer="", queried_database=True,
+            decision=SimpleNamespace(route=SimpleNamespace(value="database_query"), confidence=0.9, reason=""),
+        )
+
+    def test_the_gap_travels_with_usable_rows(self):
+        from ai_sql_agent.api.result_summary import summarize_result
+
+        summary = summarize_result(self._result({"findings": [], "unanswered": "没有返回能不能改的依据"}))
+        self.assertFalse(summary.has_risk)
+        self.assertEqual(summary.step_logs[0].unanswered, "没有返回能不能改的依据")
+        self.assertEqual([cell.value for cell in summary.evidence], ["封边"])
+
+    def test_nothing_missing_is_null(self):
+        from ai_sql_agent.api.result_summary import summarize_result
+
+        for validation in ({"findings": [], "unanswered": ""}, {"findings": []}, None):
+            with self.subTest(validation=validation):
+                self.assertIsNone(summarize_result(self._result(validation)).step_logs[0].unanswered)
+
+    def test_the_benchmark_counts_it_as_a_visible_warning(self):
+        """答得不全、但说了：不算静默错误。以前判成 semantic_mismatch 时也不算，前后口径一致。"""
+        from benchmark.runner import BenchmarkRunner
+
+        flagged = BenchmarkRunner._risk_signals(self._result({"findings": [], "unanswered": "缺柜号"}).pipeline_result)
+        self.assertEqual(flagged, (True, True, False, ["partial_answer"]))
+        quiet = BenchmarkRunner._risk_signals(self._result({"findings": [], "unanswered": ""}).pipeline_result)
+        self.assertEqual(quiet, (True, False, False, []))
+
+
 class ExecutionStatusTest(unittest.TestCase):
     """契约 §4.6.1 的五个值，逐条对判据。"""
 

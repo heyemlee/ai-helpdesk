@@ -237,6 +237,24 @@ def test_policy_draft_reconciliation_is_limited_to_proven_quality_only_handoffs(
     assert checked["handoff"] is (negative is not None)
 
 
+@pytest.mark.parametrize("gap", [{}, {"followup_unverified": True}, {"unanswered": ["没有返回签约日期"]}])
+def test_records_that_miss_part_of_the_question_do_not_clear_a_handoff(gap):
+    """The records shown are verified either way; what was asked for was still never found."""
+    from test_stage4_evidence import METHOD, order_lookup
+
+    from app.core.business_facts import render_draft
+    from app.tickets.draft_decision import digest
+
+    r = record("policies-005")
+    result, snapshot = r["result"], r["snapshot"]
+    result["business_data"] = {**order_lookup(METHOD), **gap}
+    result["response"] = render_draft(result["knowledge_sources"], result["business_data"], snapshot.get("facts") or {},
+                                      language=snapshot.get("language", "zh"), knowledge_state=result["knowledge"])
+    result["handoff_review"].update(answer_handoff_declared=False, read_only_policy_lookup=True,
+                                    draft_sha256=digest(result["response"]))
+    assert reconcile_handoff(result, {"snapshot": snapshot})["handoff"] is bool(gap)
+
+
 @pytest.mark.parametrize("message,expected", [
     ("请根据政策批准此次申请。", False),
     ("请查阅政策并核准此次申请。", False),

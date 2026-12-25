@@ -6,12 +6,14 @@ from dataclasses import dataclass, field
 from enum import Enum
 from typing import List, Optional, Protocol
 
+from ai_sql_agent.core.record_numbers import RECORD_NO
 from ai_sql_agent.memory import ConversationMemoryContext
 
 from .token_budget import trim_to_tokens
 
 # 路由提示词中的上下文 Token 预算，与主链路共享 ~8k 总预算口径。
 ROUTING_CONTEXT_TOKEN_BUDGET = 2000
+
 
 
 class RouteType(str, Enum):
@@ -333,7 +335,21 @@ class DynamicIntentRouter:
         self.model_classifier = model_classifier
         self.fallback_classifier = fallback_classifier or RuleBasedIntentClassifier()
 
-    def route(self, query: str, context: ConversationMemoryContext) -> RouteDecision:
+    def route(
+        self, query: str, context: ConversationMemoryContext, *, delegated: bool = False
+    ) -> RouteDecision:
+        """
+        delegated：问题是别的 Agent 委派来的（A2A 入口）。带单据编号时一定查库，不问模型：
+        调用方只认这一次查到的记录，凭会话里旧结果写的回答它用不了，会当成没查到。
+        人在数据页直接问（`/query`）不受影响，追问旧结果照样可以不查库。
+        """
+        if delegated and RECORD_NO.search(query):
+            return RouteDecision(
+                route=RouteType.DATABASE_QUERY,
+                confidence=1.0,
+                reason="委派来的问题指明了单据编号，需要当前记录",
+                signals=["delegated_record"],
+            )
         if self.model_classifier:
             try:
                 return self.model_classifier.classify(query, context)

@@ -1,9 +1,11 @@
 from __future__ import annotations
 
+from ai_sql_agent.core.record_numbers import is_business_identifier
+
 from .coder_client import CoderModelClient
 from .objects import CotStep, SqlGenerationRequest, SqlGenerationResult, TableSchema
 from .prompt_builder import SqlPromptBuilder
-from .projection import RawProjectionError, is_business_identifier, projection_issues
+from .projection import RawProjectionError, projection_issues
 from .schema_store import LocalSchemaStore
 
 

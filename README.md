@@ -11,7 +11,7 @@ AI Helpdesk checks order status against business records and answers warranty qu
 [![React](https://img.shields.io/badge/React-18-149ECA?style=flat-square&logo=react&logoColor=white)](frontend/package.json)
 [![PostgreSQL](https://img.shields.io/badge/PostgreSQL-16_%2B_pgvector-4169E1?style=flat-square&logo=postgresql&logoColor=white)](docker-compose.yml)
 [![Redis](https://img.shields.io/badge/Redis-7-FF4438?style=flat-square&logo=redis&logoColor=white)](docker-compose.yml)
-[![A2A](https://img.shields.io/badge/A2A_0.2-contract_v1.17-6E56CF?style=flat-square)](a2a-contract/README.md)
+[![A2A](https://img.shields.io/badge/A2A_0.2-contract_v1.18-6E56CF?style=flat-square)](a2a-contract/README.md)
 [![CI](https://github.com/heyemlee/ai-helpdesk/actions/workflows/ci.yml/badge.svg)](https://github.com/heyemlee/ai-helpdesk/actions/workflows/ci.yml)
 
 [Architecture](#architecture) · [Key results](#key-results) · [Core design](#core-design) · [Tech stack](#tech-stack) · [Quick start](#quick-start) · [Docs](#docs) · [简体中文](README.zh-CN.md)

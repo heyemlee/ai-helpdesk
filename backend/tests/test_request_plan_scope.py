@@ -11,7 +11,7 @@ from test_lookup_scope import result as empty_result
 from test_request_plan import diagnosed, payload
 from test_turn_prep import _deps, _memory
 
-from app.agents.turn_prep import prepare_turn
+from app.agents.turn_prep import prepare_turn, query_with_context
 from app.core.business_facts import render_draft, verified_cells
 from app.core.lookup_scope import assess_lookup
 from app.core.request_plan import coverage_note, make_request_plan
@@ -193,17 +193,20 @@ async def test_non_case_history_target_prefetch_and_original_absence_coverage_ar
             deps=replace(deps, load_memory=load_memory, recognize_intent=recognize),
         )
     [(query, kwargs)] = prefetch_calls
-    assert query == message and kwargs["entities"] is entities and "query_planned" not in kwargs
+    # The lookup carries the customer's earlier message (which names the record) and the routing
+    # decision already made on the original question; the goal still speaks only for that question.
+    assert query == query_with_context(message, ["查询订单 " + ref]) and ref in query
+    assert kwargs["entities"] is entities and kwargs["query_planned"] is True
     goal = turn.request.lookup_goal
     assert goal["entities"] == entities and goal["message"] == goal["request_message"] == message
-    assert goal["queries"] == [message] and "request_plan" not in goal
+    assert goal["queries"] == [message, query] and "request_plan" not in goal
     business = turn.evidence["business_data"]
     assert "request_coverage" not in business and business["outcome"] == "unverified"
     assert business["lookup_verified"] and assess_lookup(business, goal)["covers_goal"]
     assert "查询成功，未找到记录。" in render_draft([], business, lookup_goal=goal)
     assert turn.request.turn.lookup_goal == goal
     [(_, params, context)] = [c for c in calls if c[0] == "order_data_query"]
-    assert params == {"query": message, "user_id": "employee", "session_id": "ordinary-conv"}
+    assert params == {"query": query, "user_id": "employee", "session_id": "ordinary-conv"}
     assert "request_plan" not in context
 
 

@@ -207,6 +207,52 @@ _MONTHS = {
     )
 }
 
+# 时长的单位，中英文算同一个。政策原文是中文、客户用英文问的时候，「改期须提前 48 小时」
+# 会被说成 48 hours：数和单位都一样，只是换了语言。工作日和自然日是两回事，不能互相换。
+# 跑在 _normalize 之后的文本上（小写，没有空白）；business days 这类要排在 days 前面。
+_DURATION_UNITS = (
+    ("business_day", r"businessdays?|workingdays?|工作日"),
+    ("business_hour", r"businesshours?|工作小时"),
+    ("minute", r"minutes?|分钟"),
+    ("hour", r"hours?|小时"),
+    ("day", r"days?|天|自然日"),
+    ("week", r"weeks?|周"),
+    ("month", r"months?|个月"),
+    ("year", r"years?|年"),
+)
+_DURATION_RE = re.compile(
+    r"(?<![\d.])(?P<low>\d+(?:\.\d+)?)(?:[-~至到](?P<high>\d+(?:\.\d+)?))?个?(?:"
+    + "|".join(f"(?P<{name}>{pattern})" for name, pattern in _DURATION_UNITS) + ")"
+)
+_EN_NUMBERS = {w: str(i) for i, w in enumerate(
+    ("one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten"), start=1)}
+_EN_NUMBER_RE = re.compile("^(" + "|".join(_EN_NUMBERS) + ")(?=[a-z])")
+
+_Duration = tuple[float, float, str]
+
+
+def _as_duration(m: re.Match[str]) -> _Duration:
+    low = float(m["low"])
+    return low, float(m["high"] or low), str(m.lastgroup)
+
+
+def _duration_of(norm: str) -> _Duration | None:
+    """norm（已 _normalize）整段就是一个时长时返回 (下限, 上限, 单位)，否则 None。"""
+    m = _DURATION_RE.fullmatch(_EN_NUMBER_RE.sub(lambda n: _EN_NUMBERS[n[1]], norm))
+    return _as_duration(m) if m else None
+
+
+# 客户自己报的时长，我们说「不能按这个算」：是在否认，不是承诺。只认时长就是被否认的那个东西的
+# 几种说法；「不超过 24 小时」「won't take more than 24 hours」这类带否定词的承诺不在里面。
+_DENIED_BEFORE_RE = re.compile(
+    r"(?:\b(?:would|do|does|could|should)(?:n['’]t|\s+not)|\bcan(?:['’]t|\s*not))\s+"
+    r"(?:count|rely|depend|bank)\s+on\s+(?:(?:the|that|a|your\s+neighbou?r['’]s)\s+)?$"
+    r"|(?:不能|不要|不应|别)(?:按|照|依据|参照)\s*(?:(?:您|你)?邻居(?:说)?的\s*)?$", re.I)
+_DENIED_AFTER_RE = re.compile(
+    r"^(?:['’]?\s*notice)?\s+(?:(?:does|do|may|might|would)(?:n['’]t|\s+not))\s+apply\b"
+    r"|^\s*(?:的(?:规定|标准|要求|说法))?\s*(?:并)?不(?:一定)?适用", re.I)
+
+
 _CN_DIGIT = {c: i for i, c in enumerate("〇一二三四五六七八九")} | {"零": 0}
 
 _Ymd = tuple[int | None, int | None, int]   # (年，没写就是 None；月，只写了日就是 None；日)
@@ -551,8 +597,14 @@ class AnswerPolicy:
         self.mojibake_dropped_chars = 0
         self.mojibake_events = 0
 
-    def enforce(self, answer: str, sources: Iterable[str] | None = None, *, reference_times=None) -> PolicyResult:
-        """扫描 answer，拦截其中无依据的价格/时效承诺。"""
+    def enforce(self, answer: str, sources: Iterable[str] | None = None, *, reference_times=None,
+                customer_said: Iterable[str] = ()) -> PolicyResult:
+        """
+        扫描 answer，拦截其中无依据的价格/时效承诺。
+
+        customer_said 是客户自己说过的话。它不是出处：客户报的数，我们照着答应就是承诺，照样拦；
+        只有明确说「不能按这个数算」时，那一处才不核（_without_denied_durations）。
+        """
         # 先做数据卫生再谈策略：关掉策略开关也不该把乱码发给客户
         answer = self._drop_mojibake(answer or "")
         if not self.enabled or not answer:
@@ -573,6 +625,7 @@ class AnswerPolicy:
 
             checked_sentence = self._without_asof_comparisons(sentence, reference_times or {})
             checked_sentence = self._without_reference_times(checked_sentence, reference_times or {})
+            checked_sentence = self._without_denied_durations(checked_sentence, customer_said)
             hit = None if self._reference_time(sentence, reference_times or {}) else self._check_sentence(checked_sentence, normalized_sources)
             if hit is None:
                 rebuilt.append(chunk)
@@ -638,6 +691,25 @@ class AnswerPolicy:
                 or re.search(r"届时|该时点|上述时间|at\s+that\s+time", residue, re.I))):
             return sentence
         return residue
+
+    def _without_denied_durations(self, sentence: str, customer_said: Iterable[str]) -> str:
+        """
+        去掉「客户报过、我们说不能按它算」的时长，其余的照样核。
+
+        客户说邻居只要提前 24 小时，回答「I wouldn't count on 24 hours」是在纠正他。当成没有
+        出处的承诺，会压低置信度，好好的回答被转了人工。
+        """
+        said = {_as_duration(m) for text in customer_said for m in _DURATION_RE.finditer(self._normalize(text))}
+        if not said:
+            return sentence
+        # 加粗记号换成空格：长度不变，下标才对得上原句
+        text = re.sub(r"[*`]", " ", sentence)
+        for match in reversed(list(_LEAD_TIME_RE.finditer(text))):
+            start, end = match.span()
+            if _duration_of(self._normalize(match[0])) in said and (
+                    _DENIED_BEFORE_RE.search(text[:start]) or _DENIED_AFTER_RE.search(text[end:])):
+                sentence = sentence[:start] + " " * (end - start) + sentence[end:]
+        return sentence
 
     def _without_reference_times(self, sentence, reference_times):
         """Remove only source-checked metadata timestamp spans; check the rest.
@@ -882,7 +954,7 @@ class AnswerPolicy:
 
         绝对时效词（马上、立刻、明天）永远没有出处——它们本身就是禁止表述。
         带数字的表述要求"数字和单位在出处里连在一起"出现，只允许量词"个"、
-        区间连接符和「日内 / 日以内」这几处写法差异。数字还得整个对上：出处里
+        区间连接符、「日内 / 日以内」和中英文单位（48 hours / 48 小时）这几处写法差异。数字还得整个对上：出处里
         更长的数（17 天、1280 元、$2,800、1.5 天）的一截不算。
 
         这里刻意不做"数字在出处里出现过就算有依据"的宽松匹配：知识库写
@@ -925,6 +997,11 @@ class AnswerPolicy:
         # 这里必须一次性替换：逐个 replace 会把前一轮生成的字符类再改坏。
         # 证据和出处一样去：两个数之间原来的分隔留着记号
         norm = self._normalize(evidence, keep_number_gaps=True)
+        duration = _duration_of(norm)
+        if duration is not None and any(
+            _as_duration(m) == duration for source in normalized_sources for m in _DURATION_RE.finditer(source)
+        ):
+            return True
         pattern = re.escape(norm).replace("个", "个?")
         pattern = re.sub(r"\\?[-~]|至|到", "[-~至到]", pattern)
         # 「7 日内」「7 日以内」「7 日之内」是同一处
@@ -972,8 +1049,10 @@ class PolicyStreamGuard:
     非流式输出**受同一套策略约束**，不会出现"流式能说、非流式不能说"的口径不一致。
     """
 
-    def __init__(self, policy: AnswerPolicy, sources: Iterable[str] | None = None, *, reference_times=None):
+    def __init__(self, policy: AnswerPolicy, sources: Iterable[str] | None = None, *, reference_times=None,
+                 customer_said: Iterable[str] = ()):
         self._policy = policy
+        self._customer_said = list(customer_said)
         self._sources = list(sources or [])
         self._reference_times = {k: list(v) for k, v in (reference_times or {}).items()}
         self._buffer = ""
@@ -1021,6 +1100,7 @@ class PolicyStreamGuard:
         return pending
 
     def _check(self, sentence: str) -> str:
-        result = self._policy.enforce(sentence, self._sources, reference_times=self._reference_times)
+        result = self._policy.enforce(sentence, self._sources, reference_times=self._reference_times,
+                                      customer_said=self._customer_said)
         self.violations.extend(result.violations)
         return result.text

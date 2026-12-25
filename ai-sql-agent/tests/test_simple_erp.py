@@ -148,3 +148,17 @@ def test_rebuild_backs_up_existing_database(migrated, tmp_path):
     assert len(backups) == 1
     assert query(backups[0], "SELECT salesperson FROM orders WHERE rowid=1") == [("Test salesperson",)]
     assert query(destination / "erp.db", "SELECT salesperson FROM orders WHERE rowid=1") == [(None,)]
+
+
+def test_when_will_it_arrive_points_at_the_planned_date():
+    """
+    「到底哪天能送到」以前被「何时送到」这条引到实际送达日期，没送到的订单查出来只有空值，
+    计划日期没有告诉客户（模拟客户评测 D01）。
+    """
+    from tools.simple_erp.semantic import SHARED
+
+    rules = {rule["correct"]: rule for rule in SHARED["metric_disambiguation"]}
+    planned = rules["erp_db.orders.delivery_date"]
+    assert "哪天能送到" in planned["term"] and "delivered_date" in planned["wrong"]
+    assert "已经送到了吗" in rules["svc_db.delivery.delivered_date"]["term"]
+    assert "哪天能送到" not in rules["svc_db.delivery.delivered_date"]["term"]

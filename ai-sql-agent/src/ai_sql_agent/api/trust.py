@@ -147,6 +147,8 @@ def trust_verdict(payload: Optional[Dict[str, Any]]) -> str:
            or type(s.get("row_count")) is not int or s["row_count"] < 0
            or not isinstance(s.get("rows"), list) or s["row_count"] != len(s["rows"])
            or any(not isinstance(row, dict) for row in s["rows"])
+           or not (s.get("unanswered") is None
+                   or (isinstance(s["unanswered"], str) and s["unanswered"].strip()))
            or (s["success"] and (s.get("error") or s.get("risk_findings")))
            for s in steps):
         return NOT_USABLE

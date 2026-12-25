@@ -73,8 +73,12 @@ export type BusinessDataOutcome =
   /** 负载降级暂停了委派（排队模式，后端 app/runs/degrade.py 第 3 档起） */
   | 'paused'
 
+export interface SqlStep { database: string; final_sql?: string; success?: boolean; row_count?: number; truncated?: boolean }
+
 export interface BusinessDataTrace {
-  evidence_payload?: { steps?: { database: string; final_sql?: string; success?: boolean; row_count?: number; truncated?: boolean }[] }
+  evidence_payload?: { steps?: SqlStep[] }
+  /** 同一轮里先查到、后一次查询没有取代的那几次，回复里排在后面一起显示 */
+  earlier_lookups?: BusinessDataTrace[]
   evidence?: Record<string, unknown>[]
   evidence_issues?: string[]
   observed_at?: string | null

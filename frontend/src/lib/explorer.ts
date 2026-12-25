@@ -1,4 +1,4 @@
-import type { StreamProgressEvent, TurnEvent } from '@/api/types'
+import type { SqlStep, StreamProgressEvent, TurnEvent } from '@/api/types'
 import type { Lang } from '@/i18n'
 import { existsText } from '@/lib/sql/format'
 import { fallbackAgent, type ChatMessage } from '@/hooks/useChatStream'
@@ -23,7 +23,14 @@ export function evidence(m: ChatMessage, lang: Lang = 'zh') {
   const knowledge = m.result?.knowledge ?? m.meta?.knowledge
   const docs = m.result?.knowledge_sources ?? m.meta?.knowledge_sources ?? []
   // Use only the checked cells, never the raw query rows or unselected tool results.
-  const cells = (data?.evidence ?? []).filter(c => c && typeof c.field === 'string' && 'value' in c)
+  // Each lookup numbers its own steps, so shift the earlier ones behind the steps already listed.
+  const steps: SqlStep[] = []
+  const cells = [data, ...(data?.earlier_lookups ?? [])].flatMap(lookup => {
+    const offset = steps.length
+    steps.push(...(lookup?.evidence_payload?.steps ?? []))
+    return (lookup?.evidence ?? []).filter(c => c && typeof c.field === 'string' && 'value' in c)
+      .map((c): Fields => typeof c.step_index === 'number' ? { ...c, step_index: c.step_index + offset } : c)
+  })
   const sources = [
     ...cells.map((c, i) => ({
       id: 'cell-' + i, label: String(c.field), value: existsText(c.value, c.unit, lang) ?? [display(c.value), c.unit].filter(Boolean).join(' '),
@@ -34,7 +41,7 @@ export function evidence(m: ChatMessage, lang: Lang = 'zh') {
       value: d.policy?.version || d.retrieval, doc: d, cell: undefined,
     })),
   ]
-  return { sources, data, knowledge, docs, caseId: m.result?.case_id || m.caseId }
+  return { sources, steps, data, knowledge, docs, caseId: m.result?.case_id || m.caseId }
 }
 export type Source = ReturnType<typeof evidence>['sources'][number]
 

@@ -28,9 +28,9 @@ SHARED = {
     "metric_disambiguation": [
         {"term": "合同金额 / 订单金额", "correct": "erp_db.orders.contract_amount",
          "wrong": "erp_db.order_item.subtotal（产品明细小计，不能代替谈定合同总额）"},
-        {"term": "交付日期 / 交期", "correct": "erp_db.orders.delivery_date",
-         "wrong": "svc_db.delivery.delivered_date（这是实际送达日期）"},
-        {"term": "实际送达 / 何时送到", "correct": "svc_db.delivery.delivered_date",
+        {"term": "交付日期 / 交期 / 哪天能送到 / 什么时候送来", "correct": "erp_db.orders.delivery_date",
+         "wrong": "svc_db.delivery.delivered_date（这是实际送达日期，没送到之前是空的，答不了哪天能送到）"},
+        {"term": "实际送达 / 已经送到了吗 / 是哪天送到的", "correct": "svc_db.delivery.delivered_date",
          "wrong": "erp_db.orders.delivery_date（这是约定交付日期）"},
         {"term": "可用库存", "correct": "wms_db.material.on_hand_qty",
          "wrong": "只读取现有库存而不减去 allocated_qty，会高估可用数量"},
@@ -46,6 +46,7 @@ SHARED = {
         "未解决售后": "service_ticket.service_status IN ('待处理','处理中')。",
         "未解决补件": "replacement_part.part_status IN ('待处理','处理中')；有 shipped_date 仅表示已发出，不代表已解决。",
         "逾期交付": "先从 ERP 查询 delivery_date 已过且未取消的订单，再按 order_no 从配送库检查是否尚未送达。约定日期为空时不能判断逾期。",
+        "计划送达": "问还没送到的订单哪天能送到、什么时候送，查 orders.delivery_date（计划日期），并带上 order_status；只查 delivery.delivered_date 会得到空值。计划日期不是保证送达的日期。",
         "数据范围": "只有九张业务表，没有客户独立表、应收发票、回款、变更单、工序流水或质检表。不能据此计算未付余额、良率、工序耗时或供应商准时率；到货记录没有预计日期。手机号、销售人员、供应商联系人地址和配送人员电话缺失时为空，不可推测。",
     },
 }

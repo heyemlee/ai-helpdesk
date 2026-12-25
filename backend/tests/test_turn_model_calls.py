@@ -241,7 +241,7 @@ class _Memory:
     async def get_context(self, user_id, conv_id, query=""):
         return MemoryContext(recent_messages=[], relevant_history=[], user_profile={}, summary="")
 
-    async def add_message(self, user_id, conv_id, role, content):
+    async def add_message(self, user_id, conv_id, role, content, metadata=None):
         return None
 
     async def update_profile(self, user_id, conv_id):

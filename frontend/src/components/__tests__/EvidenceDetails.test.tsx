@@ -33,3 +33,11 @@ it('says whether a record exists in words, never as 0 or 1', () => {
   expect(screen.getByRole('cell', { name: 'At least one matching record', hidden: true })).toBeInTheDocument()
   expect(screen.queryByRole('cell', { name: /^(0|true|exists)$/, hidden: true })).toBeNull()
 })
+
+it('numbers the records of every lookup the reply shows, the latest first', () => {
+  const cell = { database: 'erp_db', step_index: 0, row_index: 0, entity_keys: { order_ref: 'SO-1' }, unit: null }
+  render(<EvidenceDetails records={[{ evidence: [{ ...cell, query_hash: 'b', field: 'signed_date', value: '2026-12-20' }],
+    earlier_lookups: [{ evidence: [{ ...cell, query_hash: 'a', field: 'delivery_method', value: 'self' }] }] }]} />, { lang: 'en' })
+  expect(screen.getByText('[1] Order: SO-1').closest('section')).toHaveTextContent('2026-12-20')
+  expect(screen.getByText('[2] Order: SO-1').closest('section')).toHaveTextContent('self')
+})

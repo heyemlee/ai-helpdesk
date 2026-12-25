@@ -170,6 +170,7 @@ export interface StepLogResponse {
   sql: string
   success: boolean
   truncated?: boolean
+  unanswered?: string | null
 }
 
 /** ValidationError */
@@ -241,6 +242,8 @@ export interface ArtifactDataPartStep {
   rows: Array<Record<string, unknown>>
   repair_attempts?: unknown[]
   risk_findings?: unknown[]
+  /** §4.6.2（v1.18，可选）：返回的行是对的，但没有覆盖所问的哪部分。对 has_risk 没有贡献；是模型写的说明，不是数据。没有或为 null = 没有这个说明。 */
+  unanswered?: string | null
   column_units?: Record<string, string>
   source_records?: Array<Record<string, unknown>>
   as_of?: string | null
