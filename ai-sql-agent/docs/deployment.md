@@ -209,7 +209,8 @@ amount" actually means), and metric definitions (how "over budget" is computed).
 A column can name others in the same table to read along with it. A planned delivery
 date says little without the order's status, so when a question is about one record, the
 service adds the listed columns to the generated SQL if the model left them out. It does
-this only when that cannot change the rows, and never for a column the caller may not read:
+this only when no row can be lost, and never for a column the caller may not read. A
+`SELECT DISTINCT` gets them only when it filters by a record number:
 
 ```yaml
 delivery_date:

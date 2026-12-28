@@ -34,6 +34,10 @@ ADDED = [
      "SELECT delivery_date AS planned, order_status FROM orders WHERE order_no = 'J26-1' ORDER BY planned LIMIT 5"),
     ("SELECT o.delivery_date, i.model FROM orders AS o JOIN order_item AS i ON i.order_no = o.order_no",
      "SELECT o.delivery_date, i.model, o.order_status FROM orders AS o JOIN order_item AS i ON i.order_no = o.order_no"),
+    ("SELECT DISTINCT order_no, delivery_date\nFROM orders\nWHERE order_no = 'J26-00310';",
+     "SELECT DISTINCT order_no, delivery_date, order_status FROM orders WHERE order_no = 'J26-00310'"),
+    ("SELECT DISTINCT delivery_date FROM orders WHERE order_no IN ('J26-00310', 'J26-00810') AND order_no > ''",
+     "SELECT DISTINCT delivery_date, order_status FROM orders WHERE order_no IN ('J26-00310', 'J26-00810') AND order_no > ''"),
 ]
 
 LEFT_ALONE = [
@@ -41,6 +45,11 @@ LEFT_ALONE = [
     "SELECT delivery_date, order_status AS state FROM orders",
     "SELECT * FROM orders",
     "SELECT DISTINCT delivery_date FROM orders",
+    "SELECT DISTINCT delivery_date FROM orders WHERE order_status = '生产中'",
+    "SELECT DISTINCT delivery_date FROM orders WHERE order_no <> 'J26-00310'",
+    "SELECT DISTINCT delivery_date FROM orders WHERE order_no = 'J26-00310' OR order_status = '生产中'",
+    "SELECT DISTINCT delivery_date FROM orders WHERE NOT order_no IN ('J26-00310')",
+    "SELECT DISTINCT delivery_date FROM orders WHERE order_no = 'J26-00310' LIMIT 1",
     "SELECT delivery_date, COUNT(*) FROM orders GROUP BY delivery_date",
     "SELECT MAX(delivery_date) FROM orders",
     "SELECT delivery_date, ROW_NUMBER() OVER (ORDER BY delivery_date) FROM orders",
@@ -63,6 +72,10 @@ class CompanionColumnsTest(unittest.TestCase):
         for sql in LEFT_ALONE:
             with self.subTest(sql):
                 self.assertEqual(rewrite(sql), sql)
+
+    def test_distinct_on_keeps_the_row_it_picked(self):
+        sql = "SELECT DISTINCT ON (order_no) order_no, delivery_date FROM orders WHERE order_no = 'J26-00310'"
+        self.assertEqual(rewrite(sql, dialect="postgres"), sql)
 
     def test_a_column_the_caller_may_not_read_is_not_added(self):
         sql = "SELECT delivery_date FROM orders WHERE order_no = 'J26-1'"

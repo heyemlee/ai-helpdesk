@@ -172,6 +172,8 @@ def test_a_planned_or_actual_delivery_date_is_read_with_its_status(migrated):
     for database, sql, status in (
         ("erp_db", "SELECT order_no, delivery_date FROM orders WHERE order_no = 'J26-00810'", "order_status"),
         ("svc_db", "SELECT order_no, delivered_date FROM delivery WHERE order_no = 'J26-00810'", "delivery_status"),
+        # 「送到了吗」模型几乎每次都这样写（2026-12-25 验证 J26-00310）
+        ("svc_db", "SELECT DISTINCT order_no, delivered_date FROM delivery WHERE order_no = 'J26-00310'", "delivery_status"),
     ):
         rewritten = with_companions(sql, database=database, dialect="sqlite", semantic=semantic, access=ALLOW_ALL)
         assert rewritten == sql.replace(" FROM", f", {status} FROM")
