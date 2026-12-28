@@ -4,6 +4,8 @@ import os
 from dataclasses import dataclass, field
 from typing import Any, Dict, List
 
+from ai_sql_agent.core.record_numbers import describes_business_identifier
+
 SHARED_FILE_STEM = "_shared"
 """目录里以下划线开头的文件是跨库共享的语义（关联键、口径消歧、指标定义）。"""
 
@@ -231,6 +233,10 @@ class SemanticLayer:
         names = self._column_meta(database, table, column).get("read_with") or []
         known = self._table_meta(database, table).get("columns") or {}
         return [name for name in names if name in known] if isinstance(names, list) else []
+
+    def is_record_number(self, database: str, table: str, column: str) -> bool:
+        """这一列放的是不是业务单据编号，按登记的说明认；型号这类长得像编号的不算。"""
+        return describes_business_identifier(str(self._column_meta(database, table, column).get("description") or ""))
 
     def primary_key_columns(self, database: str, table: str) -> List[str]:
         """

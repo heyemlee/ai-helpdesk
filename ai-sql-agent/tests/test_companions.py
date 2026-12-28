@@ -10,8 +10,9 @@ from ai_sql_agent.semantic import validate_semantic_layer
 from ai_sql_agent.semantic.objects import DatabaseSemantics, SemanticLayer
 
 LAYER = SemanticLayer(databases={"erp_db": DatabaseSemantics(name="erp_db", tables={
-    "orders": {"columns": {"order_no": {}, "delivery_date": {"read_with": ["order_status"]}, "order_status": {}}},
-    "order_item": {"columns": {"order_no": {}, "model": {}}},
+    "orders": {"columns": {"order_no": {"description": "订单号。"}, "delivery_date": {"read_with": ["order_status"]},
+                           "order_status": {}, "model": {"description": "型号。"}}},
+    "order_item": {"columns": {"order_no": {"description": "订单号。"}, "model": {"description": "型号。"}}},
 })})
 
 
@@ -38,6 +39,10 @@ ADDED = [
      "SELECT DISTINCT order_no, delivery_date, order_status FROM orders WHERE order_no = 'J26-00310'"),
     ("SELECT DISTINCT delivery_date FROM orders WHERE order_no IN ('J26-00310', 'J26-00810') AND order_no > ''",
      "SELECT DISTINCT delivery_date, order_status FROM orders WHERE order_no IN ('J26-00310', 'J26-00810') AND order_no > ''"),
+    ("SELECT DISTINCT o.delivery_date FROM orders AS o JOIN order_item AS i ON i.order_no = o.order_no "
+     "WHERE i.model = 'BX-11039-24' AND o.order_no = 'J26-00310'",
+     "SELECT DISTINCT o.delivery_date, o.order_status FROM orders AS o JOIN order_item AS i ON i.order_no = o.order_no "
+     "WHERE i.model = 'BX-11039-24' AND o.order_no = 'J26-00310'"),
 ]
 
 LEFT_ALONE = [
@@ -50,6 +55,13 @@ LEFT_ALONE = [
     "SELECT DISTINCT delivery_date FROM orders WHERE order_no = 'J26-00310' OR order_status = '生产中'",
     "SELECT DISTINCT delivery_date FROM orders WHERE NOT order_no IN ('J26-00310')",
     "SELECT DISTINCT delivery_date FROM orders WHERE order_no = 'J26-00310' LIMIT 1",
+    # 型号长得像单据编号，查的是很多订单的日期
+    "SELECT DISTINCT delivery_date FROM orders WHERE model = 'BX-11039-24'",
+    ("SELECT DISTINCT o.delivery_date FROM orders o JOIN order_item i ON i.order_no = o.order_no "
+     "WHERE i.model = 'BX-11039-24'"),
+    # 编号写在别的表上，这张表的行不一定是这一单的
+    ("SELECT DISTINCT o.delivery_date FROM orders o JOIN orders p ON p.model = o.model "
+     "WHERE p.order_no = 'J26-00310'"),
     "SELECT delivery_date, COUNT(*) FROM orders GROUP BY delivery_date",
     "SELECT MAX(delivery_date) FROM orders",
     "SELECT delivery_date, ROW_NUMBER() OVER (ORDER BY delivery_date) FROM orders",
